@@ -70,7 +70,13 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy -p rompilot-desktop --all-targets --features test-flash --locked -- -D warnings
+          cargo check -p rompilot-desktop --release --locked
           cargo test --workspace --locked
+          cargo test -p rompilot-desktop --features test-flash --locked
+
+      - name: Android Scout (CanIFlash) JDK tests
+        run: ./apps/android-scout/test.sh
 
       - name: Release workflow scripts & YAML check
         run: |
@@ -104,7 +110,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Windows workspace tests
-        run: cargo test --workspace --locked
+        run: |
+          cargo test --workspace --locked
+          cargo test -p rompilot-desktop --features test-flash --locked
 
   gate:
     name: PR gate

@@ -28,16 +28,17 @@ use executor::{
 };
 use inspect::{
     inspect_staged_file, redacted_file_label, InspectLimits, InspectRequest, InspectionReport,
-    OfficialSourceHashMatch, PairedRomContext, VerifiedRegistryMatch,
+    OfficialSourceHashMatch, PairedRomContext, TrustLevel, VerifiedRegistryMatch,
 };
 use probe::{
     build_incident_triage_report, build_opt_in_diagnostics_bundle, discover_devices,
     discover_devices_dedup, discover_fastboot_devices, discover_mdns_services,
     pair_and_connect_with_code, pair_from_qr_mdns, probe_fastboot_read_only, render_qr_svg,
-    report::SCOUT_SCHEMA_VERSION, scan_read_only_for, scrub_diagnostic_text, DeviceConnectionState,
-    DeviceProfile, DiagnosticsBundle, DiagnosticsRequest, DiscoveredDevice, FastbootDevice,
-    FastbootProbeReport, IncidentTriageReport, IncidentTriageRequest, MdnsService, PairingOutcome,
-    PairingQrPayload, ProbeError, ProbeReport, ScoutEvidenceItem, ScoutReport, TransportMode,
+    report::SCOUT_SCHEMA_VERSION, scan_read_only_for, scrub_diagnostic_text, CheckedTrustTier,
+    DeviceConnectionState, DeviceProfile, DiagnosticsBundle, DiagnosticsRequest, DiscoveredDevice,
+    FastbootDevice, FastbootProbeReport, IncidentTriageReport, IncidentTriageRequest,
+    LocalCheckMetrics, MdnsService, PairingOutcome, PairingQrPayload, ProbeError, ProbeReport,
+    ScoutEvidenceItem, ScoutReport, TransportMode,
 };
 #[cfg(feature = "test-flash")]
 use registry::BootloaderUnlockMethod;
@@ -695,6 +696,7 @@ fn run_scout_scan_with_root(
             let json_export = report.to_pretty_json().map_err(|err| err.to_string())?;
             let markdown_export = report.to_markdown();
             let share_markdown_export = report.to_shareable_markdown();
+            record_scan_metric_in_root(data_root, &report.profile.codename);
             return Ok(ScoutScanResultDto {
                 report,
                 json_export,
@@ -712,12 +714,14 @@ fn run_scout_scan_with_root(
     }
 
     let transport = scout_transport_for_data_root(data_root)?;
-    run_live_scout_scan_with_transport(
+    let dto = run_live_scout_scan_with_transport(
         transport,
         normalized_target,
         transport_mode,
         normalized_method,
-    )
+    )?;
+    record_scan_metric_in_root(data_root, &dto.report.profile.codename);
+    Ok(dto)
 }
 
 fn validate_android_scan_mode(mode: TransportMode) -> Result<TransportMode, String> {
@@ -832,8 +836,14 @@ const MAX_IMPORTED_SCOUT_REPORT_BYTES: usize = 512 * 1024;
 /// CanIFlash output) fail-closed: validates schema, scrubs sensitive tokens/IPs/paths, forces
 /// `hardware_verified = false`, and re-evaluates the compatibility verdict locally.
 #[tauri::command]
-fn import_scout_report(report_json: String) -> Result<ScoutScanResultDto, String> {
-    import_scout_report_core(&report_json)
+fn import_scout_report(
+    app: tauri::AppHandle,
+    report_json: String,
+) -> Result<ScoutScanResultDto, String> {
+    let dto = import_scout_report_core(&report_json)?;
+    let data_root = app.path().app_local_data_dir().ok();
+    record_scan_metric_in_root(data_root.as_deref(), &dto.report.profile.codename);
+    Ok(dto)
 }
 
 fn import_scout_report_core(report_json: &str) -> Result<ScoutScanResultDto, String> {
@@ -1201,16 +1211,151 @@ async fn verify_local_artifact_sha256(
     .map_err(|err| format!("Verification worker failed: {err}"))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PublicDevicePageDto {
+    pub codename: String,
+    pub markdown: String,
+}
+
+fn local_metrics_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(Mutex::default)
+}
+
+fn local_metrics_file_path(data_root: &Path) -> PathBuf {
+    data_root.join("metrics").join("local_check_metrics.json")
+}
+
+fn load_local_metrics_in_dir(data_root: &Path) -> Result<LocalCheckMetrics, String> {
+    let path = local_metrics_file_path(data_root);
+    match LocalCheckMetrics::read_raw_file(&path)? {
+        Some(raw) => serde_json::from_str::<LocalCheckMetrics>(&raw)
+            .map(LocalCheckMetrics::normalize)
+            .map_err(|err| err.to_string()),
+        None => Ok(LocalCheckMetrics::default()),
+    }
+}
+
+fn save_local_metrics_in_dir(
+    data_root: &Path,
+    metrics: &mut LocalCheckMetrics,
+) -> Result<(), String> {
+    let path = local_metrics_file_path(data_root);
+    let normalized = metrics.clone().normalize();
+    let json = serde_json::to_string_pretty(&normalized).map_err(|err| err.to_string())?;
+    LocalCheckMetrics::write_raw_file_atomic(&path, &json)?;
+    *metrics = normalized;
+    Ok(())
+}
+
+fn record_scan_metric_in_root(data_root: Option<&Path>, codename: &str) {
+    let Some(root) = data_root else {
+        return;
+    };
+    let Ok(_guard) = local_metrics_lock().lock() else {
+        return;
+    };
+    if let Ok(mut metrics) = load_local_metrics_in_dir(root) {
+        metrics.record_scan(codename);
+        let _ = save_local_metrics_in_dir(root, &mut metrics);
+    }
+}
+
+fn record_drop_check_metric_in_root(data_root: Option<&Path>, report: &InspectionReport) {
+    let Some(root) = data_root else {
+        return;
+    };
+    let Ok(_guard) = local_metrics_lock().lock() else {
+        return;
+    };
+    let tier = match report.trust_level {
+        TrustLevel::L3Verified => CheckedTrustTier::L3Verified,
+        TrustLevel::L2SourceMatched => CheckedTrustTier::L2SourceMatched,
+        TrustLevel::L1FitsUnknownOrigin => CheckedTrustTier::L1FitsUnknownOrigin,
+        TrustLevel::L0Refused => CheckedTrustTier::L0Refused,
+    };
+    let reason = (report.trust_level == TrustLevel::L0Refused).then_some(report.headline.as_str());
+    if let Ok(mut metrics) = load_local_metrics_in_dir(root) {
+        metrics.record_file_check(tier, reason);
+        let _ = save_local_metrics_in_dir(root, &mut metrics);
+    }
+}
+
+/// Renders a scrubbed public Markdown device readiness page per codename (`06_STARTUP_PLAN.md`).
+#[tauri::command]
+fn export_public_device_page(
+    report: ScoutReport,
+    official_sources_summary: Option<String>,
+    latest_drop_check_summary: Option<String>,
+) -> Result<PublicDevicePageDto, String> {
+    let codename = report.profile.codename.trim().to_string();
+    if codename.is_empty() {
+        return Err(
+            "Scanned device codename is required to build a public device page.".to_string(),
+        );
+    }
+    let markdown = report.to_public_device_page_markdown(
+        official_sources_summary.as_deref(),
+        latest_drop_check_summary.as_deref(),
+    );
+    Ok(PublicDevicePageDto { codename, markdown })
+}
+
+/// Reads the strict local offline artifact check & scan counter ledger (`06_STARTUP_PLAN.md`).
+#[tauri::command]
+fn get_local_check_metrics(app: tauri::AppHandle) -> Result<LocalCheckMetrics, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    let _guard = local_metrics_lock()
+        .lock()
+        .map_err(|_| "Local check metrics lock poisoned".to_string())?;
+    load_local_metrics_in_dir(&data_root)
+}
+
+/// Clears all locally stored non-identifying artifact check & scan metrics cleanly.
+#[tauri::command]
+fn reset_local_check_metrics(app: tauri::AppHandle) -> Result<LocalCheckMetrics, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    let _guard = local_metrics_lock()
+        .lock()
+        .map_err(|_| "Local check metrics lock poisoned".to_string())?;
+    let mut metrics = LocalCheckMetrics::default();
+    save_local_metrics_in_dir(&data_root, &mut metrics)?;
+    Ok(metrics)
+}
+
 /// Inspects a user-dropped ROM/fastboot/legacy/image/add-on artifact purely read-only by first
 /// streaming it into a private `0700` stage with single-pass SHA-256 (Step 3 / D-011).
 #[tauri::command]
 async fn inspect_local_artifact(
+    app: tauri::AppHandle,
     file_path: String,
     profile: DeviceProfile,
     official_source_url: Option<String>,
     official_expected_sha256: Option<String>,
     paired_rom: Option<PairedRomContext>,
     bundle_json: Option<String>,
+) -> Result<DropCheckResultDto, String> {
+    let data_root = app.path().app_local_data_dir().ok();
+    inspect_local_artifact_with_root(
+        file_path,
+        profile,
+        official_source_url,
+        official_expected_sha256,
+        paired_rom,
+        bundle_json,
+        data_root,
+    )
+    .await
+}
+
+async fn inspect_local_artifact_with_root(
+    file_path: String,
+    profile: DeviceProfile,
+    official_source_url: Option<String>,
+    official_expected_sha256: Option<String>,
+    paired_rom: Option<PairedRomContext>,
+    bundle_json: Option<String>,
+    data_root: Option<PathBuf>,
 ) -> Result<DropCheckResultDto, String> {
     let trimmed_path = file_path.trim().to_string();
     if trimmed_path.is_empty() || trimmed_path.split(['/', '\\']).any(|seg| seg == "..") {
@@ -1307,6 +1452,7 @@ async fn inspect_local_artifact(
         .map_err(|err| redact_local_path_in_error(&err.to_string(), path))?;
 
         let share_markdown_export = report.to_shareable_markdown();
+        record_drop_check_metric_in_root(data_root.as_deref(), &report);
         Ok(DropCheckResultDto {
             report,
             share_markdown_export,
@@ -2515,6 +2661,9 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         run_sim_fleet_suite,
         run_sim_armor_suite,
         export_opt_in_diagnostics,
+        export_public_device_page,
+        get_local_check_metrics,
+        reset_local_check_metrics,
         run_sim_public_beta_suite,
         generate_incident_triage_report,
         check_registry_format_compatibility,
@@ -2557,6 +2706,9 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         run_sim_fleet_suite,
         run_sim_armor_suite,
         export_opt_in_diagnostics,
+        export_public_device_page,
+        get_local_check_metrics,
+        reset_local_check_metrics,
         run_sim_public_beta_suite,
         generate_incident_triage_report,
         check_registry_format_compatibility,
@@ -2590,6 +2742,9 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         download_verified_rom_artifact,
         inspect_usb_fastboot_devices,
         export_opt_in_diagnostics,
+        export_public_device_page,
+        get_local_check_metrics,
+        reset_local_check_metrics,
         generate_incident_triage_report,
         check_registry_format_compatibility,
         verify_signed_update_manifest,
@@ -2621,6 +2776,9 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         download_verified_rom_artifact,
         inspect_usb_fastboot_devices,
         export_opt_in_diagnostics,
+        export_public_device_page,
+        get_local_check_metrics,
+        reset_local_check_metrics,
         generate_incident_triage_report,
         check_registry_format_compatibility,
         verify_signed_update_manifest,
@@ -2926,7 +3084,7 @@ mod tests {
 
     #[test]
     fn drop_check_inspects_private_staged_ota_and_edited_rom_drops_to_l1() {
-        use super::inspect_local_artifact;
+        use super::{inspect_local_artifact_with_root, load_local_metrics_in_dir};
         use std::io::Write;
         use std::path::PathBuf;
         use zip::write::SimpleFileOptions;
@@ -2978,13 +3136,14 @@ mod tests {
 
         let (good_path, good_sha) =
             make_zip("private_user_rom.zip", "bluejay", b"OFFICIAL_PAYLOAD");
-        let l2 = tauri::async_runtime::block_on(inspect_local_artifact(
+        let l2 = tauri::async_runtime::block_on(inspect_local_artifact_with_root(
             good_path.to_string_lossy().to_string(),
             profile.clone(),
             Some("https://download.lineageos.org/api/v2/bluejay".to_string()),
             Some(good_sha.clone()),
             None,
             None,
+            Some(dir.clone()),
         ))
         .expect("L2 drop-check succeeds");
         assert_eq!(l2.report.trust_level, inspect::TrustLevel::L2SourceMatched);
@@ -2994,13 +3153,14 @@ mod tests {
 
         // Edited payload with matching metadata + original L2 hash drops cleanly to L1!
         let (edited_path, _) = make_zip("edited_rom.zip", "bluejay", b"EDITED_PAYLOAD!");
-        let l1 = tauri::async_runtime::block_on(inspect_local_artifact(
+        let l1 = tauri::async_runtime::block_on(inspect_local_artifact_with_root(
             edited_path.to_string_lossy().to_string(),
             profile.clone(),
             Some("https://download.lineageos.org/api/v2/bluejay".to_string()),
             Some(good_sha),
             None,
             None,
+            Some(dir.clone()),
         ))
         .expect("edited drop-check returns L1");
         assert_eq!(
@@ -3011,28 +3171,36 @@ mod tests {
 
         // Wrong device refuses cleanly as L0.
         let (wrong_path, wrong_sha) = make_zip("wrong_oriole.zip", "oriole", b"ORIOLE_PAYLOAD");
-        let l0 = tauri::async_runtime::block_on(inspect_local_artifact(
+        let l0 = tauri::async_runtime::block_on(inspect_local_artifact_with_root(
             wrong_path.to_string_lossy().to_string(),
             profile.clone(),
             Some("https://download.lineageos.org/wrong".to_string()),
             Some(wrong_sha),
             None,
             None,
+            Some(dir.clone()),
         ))
         .expect("wrong device returns L0 report");
         assert_eq!(l0.report.trust_level, inspect::TrustLevel::L0Refused);
+
+        let metrics = load_local_metrics_in_dir(&dir).expect("metrics loaded");
+        assert_eq!(metrics.files_checked_total, 3);
+        assert_eq!(metrics.l2_count, 1);
+        assert_eq!(metrics.l1_count, 1);
+        assert_eq!(metrics.l0_refused_count, 1);
 
         #[cfg(unix)]
         {
             let sym = dir.join("sym_drop.zip");
             std::os::unix::fs::symlink(&good_path, &sym).expect("symlink");
-            let err = tauri::async_runtime::block_on(inspect_local_artifact(
+            let err = tauri::async_runtime::block_on(inspect_local_artifact_with_root(
                 sym.to_string_lossy().to_string(),
                 profile,
                 None,
                 None,
                 None,
                 None,
+                Some(dir.clone()),
             ))
             .expect_err("symlink drop must fail cleanly");
             assert!(!err.contains(&dir.to_string_lossy().to_string()));
@@ -4409,6 +4577,45 @@ mod tests {
         let ledger = load_step5_progress_in_dir(&data_root).expect("load ledger");
         assert_eq!(ledger.stock_restores_completed, 5);
         assert_eq!(ledger.guided_installs_completed, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn public_device_page_and_local_check_metrics_scrub_and_reset_cleanly() {
+        use super::{
+            export_public_device_page, import_scout_report_core, load_local_metrics_in_dir,
+            record_scan_metric_in_root, save_local_metrics_in_dir,
+        };
+        use probe::LocalCheckMetrics;
+
+        let fixture = include_str!("../../../../crates/probe/tests/fixtures/android-scout.json");
+        let imported = import_scout_report_core(fixture).expect("fixture imports");
+        let page = export_public_device_page(
+            imported.report,
+            Some("LineageOS API lists 1 official build".to_string()),
+            Some("L2 Source-matched".to_string()),
+        )
+        .expect("device page renders");
+        assert_eq!(page.codename, "beryllium");
+        assert!(page.markdown.contains("# POCO F1 (`beryllium`)"));
+        assert!(page.markdown.contains("Publisher Badge Rule"));
+
+        let dir = std::env::temp_dir().join(format!("rp-pub-metrics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create dir");
+
+        record_scan_metric_in_root(Some(&dir), "beryllium");
+        record_scan_metric_in_root(Some(&dir), "bluejay");
+        let loaded = load_local_metrics_in_dir(&dir).expect("load metrics");
+        assert_eq!(loaded.scans_completed_total, 2);
+        assert_eq!(loaded.distinct_codenames, vec!["beryllium", "bluejay"]);
+
+        let mut reset = LocalCheckMetrics::default();
+        save_local_metrics_in_dir(&dir, &mut reset).expect("reset metrics");
+        let cleared = load_local_metrics_in_dir(&dir).expect("reload reset");
+        assert_eq!(cleared.scans_completed_total, 0);
+        assert!(cleared.distinct_codenames.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
