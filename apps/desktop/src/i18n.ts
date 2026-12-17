@@ -118,6 +118,11 @@ export interface TranslationDictionary {
   useScannedCodenameButton: string;
   openDropCheckCta: string;
   openSourcesCta: string;
+  importReportHeading: string;
+  importReportHelp: string;
+  importReportJsonLabel: string;
+  importReportButton: string;
+  importReportFileButton: string;
   copyLabel: string;
   copiedLabel: string;
 }
@@ -263,6 +268,12 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     useScannedCodenameButton: 'Use Scanned Codename',
     openDropCheckCta: 'Inspect a ROM in Drop & Check',
     openSourcesCta: 'Browse Official ROM Sources',
+    importReportHeading: 'Option 3: Import On-Device Android Scout Report (CanIFlash / JSON)',
+    importReportHelp:
+      'Paste or load a redacted rompilot.scout.v1 JSON report from the Android Scout app (CanIFlash) to query ROM Sources or run Drop & Check without USB debugging.',
+    importReportJsonLabel: 'Android Scout Report JSON (rompilot.scout.v1)',
+    importReportButton: 'Import Scout Report',
+    importReportFileButton: 'Load .json File',
     copyLabel: 'Copy',
     copiedLabel: 'Copied',
   },
@@ -406,6 +417,12 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     useScannedCodenameButton: 'स्कैन कोडनेम भरें',
     openDropCheckCta: 'Drop & Check में ROM जाँचें',
     openSourcesCta: 'आधिकारिक ROM स्रोत खोजें',
+    importReportHeading: 'विकल्प 3: ऑन-डिवाइस Android Scout रिपोर्ट (CanIFlash / JSON) आयात करें',
+    importReportHelp:
+      'USB डिबगिंग के बिना आधिकारिक ROM स्रोत खोजने या Drop & Check चलाने के लिए Android Scout ऐप (CanIFlash) की rompilot.scout.v1 JSON रिपोर्ट पेस्ट करें या फ़ाइल चुनें।',
+    importReportJsonLabel: 'Android Scout रिपोर्ट JSON (rompilot.scout.v1)',
+    importReportButton: 'स्काउट रिपोर्ट आयात करें',
+    importReportFileButton: '.json फ़ाइल चुनें',
     copyLabel: 'कॉपी करें',
     copiedLabel: 'कॉपी हो गया',
   },

@@ -1083,4 +1083,122 @@ describe('App (Step 1 Stabilize UI)', () => {
 
     expect(await screen.findByText('Offline Manual Codename Only')).toBeInTheDocument();
   });
+
+  it('imports CanIFlash rompilot.scout.v1 JSON into Connect & Scan and exposes LineageOS auxiliary images in ROM Sources', async () => {
+    const sampleSha = 'f'.repeat(64);
+    const auxSha = '9'.repeat(64);
+    enableMockTauriRuntime({
+      discover_scout_devices: () => ({
+        devices: [],
+        merged_duplicates_count: 0,
+        mdns_services: [],
+        m_dns_error_or_note: null,
+      }),
+      import_scout_report: (args) => {
+        expect(String(args?.reportJson ?? '')).toContain('beryllium');
+        return {
+          report: {
+            schema_version: 'rompilot.scout.v1',
+            generated_by: 'Imported (RomPilot Android Scout 0.1)',
+            hardware_verified: false,
+            read_only_verified: true,
+            commands_executed: 1,
+            pairing_method: 'imported_android_scout',
+            target_display: 'this phone (on-device scan)',
+            profile: {
+              codename: 'beryllium',
+              model: 'POCO F1',
+              sku: null,
+              android_version: '15',
+              security_patch: null,
+              bootloader_unlocked: null,
+              battery_percent: null,
+              ab_slots: false,
+              anti_rollback_index: null,
+              transport_mode: 'Unknown',
+              properties: { 'ro.product.device': 'beryllium' },
+            },
+            warnings: ['Imported external/on-device Scout JSON (hardware_verified=false)'],
+            redacted: true,
+            verdict_kind: 'UnknownDevice',
+            verdict_reason: 'Device registry signature is unverified; failing closed.',
+            evidence: [{ source: 'registry', key: 'signature_status', value: 'Unverified' }],
+          },
+          json_export: '{"schema_version":"rompilot.scout.v1"}\n',
+          markdown_export: '# Imported Scout Report\n',
+          share_markdown_export: '# Imported Share Report\n',
+        } satisfies ScoutScanResultDto;
+      },
+      search_official_rom_sources: () =>
+        ({
+          codename: 'beryllium',
+          queried_at: '2026-12-17T00:00:00Z',
+          total_builds: 1,
+          unavailable_sources: 0,
+          connectors: [
+            {
+              status: 'available',
+              source_id: 'lineageos',
+              source_name: 'LineageOS',
+              order: 1,
+              cached: false,
+              builds: [
+                {
+                  project: 'LineageOS',
+                  version: '24.0 (official)',
+                  android: '17',
+                  url: 'https://mirrorbits.lineageos.org/full/beryllium/lineage-24.0-beryllium.zip',
+                  size: 1_200_000_000,
+                  sha256: sampleSha,
+                  signature: 'Whole-file OTA signature checked on-device by recovery (LineageOS/update_verifier).',
+                  published_at: '2026-12-16T00:00:00Z',
+                  official: true,
+                  filename: 'lineage-24.0-beryllium.zip',
+                  auxiliary_files: [
+                    {
+                      filename: 'recovery.img',
+                      url: 'https://mirrorbits.lineageos.org/full/beryllium/recovery.img',
+                      sha256: auxSha,
+                      size: 67_108_864,
+                    },
+                  ],
+                  unverified_claim: null,
+                  provenance_note: 'Official LineageOS feed.',
+                },
+              ],
+            },
+          ],
+        }) satisfies AggregatedSearchReport,
+    });
+
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText(/Android Scout Report JSON/i), {
+      target: {
+        value: '{"schema_version":"rompilot.scout.v1","profile":{"codename":"beryllium","model":"POCO F1"}}',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import Scout Report' }));
+
+    expect(await screen.findByText(/Imported On-Device Report \(rompilot\.scout\.v1\)/i)).toBeInTheDocument();
+    expect(screen.getByText('POCO F1 (beryllium)')).toBeInTheDocument();
+    expect(screen.getByText('Hardware Verified: No')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /2\. ROM Sources/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search Official ROM Sources' }));
+
+    expect(await screen.findByText(/Companion Recovery \/ Boot Images \(1\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use Aux Hash (recovery.img)' }));
+
+    expect(screen.getByRole('tab', { name: /3\. Drop & Check/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(
+      (screen.getByLabelText(/Optional Official HTTPS Source URL/i) as HTMLInputElement).value,
+    ).toBe('https://mirrorbits.lineageos.org/full/beryllium/recovery.img');
+    expect(
+      (screen.getByLabelText(/Optional Official Expected SHA-256/i) as HTMLInputElement).value,
+    ).toBe(auxSha);
+  });
 });

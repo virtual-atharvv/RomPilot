@@ -110,6 +110,14 @@ function renderSourceNotice(source: ScanSource, simulatorText: string, liveText:
       </p>
     );
   }
+  if (source === 'imported-report') {
+    return (
+      <p className="notice notice-preview">
+        Imported On-Device Report (rompilot.scout.v1): self-reported Android fields re-scrubbed and
+        evaluated fail-closed (hardware_verified is false; never enables flashing).
+      </p>
+    );
+  }
   if (source === 'tauri-sim') {
     return <p className="notice notice-tauri">{simulatorText}</p>;
   }
@@ -151,6 +159,10 @@ export function ConnectScanScreen({
   );
   const [usbFastbootError, setUsbFastbootError] = useState<string | null>(null);
   const [isInspectingUsb, setIsInspectingUsb] = useState(false);
+
+  const [importJsonInput, setImportJsonInput] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [isImportingReport, setIsImportingReport] = useState(false);
 
   useEffect(() => {
     const tokens = Array.from(
@@ -429,6 +441,55 @@ export function ConnectScanScreen({
     } finally {
       setIsInspectingUsb(false);
     }
+  }
+
+  async function handleImportScoutReport() {
+    const trimmed = importJsonInput.trim();
+    if (!trimmed) {
+      setImportError('Paste or load a rompilot.scout.v1 JSON report first.');
+      return;
+    }
+    if (!hasTauriRuntime()) {
+      setImportError('Importing and scrubbing Scout JSON reports requires the Tauri desktop runtime.');
+      return;
+    }
+    setIsImportingReport(true);
+    setImportError(null);
+    setScanError(null);
+    try {
+      const result = await invoke<ScoutScanResultDto>('import_scout_report', {
+        reportJson: trimmed,
+      });
+      onScanResultChange({
+        source: 'imported-report',
+        data: result,
+      });
+    } catch (error: unknown) {
+      setImportError(`Scout report import refused: ${toErrorMessage(error)}`);
+    } finally {
+      setIsImportingReport(false);
+    }
+  }
+
+  function handleImportFileChange(file: File | null) {
+    if (!file) {
+      return;
+    }
+    if (file.size > 512 * 1024) {
+      setImportError('Selected file exceeds 512 KiB limit for Scout JSON reports.');
+      return;
+    }
+    setImportError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImportJsonInput(reader.result);
+      }
+    };
+    reader.onerror = () => {
+      setImportError('Failed reading selected .json file.');
+    };
+    reader.readAsText(file);
   }
 
   return (
@@ -1181,6 +1242,53 @@ export function ConnectScanScreen({
                 </div>
               </dl>
             </>
+          )}
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="import-report-heading">
+        <h2 id="import-report-heading">
+          <UploadDropIcon size={17} />
+          <span>{t(locale, 'importReportHeading')}</span>
+        </h2>
+        <p className="panel-hint" style={{ marginTop: 0 }}>
+          {t(locale, 'importReportHelp')}
+        </p>
+        <div className="pairing-form">
+          <label className="field-label" htmlFor="import-scout-json">
+            {t(locale, 'importReportJsonLabel')}
+            <textarea
+              id="import-scout-json"
+              className="textarea-input"
+              rows={4}
+              value={importJsonInput}
+              onChange={(e) => setImportJsonInput(e.target.value)}
+              placeholder='{"schema_version":"rompilot.scout.v1","generated_by":"RomPilot Android Scout 0.1",...}'
+            />
+          </label>
+          <div className="actions-row">
+            <button
+              type="button"
+              className="primary-button"
+              disabled={isImportingReport}
+              onClick={() => void handleImportScoutReport()}
+            >
+              {t(locale, 'importReportButton')}
+            </button>
+            <label className="secondary-button" style={{ cursor: 'pointer' }}>
+              <span>{t(locale, 'importReportFileButton')}</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                style={{ display: 'none' }}
+                onChange={(e) => handleImportFileChange(e.target.files?.[0] ?? null)}
+              />
+            </label>
+          </div>
+          {importError && (
+            <p className="notice notice-error" role="alert" style={{ marginTop: '0.65rem' }}>
+              {importError}
+            </p>
           )}
         </div>
       </section>

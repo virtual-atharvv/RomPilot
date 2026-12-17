@@ -627,7 +627,7 @@ export interface SimGaReadinessReport {
 }
 
 export type RuntimeMode = 'simulator' | 'live';
-export type ScanSource = 'tauri-sim' | 'tauri-live' | 'browser-preview';
+export type ScanSource = 'tauri-sim' | 'tauri-live' | 'browser-preview' | 'imported-report';
 export type ExportTab = 'markdown' | 'json';
 
 export interface QrSessionState {

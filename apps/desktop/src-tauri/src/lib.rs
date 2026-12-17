@@ -19,10 +19,10 @@ use probe::{
     build_incident_triage_report, build_opt_in_diagnostics_bundle, discover_devices,
     discover_devices_dedup, discover_fastboot_devices, discover_mdns_services,
     pair_and_connect_with_code, pair_from_qr_mdns, probe_fastboot_read_only, render_qr_svg,
-    scan_read_only_for, DeviceConnectionState, DeviceProfile, DiagnosticsBundle,
-    DiagnosticsRequest, DiscoveredDevice, FastbootDevice, FastbootProbeReport,
-    IncidentTriageReport, IncidentTriageRequest, MdnsService, PairingOutcome, PairingQrPayload,
-    ProbeError, ProbeReport, ScoutEvidenceItem, ScoutReport, TransportMode,
+    report::SCOUT_SCHEMA_VERSION, scan_read_only_for, scrub_diagnostic_text, DeviceConnectionState,
+    DeviceProfile, DiagnosticsBundle, DiagnosticsRequest, DiscoveredDevice, FastbootDevice,
+    FastbootProbeReport, IncidentTriageReport, IncidentTriageRequest, MdnsService, PairingOutcome,
+    PairingQrPayload, ProbeError, ProbeReport, ScoutEvidenceItem, ScoutReport, TransportMode,
 };
 #[cfg(any(test, feature = "dev-sim"))]
 use registry::DeviceFamily;
@@ -717,6 +717,103 @@ fn run_live_scout_scan_with_transport<T: Transport>(
         pairing_method,
         Some(&target),
     );
+    let json_export = report.to_pretty_json().map_err(|err| err.to_string())?;
+    let markdown_export = report.to_markdown();
+    let share_markdown_export = report.to_shareable_markdown();
+
+    Ok(ScoutScanResultDto {
+        report,
+        json_export,
+        markdown_export,
+        share_markdown_export,
+    })
+}
+
+const MAX_IMPORTED_SCOUT_REPORT_BYTES: usize = 512 * 1024;
+
+/// Imports an external or on-device `rompilot.scout.v1` JSON report (such as Android Scout /
+/// CanIFlash output) fail-closed: validates schema, scrubs sensitive tokens/IPs/paths, forces
+/// `hardware_verified = false`, and re-evaluates the compatibility verdict locally.
+#[tauri::command]
+fn import_scout_report(report_json: String) -> Result<ScoutScanResultDto, String> {
+    import_scout_report_core(&report_json)
+}
+
+fn import_scout_report_core(report_json: &str) -> Result<ScoutScanResultDto, String> {
+    let trimmed = report_json.trim();
+    if trimmed.is_empty() {
+        return Err("Paste or load a rompilot.scout.v1 JSON report first.".to_string());
+    }
+    if trimmed.len() > MAX_IMPORTED_SCOUT_REPORT_BYTES {
+        return Err("Imported Scout report exceeds maximum allowed size of 512 KiB.".to_string());
+    }
+
+    let parsed: ScoutReport =
+        serde_json::from_str(trimmed).map_err(|err| format!("Invalid Scout report JSON: {err}"))?;
+    if parsed.schema_version != SCOUT_SCHEMA_VERSION {
+        return Err(format!(
+            "Unsupported Scout report schema '{}'; expected '{SCOUT_SCHEMA_VERSION}'.",
+            parsed.schema_version
+        ));
+    }
+
+    let mut profile = parsed.profile;
+    profile.codename = profile.codename.trim().to_string();
+    profile.model = profile.model.trim().to_string();
+    if profile.codename.is_empty() || profile.model.is_empty() {
+        return Err(
+            "Imported Scout report must include non-empty device codename and model.".to_string(),
+        );
+    }
+
+    let mut warnings: Vec<String> = parsed
+        .warnings
+        .into_iter()
+        .map(|w| scrub_diagnostic_text(&w, &[]))
+        .collect();
+    let import_notice = "Imported external/on-device Scout JSON (hardware_verified=false): self-reported state does not replace wired/Wi-Fi verification and never enables flashing.";
+    if !warnings
+        .iter()
+        .any(|w| w.contains("hardware_verified=false"))
+    {
+        warnings.push(import_notice.to_string());
+    }
+
+    let source_label = if parsed.generated_by.trim().is_empty() {
+        "external-json".to_string()
+    } else {
+        scrub_diagnostic_text(parsed.generated_by.trim(), &[])
+    };
+    let target_display = if parsed.target_display.trim() == "this phone (on-device scan)" {
+        "this phone (on-device scan)".to_string()
+    } else {
+        "imported-report".to_string()
+    };
+
+    let probe_report = ProbeReport {
+        profile,
+        warnings,
+        redacted: parsed.redacted,
+    };
+
+    let mut report = build_scout_report(
+        probe_report,
+        false,
+        parsed.commands_executed,
+        parsed.read_only_verified,
+        Some(
+            parsed
+                .pairing_method
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| "imported_android_scout".to_string()),
+        ),
+        Some(&target_display),
+    );
+    report.generated_by = format!("Imported ({source_label})");
+    if target_display == "this phone (on-device scan)" {
+        report.target_display = target_display;
+    }
+
     let json_export = report.to_pretty_json().map_err(|err| err.to_string())?;
     let markdown_export = report.to_markdown();
     let share_markdown_export = report.to_shareable_markdown();
@@ -1642,6 +1739,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         pair_wireless_with_code,
         pair_wireless_from_qr,
         run_scout_scan,
+        import_scout_report,
         evaluate_oracle_verdict,
         run_sim_oracle_scenario,
         run_sim_vault_check,
@@ -1681,6 +1779,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         pair_wireless_with_code,
         pair_wireless_from_qr,
         run_scout_scan,
+        import_scout_report,
         evaluate_oracle_verdict,
         verify_local_artifact_sha256,
         inspect_local_artifact,
@@ -2929,5 +3028,100 @@ mod tests {
         .is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_scout_report_validates_scrubs_and_forces_unverified_posture() {
+        use super::import_scout_report_core;
+
+        let android_scout_fixture =
+            include_str!("../../../../crates/probe/tests/fixtures/android-scout.json");
+        let imported =
+            import_scout_report_core(android_scout_fixture).expect("CanIFlash fixture imports");
+        assert_eq!(imported.report.schema_version, "rompilot.scout.v1");
+        assert_eq!(imported.report.profile.codename, "beryllium");
+        assert_eq!(imported.report.profile.model, "POCO F1");
+        assert!(!imported.report.hardware_verified);
+        assert_eq!(imported.report.verdict_kind, "UnknownDevice");
+        assert!(imported
+            .report
+            .generated_by
+            .contains("RomPilot Android Scout"));
+
+        // Spoofed verdict, hardware_verified=true, raw serials, IPs, and home paths must fail closed & scrub.
+        let spoofed = serde_json::json!({
+            "schema_version": "rompilot.scout.v1",
+            "generated_by": "SpoofedGenerator",
+            "hardware_verified": true,
+            "read_only_verified": true,
+            "commands_executed": 3,
+            "pairing_method": null,
+            "target_display": "192.168.1.99:5555",
+            "profile": {
+                "codename": "bluejay",
+                "model": "Pixel 6a",
+                "sku": null,
+                "android_version": "16",
+                "security_patch": "2026-11-05",
+                "bootloader_unlocked": true,
+                "battery_percent": 90,
+                "ab_slots": true,
+                "anti_rollback_index": null,
+                "transport_mode": "Unknown",
+                "properties": {
+                    "ro.serialno": "SECRET_SERIAL_999",
+                    "ro.build.fingerprint": "google/SECRET_SERIAL_999/test"
+                }
+            },
+            "warnings": ["Leak /home/alice/roms and 192.168.1.99:5555"],
+            "redacted": false,
+            "verdict_kind": "Supported",
+            "verdict_reason": "Caller claimed Supported",
+            "evidence": []
+        })
+        .to_string();
+
+        let clean = import_scout_report_core(&spoofed).expect("scrubbed import succeeds");
+        assert!(!clean.report.hardware_verified);
+        assert_eq!(clean.report.verdict_kind, "UnknownDevice");
+        assert!(!clean.json_export.contains("SECRET_SERIAL_999"));
+        assert!(!clean.share_markdown_export.contains("192.168.1.99"));
+        assert!(!clean.share_markdown_export.contains("/home/alice"));
+        assert!(clean.share_markdown_export.contains("<HOME>"));
+        assert!(clean.share_markdown_export.contains("[IP_REDACTED]"));
+
+        assert!(import_scout_report_core("").is_err());
+        assert!(import_scout_report_core("{bad json").is_err());
+        let oversized = " ".repeat(513 * 1024);
+        assert!(import_scout_report_core(&oversized).is_err());
+        let wrong_schema = serde_json::json!({
+            "schema_version": "other.v2",
+            "generated_by": "X",
+            "hardware_verified": false,
+            "read_only_verified": true,
+            "commands_executed": 1,
+            "pairing_method": null,
+            "target_display": "x",
+            "profile": {
+                "codename": "bluejay",
+                "model": "Pixel 6a",
+                "sku": null,
+                "android_version": null,
+                "security_patch": null,
+                "bootloader_unlocked": null,
+                "battery_percent": null,
+                "ab_slots": null,
+                "anti_rollback_index": null,
+                "transport_mode": "Unknown",
+                "properties": {}
+            },
+            "warnings": [],
+            "redacted": true,
+            "verdict_kind": "UnknownDevice",
+            "verdict_reason": "x",
+            "evidence": []
+        })
+        .to_string();
+        assert!(import_scout_report_core(&wrong_schema).is_err());
     }
 }
