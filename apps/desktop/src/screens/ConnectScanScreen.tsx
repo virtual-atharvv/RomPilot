@@ -1345,7 +1345,7 @@ export function ConnectScanScreen({
               <span>{t(locale, 'importReportFileButton')}</span>
               <input
                 type="file"
-                accept=".json,application/json"
+                accept=".json,.md,.txt,application/json,text/markdown,text/plain"
                 style={{ display: 'none' }}
                 onChange={(e) => handleImportFileChange(e.target.files?.[0] ?? null)}
               />
