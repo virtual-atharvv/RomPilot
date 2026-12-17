@@ -144,6 +144,11 @@ export function Step5FlashScreen({
     if (latestInspection?.filePath) {
       setRomPath(latestInspection.filePath);
     }
+    if (latestInspection?.report.may_flash_guided) {
+      setOperation('guided_install');
+    } else if (latestInspection?.report.may_flash_expert_only) {
+      setOperation('expert_lane_l1');
+    }
   }
 
   useEffect(() => {
@@ -342,23 +347,26 @@ export function Step5FlashScreen({
           <button
             type="button"
             className={operation === 'restore_to_stock' ? 'mode-button mode-button-active' : 'mode-button'}
+            aria-pressed={operation === 'restore_to_stock'}
             onClick={() => setOperation('restore_to_stock')}
           >
-            Restore to Stock (Lifeline 5x)
+            {t(locale, 'step5OperationRestore')}
           </button>
           <button
             type="button"
             className={operation === 'guided_install' ? 'mode-button mode-button-active' : 'mode-button'}
+            aria-pressed={operation === 'guided_install'}
             onClick={() => setOperation('guided_install')}
           >
-            Guided Custom ROM (L2/L3)
+            {t(locale, 'step5OperationGuided')}
           </button>
           <button
             type="button"
             className={operation === 'expert_lane_l1' ? 'mode-button mode-button-active' : 'mode-button'}
+            aria-pressed={operation === 'expert_lane_l1'}
             onClick={() => setOperation('expert_lane_l1')}
           >
-            Expert Lane (L1 Fits Only)
+            {t(locale, 'step5OperationExpert')}
           </button>
         </div>
 
@@ -559,6 +567,9 @@ export function Step5FlashScreen({
           Expert Lane (L1 Fits, unknown origin) Safety Gate — Locked until 5/5 Stock Restores + 1 Guided Install
         </summary>
         <div className="disclosure-body pairing-form">
+          <p className="notice notice-error" role="alert" style={{ marginTop: 0 }}>
+            {t(locale, 'step5ExpertPrivacyWarning')}
+          </p>
           <p className="panel-hint" style={{ marginTop: 0 }}>
             Expert Lane blocks critical partitions (<code>bootloader</code>, <code>radio</code>,{' '}
             <code>modem</code>, <code>xbl</code>, <code>abl</code>, <code>tz</code>, <code>hyp</code>,{' '}

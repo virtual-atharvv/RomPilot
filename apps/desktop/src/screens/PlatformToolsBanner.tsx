@@ -24,6 +24,7 @@ export function PlatformToolsBanner({
   const [status, setStatus] = useState<PlatformToolsStatus>(defaultPreviewPlatformToolsStatus);
   const [licenseAccepted, setLicenseAccepted] = useState(false);
   const [isInstalling, setIsInstalling] = useState(false);
+  const [showToolDetails, setShowToolDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
@@ -87,6 +88,7 @@ export function PlatformToolsBanner({
         licenseAccepted: true,
       });
       setStatus(nextStatus);
+      setShowToolDetails(true);
       onStatusChange?.(nextStatus);
     } catch (err: unknown) {
       setError(`Platform-tools install failed: ${toErrorMessage(err)}`);
@@ -152,53 +154,67 @@ export function PlatformToolsBanner({
                 Verified under <code>android-sdk-license</code> (canonical absolute paths only)
               </span>
             </span>
-            <button
-              type="button"
-              className="secondary-button button-sm"
-              onClick={() => void handleRefreshStatus()}
-              disabled={isInstalling}
-            >
-              Re-check Local Platform-Tools
-            </button>
+            <div className="actions-row" style={{ marginTop: 0 }}>
+              <button
+                type="button"
+                className="secondary-button button-sm"
+                aria-expanded={showToolDetails}
+                onClick={() => setShowToolDetails((prev) => !prev)}
+              >
+                {showToolDetails
+                  ? t(locale, 'platformToolsHideDetailsButton')
+                  : t(locale, 'platformToolsShowDetailsButton')}
+              </button>
+              <button
+                type="button"
+                className="secondary-button button-sm"
+                onClick={() => void handleRefreshStatus()}
+                disabled={isInstalling}
+              >
+                Re-check Local Platform-Tools
+              </button>
+            </div>
           </div>
-          <dl className="scan-grid" style={{ marginTop: '0.65rem' }}>
-            <div className="scan-field">
-              <dt>adb Binary</dt>
-              <dd>
-                <code>{status.adb_path ?? 'Unavailable'}</code>
-              </dd>
-            </div>
-            <div className="scan-field">
-              <dt>fastboot Binary</dt>
-              <dd>
-                <code>{status.fastboot_path ?? 'Unavailable'}</code>
-              </dd>
-            </div>
-            <div className="scan-field">
-              <dt>adb SHA-256</dt>
-              <dd>
-                <div className="build-sha-row">
-                  <code className="hash-code">{status.adb_sha256 ?? 'Unavailable'}</code>
-                  {status.adb_sha256 && (
-                    <button
-                      type="button"
-                      className="secondary-button button-sm"
-                      onClick={() =>
-                        void copyTextToClipboard(
-                          status.adb_sha256 ?? '',
-                          'adb SHA-256',
-                          setCopyStatus,
-                        )
-                      }
-                    >
-                      <CopyIcon size={12} />
-                      <span>{t(locale, 'copyLabel')}</span>
-                    </button>
-                  )}
-                </div>
-              </dd>
-            </div>
-          </dl>
+          {showToolDetails && (
+            <dl className="scan-grid" style={{ marginTop: '0.65rem' }}>
+              <div className="scan-field">
+                <dt>adb Binary</dt>
+                <dd>
+                  <code>{status.adb_path ?? 'Unavailable'}</code>
+                </dd>
+              </div>
+              <div className="scan-field">
+                <dt>fastboot Binary</dt>
+                <dd>
+                  <code>{status.fastboot_path ?? 'Unavailable'}</code>
+                </dd>
+              </div>
+              <div className="scan-field">
+                <dt>adb SHA-256</dt>
+                <dd>
+                  <div className="build-sha-row">
+                    <code className="hash-code">{status.adb_sha256 ?? 'Unavailable'}</code>
+                    {status.adb_sha256 && (
+                      <button
+                        type="button"
+                        className="secondary-button button-sm"
+                        onClick={() =>
+                          void copyTextToClipboard(
+                            status.adb_sha256 ?? '',
+                            'adb SHA-256',
+                            setCopyStatus,
+                          )
+                        }
+                      >
+                        <CopyIcon size={12} />
+                        <span>{t(locale, 'copyLabel')}</span>
+                      </button>
+                    )}
+                  </div>
+                </dd>
+              </div>
+            </dl>
+          )}
           {copyStatus && <p className="panel-hint" style={{ marginBottom: 0 }}>{copyStatus}</p>}
         </div>
       ) : (

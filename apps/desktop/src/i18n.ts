@@ -157,6 +157,17 @@ export interface TranslationDictionary {
   dropCheckCompanionShaLabel: string;
   dropCheckSetCoherent: string;
   dropCheckSetIncoherent: string;
+  sourcesTelegramPathAHeading: string;
+  sourcesTelegramPathAHelp: string;
+  sourcesTelegramPathAButton: string;
+  sourcesAuxUseCompanion: string;
+  sourcesAuxDownloadCompanion: string;
+  step5OperationRestore: string;
+  step5OperationGuided: string;
+  step5OperationExpert: string;
+  step5ExpertPrivacyWarning: string;
+  platformToolsShowDetailsButton: string;
+  platformToolsHideDetailsButton: string;
 }
 
 export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
@@ -348,6 +359,19 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'Whole Set Coherent: Primary package and companion add-on/recovery pass set checks for this device.',
     dropCheckSetIncoherent:
       'Set Blocked (L0): Companion add-on or recovery was refused for this phone/ROM pair. Replace it before Step 5.',
+    sourcesTelegramPathAHeading: 'Path A: Drop Local Telegram File (Zero Scraping, Never Trust Claims)',
+    sourcesTelegramPathAHelp:
+      'Downloaded a ROM or recovery build from your own Telegram app? Drop it directly into Step 3 Drop & Check. A channel post is never a trust signal — unpinned community files remain L1 at most.',
+    sourcesTelegramPathAButton: 'Drop Local Telegram File in Step 3',
+    sourcesAuxUseCompanion: 'Set as Companion Hash',
+    sourcesAuxDownloadCompanion: 'Stage Companion',
+    step5OperationRestore: 'Restore to Stock (Lifeline 5x)',
+    step5OperationGuided: 'Guided Custom ROM (L2/L3)',
+    step5OperationExpert: 'Expert Lane (L1 Fits Only)',
+    step5ExpertPrivacyWarning:
+      'Privacy & Full-Access Warning (L1): An unverified custom ROM has full access to everything on this phone (photos, messages, accounts, and keys). Proceed in Expert Lane ONLY with an already-unlocked bootloader, verified S4 stock restore on disk, and typed confirmation.',
+    platformToolsShowDetailsButton: 'Show Paths & SHA-256',
+    platformToolsHideDetailsButton: 'Hide Paths',
   },
   hi: {
     appSubtitle:
@@ -536,6 +560,19 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'संपूर्ण सेट संगत: मुख्य पैकेज और सह-फ़ाइल दोनों इस फ़ोन के लिए वैध पाए गए हैं।',
     dropCheckSetIncoherent:
       'सेट अवरुद्ध (L0): सह-फ़ाइल या रिकवरी इस फ़ोन/ROM जोड़ी के लिए अस्वीकृत हुई। चरण 5 से पहले इसे बदलें।',
+    sourcesTelegramPathAHeading: 'पथ A: स्थानीय Telegram फ़ाइल सीधे जाँचें (स्क्रैपिंग रहित)',
+    sourcesTelegramPathAHelp:
+      'क्या आपने अपने Telegram ऐप से कोई ROM या रिकवरी फ़ाइल डाउनलोड की है? उसे सीधे चरण 3 (Drop & Check) में जाँचें। किसी चैनल का दावा सुरक्षित होने का प्रमाण नहीं है — ऐसी फ़ाइलें अधिकतम L1 रहती हैं।',
+    sourcesTelegramPathAButton: 'चरण 3 में फ़ाइल जाँचें',
+    sourcesAuxUseCompanion: 'सह-फ़ाइल हैश भरें',
+    sourcesAuxDownloadCompanion: 'सह-फ़ाइल डाउनलोड करें',
+    step5OperationRestore: 'स्टॉक रिकवरी (Lifeline 5x)',
+    step5OperationGuided: 'गाइडेड कस्टम ROM (L2/L3)',
+    step5OperationExpert: 'एक्सपर्ट लेन (केवल L1 फिट)',
+    step5ExpertPrivacyWarning:
+      'गोपनीयता चेतावनी (L1): असत्यापित कस्टम ROM के पास पूरे फ़ोन की पहुँच होती है और वह फ़ोन का सारा डेटा (फ़ोटो, संदेश, खाते, कुंजियाँ) पढ़ सकता है। केवल पहले से अनलॉक बूटलोडर, सत्यापित स्टॉक बैकअप (S4) और टाइप पुष्टि के बाद ही आगे बढ़ें।',
+    platformToolsShowDetailsButton: 'पथ और SHA-256 दिखाएँ',
+    platformToolsHideDetailsButton: 'पथ छिपाएँ',
   },
 };
 
