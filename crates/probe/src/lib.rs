@@ -290,6 +290,180 @@ fn scan_read_only_for_inner(
     })
 }
 
+const MAX_GETPROP_DUMP_BYTES: usize = 1024 * 1024;
+const CORE_READ_ONLY_PROPS: &[&str] = &[
+    "ro.product.device",
+    "ro.product.vendor.device",
+    "ro.build.product",
+    "ro.product.model",
+    "ro.boot.hardware.sku",
+    "ro.build.version.release",
+    "ro.build.version.security_patch",
+    "ro.build.version.oneui",
+    "ro.boot.flash.locked",
+    "ro.build.ab_update",
+    "ro.serialno",
+];
+
+fn finalize_probe_warnings_and_properties(
+    properties: &mut BTreeMap<String, String>,
+    warnings: &mut [String],
+    extra_secrets: &[String],
+) -> bool {
+    let mut raw_secrets = collect_raw_secrets(properties);
+    for secret in extra_secrets {
+        if !secret.is_empty() && !raw_secrets.iter().any(|s| s == secret) {
+            raw_secrets.push(secret.clone());
+        }
+    }
+    let mut redacted = redact_sensitive_fields(properties);
+    if !raw_secrets.is_empty() {
+        for value in properties.values_mut() {
+            if scrub_secrets_in_text(value, &raw_secrets) {
+                redacted = true;
+            }
+        }
+        for warning in warnings.iter_mut() {
+            if scrub_secrets_in_text(warning, &raw_secrets) {
+                redacted = true;
+            }
+        }
+    }
+    redacted
+}
+
+/// Parses an offline `adb shell getprop` text dump (`[key]: [value]`) into a strictly
+/// allowlisted, privacy-redacted [`ProbeReport`] (`02_FIRST_REAL_PHONE.md`), never guessing
+/// missing bootloader/A-B/battery state and stripping all serial/IMEI/MEID/ICCID/account/MAC tokens.
+pub fn parse_getprop_dump_to_probe_report(raw_dump: &str) -> Result<ProbeReport, ProbeError> {
+    if raw_dump.len() > MAX_GETPROP_DUMP_BYTES {
+        return Err(ProbeError::UnparsableOutput(
+            "getprop dump exceeds maximum allowed size of 1 MiB".to_string(),
+        ));
+    }
+    if raw_dump.contains('\u{FFFD}') {
+        return Err(ProbeError::UnparsableOutput(
+            "getprop dump contains invalid UTF-8 replacement characters".to_string(),
+        ));
+    }
+
+    let mut raw_all = BTreeMap::new();
+    for raw_line in raw_dump.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('[') {
+            if let Some(sep) = rest.find("]: [") {
+                if let Some(val_raw) = rest[sep + 4..].strip_suffix(']') {
+                    let key = rest[..sep].trim();
+                    let value = val_raw.trim();
+                    if key.chars().any(char::is_control) || value.chars().any(char::is_control) {
+                        return Err(ProbeError::UnparsableOutput(
+                            "getprop dump contains invalid control characters".to_string(),
+                        ));
+                    }
+                    if !key.is_empty() && !value.is_empty() {
+                        raw_all.insert(key.to_string(), value.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    if raw_all.is_empty() {
+        return Err(ProbeError::UnparsableOutput(
+            "no [key]: [value] lines found in getprop dump".to_string(),
+        ));
+    }
+
+    let extra_secrets = collect_raw_secrets(&raw_all);
+    let had_sensitive_keys = !extra_secrets.is_empty();
+
+    let mut properties = BTreeMap::new();
+    for (key, value) in raw_all {
+        if CORE_READ_ONLY_PROPS.contains(&key.as_str())
+            || EXTRA_READ_ONLY_PROPS.contains(&key.as_str())
+        {
+            properties.insert(key, value);
+        }
+    }
+
+    let codename = properties
+        .get("ro.product.device")
+        .or_else(|| properties.get("ro.product.vendor.device"))
+        .or_else(|| properties.get("ro.build.product"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or(ProbeError::MissingRequiredField("codename"))?;
+    let model = properties
+        .get("ro.product.model")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or(ProbeError::MissingRequiredField("model"))?;
+
+    let sku = properties.get("ro.boot.hardware.sku").cloned();
+    let android_version = properties.get("ro.build.version.release").cloned();
+    let security_patch = properties.get("ro.build.version.security_patch").cloned();
+
+    let mut warnings = Vec::new();
+    let bootloader_unlocked = match properties.get("ro.boot.flash.locked").map(String::as_str) {
+        Some("0") => Some(true),
+        Some("1") => Some(false),
+        Some(other) => {
+            return Err(ProbeError::UnparsableOutput(format!(
+                "unexpected ro.boot.flash.locked value: {other}"
+            )));
+        }
+        None => {
+            warnings.push(
+                "ro.boot.flash.locked unavailable; bootloader lock state unknown".to_string(),
+            );
+            None
+        }
+    };
+
+    let ab_slots = match properties.get("ro.build.ab_update").map(String::as_str) {
+        Some("true") => Some(true),
+        Some("false") => Some(false),
+        Some(other) => {
+            return Err(ProbeError::UnparsableOutput(format!(
+                "unexpected ro.build.ab_update value: {other}"
+            )));
+        }
+        None => {
+            warnings
+                .push("ro.build.ab_update unavailable; A/B partition layout unknown".to_string());
+            None
+        }
+    };
+
+    warnings.push("Battery percentage unknown in offline getprop fixture".to_string());
+    warnings.push("Anti-rollback index requires fastboot verification".to_string());
+
+    let redacted_props =
+        finalize_probe_warnings_and_properties(&mut properties, &mut warnings, &extra_secrets);
+    let redacted = had_sensitive_keys || redacted_props;
+
+    Ok(ProbeReport {
+        profile: DeviceProfile {
+            codename,
+            model,
+            sku,
+            android_version,
+            security_patch,
+            bootloader_unlocked,
+            battery_percent: None,
+            ab_slots,
+            anti_rollback_index: None,
+            transport_mode: TransportMode::Unknown,
+            properties,
+        },
+        warnings,
+        redacted,
+    })
+}
+
 /// Parses output of `fastboot devices [-l]` into [`FastbootDevice`] entries with redacted display targets.
 pub fn parse_fastboot_devices(stdout: &str) -> Result<Vec<FastbootDevice>, ProbeError> {
     if stdout.contains('\u{FFFD}') {
@@ -1112,5 +1286,58 @@ mod tests {
         assert!(!share_md.contains("FIXTURE_GTA7_SERIAL"));
         assert!(share_md.contains("gta7lite"));
         assert!(share_md.contains("SM-T225"));
+    }
+
+    #[test]
+    fn parse_getprop_dump_extracts_profile_scrubs_secrets_and_never_guesses_missing_fields() {
+        let dump = "\
+[ro.product.device]: [RMX5030]\n\
+[ro.product.model]: [realme NARZO 70 Turbo]\n\
+[ro.build.version.release]: [16]\n\
+[ro.build.version.security_patch]: [2026-11-05]\n\
+[ro.serialno]: [SECRET_RMX_SERIAL]\n\
+[ril.imei]: [359999000011111]\n\
+[ro.boot.wifi.mac]: [aa:bb:cc:dd:ee:ff]\n\
+[ro.build.fingerprint]: [realme/RMX5030/SECRET_RMX_SERIAL:16/user]\n\
+[ro.product.manufacturer]: [realme]\n";
+
+        let report =
+            super::parse_getprop_dump_to_probe_report(dump).expect("valid getprop dump parses");
+        assert_eq!(report.profile.codename, "RMX5030");
+        assert_eq!(report.profile.model, "realme NARZO 70 Turbo");
+        assert_eq!(report.profile.android_version.as_deref(), Some("16"));
+        assert_eq!(report.profile.bootloader_unlocked, None);
+        assert_eq!(report.profile.ab_slots, None);
+        assert_eq!(report.profile.battery_percent, None);
+        assert!(report.redacted);
+        assert!(!report.profile.properties.contains_key("ril.imei"));
+        assert!(!report.profile.properties.contains_key("ro.boot.wifi.mac"));
+        assert_eq!(
+            report
+                .profile
+                .properties
+                .get("ro.serialno")
+                .map(String::as_str),
+            Some("[REDACTED]")
+        );
+        assert_eq!(
+            report
+                .profile
+                .properties
+                .get("ro.build.fingerprint")
+                .map(String::as_str),
+            Some("realme/RMX5030/[REDACTED]:16/user")
+        );
+        assert!(report
+            .warnings
+            .iter()
+            .any(|w| w.contains("bootloader lock state unknown")));
+
+        // Missing required codename/model fails closed cleanly.
+        assert!(
+            super::parse_getprop_dump_to_probe_report("[ro.build.version.release]: [16]\n")
+                .is_err()
+        );
+        assert!(super::parse_getprop_dump_to_probe_report("not valid getprop text").is_err());
     }
 }

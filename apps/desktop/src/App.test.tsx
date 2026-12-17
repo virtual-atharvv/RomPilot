@@ -1579,4 +1579,181 @@ describe('App (Step 1 Stabilize UI)', () => {
     expect(screen.getByText(/Step-by-Step Recovery Procedure/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download Recovery Guide/i })).toBeInTheDocument();
   });
+
+  it('imports raw adb shell getprop dumps and enforces whole-set ROM + add-on coherency', async () => {
+    const inspectPayloads: Array<{
+      filePath?: string;
+      pairedRom?: { codename?: string; android_version?: string; arch?: string | null } | null;
+    }> = [];
+    const getpropPayloads: Array<{ getpropText?: string }> = [];
+
+    enableMockTauriRuntime({
+      get_runtime_mode: () => baseRuntimeMode({ real_flash_enabled: true }),
+      import_raw_getprop_dump: (payload) => {
+        getpropPayloads.push((payload as { getpropText?: string }) ?? {});
+        return {
+          report: {
+            schema_version: 'rompilot.scout.v1',
+            generated_by: 'RomPilot Android Scout 0.1',
+            hardware_verified: false,
+            read_only_verified: true,
+            commands_executed: 1,
+            pairing_method: null,
+            target_display: 'pasted adb shell getprop dump',
+            profile: {
+              codename: 'gta7lite',
+              model: 'SM-T225',
+              sku: null,
+              android_version: '13',
+              security_patch: '2024-01-01',
+              bootloader_unlocked: null,
+              battery_percent: null,
+              ab_slots: null,
+              anti_rollback_index: null,
+              transport_mode: 'Unknown',
+              properties: { 'ro.product.cpu.abi': 'arm64-v8a' },
+            },
+            warnings: ['Lock state omitted from raw getprop dump; remaining Unknown.'],
+            redacted: true,
+            verdict_kind: 'UnknownDevice',
+            verdict_reason: 'No signed recipe loaded.',
+            evidence: [],
+          },
+          json_export: '{"schema_version":"rompilot.scout.v1"}\n',
+          markdown_export: '# SM-T225 (gta7lite)\n',
+          share_markdown_export: '# SM-T225 Redacted\n',
+        } satisfies ScoutScanResultDto;
+      },
+      inspect_local_artifact: (payload) => {
+        const typed = (payload as {
+          filePath?: string;
+          pairedRom?: { codename?: string; android_version?: string; arch?: string | null } | null;
+        }) ?? {};
+        inspectPayloads.push(typed);
+        const path = typed.filePath ?? '';
+        if (path.includes('bad-gapps')) {
+          return {
+            report: {
+              trust_level: 'L0Refused',
+              trust_label: 'L0 Refused',
+              headline: 'GApps built for Android 14 does not match paired ROM Android 15',
+              may_flash_guided: false,
+              may_flash_expert_only: false,
+              artifact_kind: 'AddonZip',
+              staged_sha256: 'a'.repeat(64),
+              staged_bytes: 2048,
+              redacted_file_label: '<FILE>.zip',
+              device_row: { label: 'Device', status: 'Verified', detail: 'arm64-v8a' },
+              firmware_row: { label: 'Firmware', status: 'Refused', detail: 'Android 14 != 15' },
+              rollback_row: { label: 'Rollback', status: 'Clear', detail: 'N/A' },
+              origin_row: { label: 'Origin', status: 'Unknown', detail: 'Unverified add-on' },
+              not_checked_row: { label: 'Not Checked', status: 'Offline', detail: 'Static check only' },
+              malware_notice: 'Malware notice',
+              expert_warning: null,
+              warnings: [],
+            },
+            share_markdown_export: '# Refused Companion L0\n',
+          } satisfies DropCheckResultDto;
+        }
+        if (path.includes('good-gapps')) {
+          return {
+            report: {
+              trust_level: 'L1FitsUnknownOrigin',
+              trust_label: 'L1 Fits Phone (Origin Unverified)',
+              headline: 'MindTheGapps matches paired ROM Android 15 and arm64-v8a',
+              may_flash_guided: false,
+              may_flash_expert_only: true,
+              artifact_kind: 'AddonZip',
+              staged_sha256: 'b'.repeat(64),
+              staged_bytes: 4096,
+              redacted_file_label: '<FILE>.zip',
+              device_row: { label: 'Device', status: 'Verified', detail: 'arm64-v8a' },
+              firmware_row: { label: 'Firmware', status: 'Matched', detail: 'Android 15 coherent' },
+              rollback_row: { label: 'Rollback', status: 'Clear', detail: 'N/A' },
+              origin_row: { label: 'Origin', status: 'Unknown', detail: 'Optional add-on' },
+              not_checked_row: { label: 'Not Checked', status: 'Offline', detail: 'Static check only' },
+              malware_notice: 'Malware notice',
+              expert_warning: null,
+              warnings: [],
+            },
+            share_markdown_export: '# Coherent Companion L1\n',
+          } satisfies DropCheckResultDto;
+        }
+        return {
+          report: {
+            trust_level: 'L2SourceMatched',
+            trust_label: 'L2 Source-matched',
+            headline: 'LineageOS 22.2 ROM matched primary build hash and codename gta7lite',
+            may_flash_guided: true,
+            may_flash_expert_only: false,
+            artifact_kind: 'OtaZip',
+            staged_sha256: 'c'.repeat(64),
+            staged_bytes: 8192,
+            redacted_file_label: '<FILE>.zip',
+            device_row: { label: 'Device', status: 'Verified', detail: 'gta7lite' },
+            firmware_row: { label: 'Firmware', status: 'Included', detail: 'ROM matched' },
+            rollback_row: { label: 'Rollback', status: 'Clear', detail: 'Verified' },
+            origin_row: { label: 'Origin', status: 'Source-matched', detail: 'SHA-256 verified' },
+            not_checked_row: { label: 'Not Checked', status: 'Offline', detail: 'Signatures offline' },
+            malware_notice: 'Malware notice',
+            expert_warning: null,
+            warnings: [],
+          },
+          share_markdown_export: '# Primary ROM L2\n',
+        } satisfies DropCheckResultDto;
+      },
+    });
+
+    render(<App />);
+
+    // 1. Option 4: Paste raw adb shell getprop dump and confirm tab readiness dot activates.
+    fireEvent.change(screen.getByLabelText(/Raw adb shell getprop Text Dump/i), {
+      target: {
+        value:
+          '[ro.product.device]: [gta7lite]\n[ro.product.model]: [SM-T225]\n[ro.serialno]: [R99TESTSECRET]',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Scrub & Import getprop Dump/i }));
+    expect((await screen.findAllByText(/SM-T225 \(gta7lite\)/i)).length).toBeGreaterThanOrEqual(1);
+    expect(getpropPayloads).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: /1\. Connect & Scan/i }).querySelector('.tab-dot-ready')).not.toBeNull();
+
+    // 2. Navigate to Drop & Check and verify mismatched companion blocks Step 5 CTA even if primary ROM is L2.
+    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.change(screen.getByLabelText(/Local ROM \/ \.img \/ Add-on File Path/i), {
+      target: { value: '/tmp/lineage-gta7lite.zip' },
+    });
+    fireEvent.change(screen.getByLabelText(/Optional Paired ROM Android Version/i), {
+      target: { value: '15' },
+    });
+    fireEvent.click(screen.getByText(/Optional Companion Add-On \/ Recovery Set Check/i));
+    fireEvent.change(screen.getByLabelText(/Companion Add-On \/ Recovery File Path/i), {
+      target: { value: '/tmp/bad-gapps-14.zip' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Stage & Inspect Local File/i }));
+    const blockedStep5Btn = await screen.findByRole('button', {
+      name: /Open Step 5 Flash Preflight/i,
+    });
+    expect(blockedStep5Btn).toBeDisabled();
+    expect(
+      screen.getAllByText(/Set Blocked \(L0\): Companion add-on or recovery/i).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // 3. Replace companion with coherent Android 15 MindTheGapps -> Whole Set Coherent & CTA unlocked.
+    fireEvent.change(screen.getByLabelText(/Companion Add-On \/ Recovery File Path/i), {
+      target: { value: '/tmp/good-gapps-15.zip' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Stage & Inspect Local File/i }));
+    expect(
+      await screen.findByText(/Whole Set Coherent: Primary package and companion/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open Step 5 Flash Preflight/i })).not.toBeDisabled();
+    expect(
+      screen.getByRole('tab', { name: /3\. Drop & Check/i }).querySelector('.tab-dot-ready'),
+    ).not.toBeNull();
+    expect(inspectPayloads.some((p) => p.pairedRom?.android_version === '15' && p.pairedRom?.arch === 'arm64-v8a')).toBe(
+      true,
+    );
+  });
 });

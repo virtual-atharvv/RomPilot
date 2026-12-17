@@ -145,6 +145,18 @@ export interface TranslationDictionary {
   step5RecoveryGuideTitle: string;
   step5OpenPreflightCta: string;
   step5BlockedL0Notice: string;
+  importGetpropHeading: string;
+  importGetpropHelp: string;
+  importGetpropLabel: string;
+  importGetpropButton: string;
+  importGetpropFileButton: string;
+  dropCheckCompanionHeading: string;
+  dropCheckCompanionHelp: string;
+  dropCheckCompanionPathLabel: string;
+  dropCheckCompanionUrlLabel: string;
+  dropCheckCompanionShaLabel: string;
+  dropCheckSetCoherent: string;
+  dropCheckSetIncoherent: string;
 }
 
 export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
@@ -320,6 +332,22 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5OpenPreflightCta: 'Open Step 5 Flash Preflight',
     step5BlockedL0Notice:
       'Refused (L0): Step 5 Flash Preflight stays locked for an L0 file (no override allowed).',
+    importGetpropHeading: 'Option 4: Paste Raw adb shell getprop Dump (Offline Text Redactor)',
+    importGetpropHelp:
+      'Paste or load a plain adb shell getprop text dump from any phone. RomPilot extracts the read-only device profile locally and strips serials, IMEI, MACs, and build IDs (does not invent unlock or battery state).',
+    importGetpropLabel: 'Raw adb shell getprop Text Dump',
+    importGetpropButton: 'Scrub & Import getprop Dump',
+    importGetpropFileButton: 'Load .txt / .log Dump',
+    dropCheckCompanionHeading: 'Optional Companion Add-On / Recovery Set Check (Coherency)',
+    dropCheckCompanionHelp:
+      'Inspect an add-on zip (GApps, Magisk, firmware, kernel) or recovery image alongside the primary ROM. The whole set must be coherent before opening Step 5.',
+    dropCheckCompanionPathLabel: 'Companion Add-On / Recovery File Path (Optional)',
+    dropCheckCompanionUrlLabel: 'Companion Official Source URL (Optional)',
+    dropCheckCompanionShaLabel: 'Companion Official SHA-256 (Optional)',
+    dropCheckSetCoherent:
+      'Whole Set Coherent: Primary package and companion add-on/recovery pass set checks for this device.',
+    dropCheckSetIncoherent:
+      'Set Blocked (L0): Companion add-on or recovery was refused for this phone/ROM pair. Replace it before Step 5.',
   },
   hi: {
     appSubtitle:
@@ -492,6 +520,22 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5RecoveryGuideTitle: 'आपातकालीन स्टॉक रिकवरी चरणबद्ध गाइड (EN / हिन्दी — दूसरा व्यक्ति भी उपयोग कर सके)',
     step5OpenPreflightCta: 'चरण 5 फ़्लैश प्रीफ़्लाइट खोलें',
     step5BlockedL0Notice: 'अस्वीकृत (L0): L0 फ़ाइल के लिए चरण 5 प्रीफ़्लाइट नहीं खोला जा सकता।',
+    importGetpropHeading: 'विकल्प 4: कच्चा adb shell getprop डंप पेस्ट करें (ऑफ़लाइन टेक्स्ट जांच)',
+    importGetpropHelp:
+      'किसी भी फ़ोन का adb shell getprop टेक्स्ट डंप पेस्ट या लोड करें। RomPilot स्थानीय रूप से रीड-ऑनली प्रोफ़ाइल निकालता है और सीरियल, IMEI, MAC व बिल्ड पहचान छिपा देता है (अज्ञात स्थिति का अनुमान नहीं लगाता)।',
+    importGetpropLabel: 'कच्चा adb shell getprop टेक्स्ट डंप',
+    importGetpropButton: 'डंप साफ़ व आयात करें',
+    importGetpropFileButton: '.txt / .log फ़ाइल चुनें',
+    dropCheckCompanionHeading: 'वैकल्पिक सह-फ़ाइल / Add-On व रिकवरी सेट जांच (संपूर्ण सेट संगति)',
+    dropCheckCompanionHelp:
+      'मुख्य ROM के साथ GApps, Magisk, फ़र्मवेयर या रिकवरी फ़ाइल भी जांचें। चरण 5 खोलने से पहले पूरा सेट संगत होना आवश्यक है।',
+    dropCheckCompanionPathLabel: 'सह-फ़ाइल / Add-On / रिकवरी पथ (वैकल्पिक)',
+    dropCheckCompanionUrlLabel: 'सह-फ़ाइल आधिकारिक स्रोत URL (वैकल्पिक)',
+    dropCheckCompanionShaLabel: 'सह-फ़ाइल आधिकारिक SHA-256 (वैकल्पिक)',
+    dropCheckSetCoherent:
+      'संपूर्ण सेट संगत: मुख्य पैकेज और सह-फ़ाइल दोनों इस फ़ोन के लिए वैध पाए गए हैं।',
+    dropCheckSetIncoherent:
+      'सेट अवरुद्ध (L0): सह-फ़ाइल या रिकवरी इस फ़ोन/ROM जोड़ी के लिए अस्वीकृत हुई। चरण 5 से पहले इसे बदलें।',
   },
 };
 
