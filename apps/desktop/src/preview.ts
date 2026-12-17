@@ -34,6 +34,7 @@ import type {
   SimRehearsalPlanDto,
   SimVaultOutcome,
   SimVaultScenario,
+  Step5ProgressDto,
   UnlockPolicy,
   UsbFastbootSnapshotDto,
 } from './types';
@@ -78,8 +79,23 @@ export function defaultPreviewRuntimeMode(): RuntimeModeDto {
     app_version: '0.0.1',
     dev_sim_enabled: !hasTauriRuntime(),
     dev_key_override_enabled: false,
+    real_flash_enabled: false,
     release_keys_provisioned: false,
     update_keys_provisioned: false,
+  };
+}
+
+export function defaultPreviewStep5Progress(): Step5ProgressDto {
+  return {
+    stock_restores_completed: 0,
+    guided_installs_completed: 0,
+    expert_installs_completed: 0,
+    stock_streak_satisfied: false,
+    expert_lane_unlocked: false,
+    last_operation: null,
+    last_journal_file: null,
+    last_interrupted_step: null,
+    last_interrupt_safe: true,
   };
 }
 

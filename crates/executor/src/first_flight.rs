@@ -1639,7 +1639,7 @@ fn verify_rom_artifacts_on_disk(
     }))
 }
 
-fn find_usb_adb_device(
+pub(crate) fn find_usb_adb_device(
     transport: &dyn Transport,
     requested_target: Option<&str>,
     allowed_states: &[DeviceConnectionState],
@@ -1676,7 +1676,7 @@ fn find_usb_adb_device(
         .ok_or_else(|| "No USB ADB/sideload device attached in expected state.".to_string())
 }
 
-fn find_usb_adb_target(
+pub(crate) fn find_usb_adb_target(
     transport: &dyn Transport,
     requested_target: Option<&str>,
     allowed_states: &[DeviceConnectionState],
@@ -1753,7 +1753,7 @@ fn recover_to_stock_or_refuse(
     }
 }
 
-fn refuse_ff(
+pub(crate) fn refuse_ff(
     journal: &mut ExecutionJournal,
     step_id: &str,
     reason: impl Into<String>,

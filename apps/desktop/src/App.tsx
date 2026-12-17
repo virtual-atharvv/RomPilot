@@ -17,9 +17,11 @@ import { DiagnosticsIncidentScreen } from './screens/DiagnosticsIncidentScreen';
 import { DropCheckScreen } from './screens/DropCheckScreen';
 import { PlatformToolsBanner } from './screens/PlatformToolsBanner';
 import { SourcesScreen } from './screens/SourcesScreen';
+import { Step5FlashScreen } from './screens/Step5FlashScreen';
 import { VerdictScreen } from './screens/VerdictScreen';
 import type {
   DropCheckPrefill,
+  InspectionReport,
   OracleViewState,
   PlatformToolsStatus,
   RuntimeMode,
@@ -35,6 +37,7 @@ export type WorkspaceTab =
   | 'drop-check'
   | 'verdict'
   | 'diagnostics'
+  | 'step5'
   | 'simulator';
 
 export default function App() {
@@ -59,6 +62,10 @@ export default function App() {
   const [verifyingKeyInput, setVerifyingKeyInput] = useState('');
   const [sensitiveTokens, setSensitiveTokens] = useState<string[]>([]);
   const [dropCheckPrefill, setDropCheckPrefill] = useState<DropCheckPrefill | null>(null);
+  const [latestInspection, setLatestInspection] = useState<{
+    report: InspectionReport;
+    filePath?: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!hasTauriRuntime()) {
@@ -89,6 +96,7 @@ export default function App() {
     setOracleView(null);
     setSensitiveTokens([]);
     setDropCheckPrefill(null);
+    setLatestInspection(null);
     setResetCounter((count) => count + 1);
   }
 
@@ -160,7 +168,11 @@ export default function App() {
         <div className="topbar-telemetry">
           <span className="badge">v0.0.1 Pre-Alpha</span>
           <span className="badge">Read-Only USB / Wi-Fi ADB &amp; Fastboot Probe</span>
-          <span className="badge badge-warn">Flashing Not Implemented Yet</span>
+          <span className={runtimeInfo.real_flash_enabled ? 'badge badge-warn' : 'badge badge-warn'}>
+            {runtimeInfo.real_flash_enabled
+              ? 'Test Flash Build (test-flash)'
+              : 'Flashing Not Implemented Yet'}
+          </span>
           <span className={scannedProfile ? 'pill pill-safe' : 'pill'}>
             <span className={scannedProfile ? 'live-dot live-dot-active' : 'live-dot'} />
             {scannedProfile
@@ -248,6 +260,23 @@ export default function App() {
             <span>{t(locale, 'navDiagnosticsTab')}</span>
           </button>
 
+          <button
+            id="tab-step5"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'step5'}
+            aria-controls="panel-step5"
+            className={
+              activeTab === 'step5'
+                ? 'workspace-tab workspace-tab-active'
+                : 'workspace-tab'
+            }
+            onClick={() => setActiveTab('step5')}
+          >
+            <TerminalIcon size={15} />
+            <span>{t(locale, 'navFlashTab')}</span>
+          </button>
+
           {developerMode && (
             <button
               id="tab-simulator"
@@ -330,6 +359,9 @@ export default function App() {
           resetCounter={resetCounter}
           bundleJson={bundleJsonInput}
           prefill={dropCheckPrefill}
+          onInspectionComplete={(report, filePath) =>
+            setLatestInspection(report ? { report, filePath } : null)
+          }
         />
       </div>
 
@@ -367,6 +399,24 @@ export default function App() {
           scanResult={scanResult}
           oracleView={oracleView}
           sensitiveTokens={sensitiveTokens}
+        />
+      </div>
+
+      <div
+        id="panel-step5"
+        role="tabpanel"
+        aria-labelledby="tab-step5"
+        className="workspace-panel"
+        hidden={activeTab !== 'step5'}
+      >
+        <Step5FlashScreen
+          locale={locale}
+          runtimeInfo={runtimeInfo}
+          scanResult={scanResult}
+          bundleJsonInput={bundleJsonInput}
+          verifyingKeyInput={verifyingKeyInput}
+          latestInspection={latestInspection}
+          resetCounter={resetCounter}
         />
       </div>
 

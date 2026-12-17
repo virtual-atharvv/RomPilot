@@ -9,8 +9,23 @@ compile_error!(
     "dev-sim simulator feature cannot be enabled in release desktop builds (`not(debug_assertions)`)"
 );
 
+#[cfg(feature = "test-flash")]
+use executor::first_flight::{
+    execute_first_flight_install, validate_guided_inspection_gate, FirstFlightConfig,
+    FirstFlightOutcome,
+};
+#[cfg(feature = "test-flash")]
+use executor::lifeline::{execute_lifeline_restore, LifelineOutcome, LifelineRestoreConfig};
 #[cfg(any(test, feature = "dev-sim"))]
 use executor::InterruptPoint;
+#[cfg(any(test, feature = "dev-sim", feature = "test-flash"))]
+use executor::Step5ProgressLedger;
+#[cfg(feature = "test-flash")]
+use executor::{
+    check_journal_resume_safety, evaluate_step5_preflight, execute_expert_lane_install,
+    preview_step5_commands, ExecutionJournal, ExpertLaneConfig, ExpertLaneOutcome,
+    Step5DryRunPlanReport, Step5Operation, Step5PreflightInput, Step5PreflightReport,
+};
 use inspect::{
     inspect_staged_file, redacted_file_label, InspectLimits, InspectRequest, InspectionReport,
     OfficialSourceHashMatch, PairedRomContext, VerifiedRegistryMatch,
@@ -24,12 +39,16 @@ use probe::{
     FastbootProbeReport, IncidentTriageReport, IncidentTriageRequest, MdnsService, PairingOutcome,
     PairingQrPayload, ProbeError, ProbeReport, ScoutEvidenceItem, ScoutReport, TransportMode,
 };
+#[cfg(feature = "test-flash")]
+use registry::BootloaderUnlockMethod;
 #[cfg(any(test, feature = "dev-sim"))]
 use registry::DeviceFamily;
 use registry::{
     pinned_keys::{PRODUCTION_REGISTRY_PINNED_KEYS, PRODUCTION_UPDATE_PINNED_KEYS},
     Registry, RegistryCompatibilityReport, RegistryTrustPolicy, TrustTier,
 };
+#[cfg(feature = "test-flash")]
+use serde::Deserialize;
 use serde::Serialize;
 #[cfg(any(test, feature = "dev-sim"))]
 use sim::{
@@ -61,6 +80,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
+#[cfg(feature = "test-flash")]
+use transport::{
+    CommandOutput, CommandSpec, HostEnvironmentProvider, ProcessTransport, SystemHostEnvironment,
+    Transport, TransportError,
+};
+#[cfg(not(feature = "test-flash"))]
 use transport::{CommandOutput, CommandSpec, ProcessTransport, Transport, TransportError};
 use vault::{
     check_platform_tools_status, install_platform_tools as install_platform_tools_core,
@@ -77,8 +102,26 @@ pub struct RuntimeModeDto {
     pub app_version: String,
     pub dev_sim_enabled: bool,
     pub dev_key_override_enabled: bool,
+    pub real_flash_enabled: bool,
     pub release_keys_provisioned: bool,
     pub update_keys_provisioned: bool,
+}
+
+/// Read-only Step 5 milestone counter & safe-resume state surfaced to the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct Step5ProgressDto {
+    pub stock_restores_completed: u8,
+    pub guided_installs_completed: u8,
+    pub expert_installs_completed: u8,
+    pub stock_streak_satisfied: bool,
+    pub expert_lane_unlocked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_operation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_journal_file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_interrupted_step: Option<String>,
+    pub last_interrupt_safe: bool,
 }
 
 /// Read-only USB bootloader / fastboot discovery snapshot (live hardware or dev simulator).
@@ -264,8 +307,62 @@ fn get_runtime_mode() -> RuntimeModeDto {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         dev_sim_enabled: cfg!(feature = "dev-sim"),
         dev_key_override_enabled: cfg!(feature = "dev-key-override"),
+        real_flash_enabled: cfg!(feature = "test-flash"),
         release_keys_provisioned: !PRODUCTION_REGISTRY_PINNED_KEYS.is_empty(),
         update_keys_provisioned: !PRODUCTION_UPDATE_PINNED_KEYS.is_empty(),
+    }
+}
+
+#[cfg(any(test, feature = "dev-sim", feature = "test-flash"))]
+fn step5_ledger_file_path(data_root: &Path) -> PathBuf {
+    data_root.join("journals").join("step5_ledger.json")
+}
+
+#[cfg(feature = "test-flash")]
+fn step5_session_journal_path(data_root: &Path) -> PathBuf {
+    data_root.join("journals").join("step5_active.journal.json")
+}
+
+#[cfg(any(test, feature = "dev-sim", feature = "test-flash"))]
+fn step5_progress_to_dto(ledger: &Step5ProgressLedger) -> Step5ProgressDto {
+    let last_operation = ledger.last_operation.and_then(|op| {
+        serde_json::to_value(op)
+            .ok()
+            .and_then(|val| val.as_str().map(str::to_string))
+    });
+    Step5ProgressDto {
+        stock_restores_completed: ledger.stock_restores_completed,
+        guided_installs_completed: ledger.guided_installs_completed,
+        expert_installs_completed: ledger.expert_installs_completed,
+        stock_streak_satisfied: ledger.stock_streak_satisfied(),
+        expert_lane_unlocked: ledger.expert_lane_unlocked(),
+        last_operation,
+        last_journal_file: ledger.last_journal_file.clone(),
+        last_interrupted_step: ledger.last_interrupted_step.clone(),
+        last_interrupt_safe: ledger.last_interrupt_safe,
+    }
+}
+
+#[cfg(any(test, feature = "dev-sim", feature = "test-flash"))]
+fn load_step5_progress_in_dir(data_root: &Path) -> Result<Step5ProgressLedger, String> {
+    let path = step5_ledger_file_path(data_root);
+    Step5ProgressLedger::load_from_path(&path)
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), &path))
+}
+
+/// Returns read-only Step 5 milestone counts and safe-resume status.
+#[tauri::command]
+fn get_step5_progress(app: tauri::AppHandle) -> Result<Step5ProgressDto, String> {
+    #[cfg(any(test, feature = "dev-sim", feature = "test-flash"))]
+    {
+        let data_root = resolve_app_data_root(&app)?;
+        let ledger = load_step5_progress_in_dir(&data_root)?;
+        Ok(step5_progress_to_dto(&ledger))
+    }
+    #[cfg(not(any(test, feature = "dev-sim", feature = "test-flash")))]
+    {
+        let _ = app;
+        Ok(Step5ProgressDto::default())
     }
 }
 
@@ -917,53 +1014,36 @@ fn redact_local_path_in_error(msg: &str, path: &Path) -> String {
     cleaned
 }
 
-#[tauri::command]
-fn evaluate_oracle_verdict(
-    profile: DeviceProfile,
-    bundle_json: Option<String>,
-    verifying_key_hex: Option<String>,
-) -> Result<OracleEvaluationDto, String> {
-    let raw_bundle = bundle_json
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let raw_key = verifying_key_hex
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+enum RegistryBundleError {
+    Clock(String),
+    Validation(String),
+}
+
+fn resolve_signed_registry_bundle(
+    bundle_json: Option<&str>,
+    verifying_key_hex: Option<&str>,
+) -> Result<(Registry, Option<TrustTier>), RegistryBundleError> {
+    let raw_bundle = bundle_json.map(str::trim).filter(|s| !s.is_empty());
+    let raw_key = verifying_key_hex.map(str::trim).filter(|s| !s.is_empty());
 
     if let Some(bundle) = raw_bundle {
         if bundle.len() > MAX_SIGNED_BUNDLE_BYTES {
-            let empty = Registry::empty();
-            let assessment = assess(&profile, &empty);
-            return Ok(OracleEvaluationDto {
-                assessment,
-                signature_error: Some(
-                    "Signed registry bundle exceeds maximum allowed size of 4 MiB.".to_string(),
-                ),
-                loaded_recipes_count: 0,
-                trust_tier: None,
-            });
+            return Err(RegistryBundleError::Validation(
+                "Signed registry bundle exceeds maximum allowed size of 4 MiB.".to_string(),
+            ));
         }
     }
 
     if raw_key.is_some() && !cfg!(feature = "dev-key-override") {
-        let empty = Registry::empty();
-        let assessment = assess(&profile, &empty);
-        return Ok(OracleEvaluationDto {
-            assessment,
-            signature_error: Some(
-                "User-supplied verifying keys are rejected in production builds; only compiled-in pinned keys are trusted (UntrustedKey)."
-                    .to_string(),
-            ),
-            loaded_recipes_count: 0,
-            trust_tier: None,
-        });
+        return Err(RegistryBundleError::Validation(
+            "User-supplied verifying keys are rejected in production builds; only compiled-in pinned keys are trusted (UntrustedKey)."
+                .to_string(),
+        ));
     }
 
     match raw_bundle {
         Some(bundle) => {
-            let now_utc = current_utc_rfc3339()?;
+            let now_utc = current_utc_rfc3339().map_err(RegistryBundleError::Clock)?;
             let mut policy = RegistryTrustPolicy::production_pinned(Some(now_utc));
             let supplied_key = if cfg!(feature = "dev-key-override") {
                 policy.allow_unpinned_custom_key = raw_key.is_some();
@@ -971,42 +1051,50 @@ fn evaluate_oracle_verdict(
             } else {
                 None
             };
-            match Registry::from_signed_bundle_with_policy(bundle, supplied_key, &policy) {
-                Ok((verified_registry, trust_tier)) => {
-                    let loaded_recipes_count = verified_registry.recipes().len();
-                    let assessment = assess(&profile, &verified_registry);
-                    Ok(OracleEvaluationDto {
-                        assessment,
-                        signature_error: None,
-                        loaded_recipes_count,
-                        trust_tier: Some(trust_tier),
-                    })
-                }
-                Err(err) => {
-                    let empty = Registry::empty();
-                    let assessment = assess(&profile, &empty);
-                    Ok(OracleEvaluationDto {
-                        assessment,
-                        signature_error: Some(err.to_string()),
-                        loaded_recipes_count: 0,
-                        trust_tier: None,
-                    })
-                }
-            }
+            Registry::from_signed_bundle_with_policy(bundle, supplied_key, &policy)
+                .map(|(verified_registry, trust_tier)| (verified_registry, Some(trust_tier)))
+                .map_err(|err| RegistryBundleError::Validation(err.to_string()))
         }
         None => {
+            if raw_key.is_some() {
+                return Err(RegistryBundleError::Validation(
+                    "Signed registry bundle JSON is required alongside verifying key override."
+                        .to_string(),
+                ));
+            }
+            Ok((Registry::empty(), None))
+        }
+    }
+}
+
+#[tauri::command]
+fn evaluate_oracle_verdict(
+    profile: DeviceProfile,
+    bundle_json: Option<String>,
+    verifying_key_hex: Option<String>,
+) -> Result<OracleEvaluationDto, String> {
+    match resolve_signed_registry_bundle(bundle_json.as_deref(), verifying_key_hex.as_deref()) {
+        Ok((verified_registry, trust_tier)) => {
+            let loaded_recipes_count = if trust_tier.is_some() {
+                verified_registry.recipes().len()
+            } else {
+                0
+            };
+            let assessment = assess(&profile, &verified_registry);
+            Ok(OracleEvaluationDto {
+                assessment,
+                signature_error: None,
+                loaded_recipes_count,
+                trust_tier,
+            })
+        }
+        Err(RegistryBundleError::Clock(err)) => Err(err),
+        Err(RegistryBundleError::Validation(msg)) => {
             let empty = Registry::empty();
             let assessment = assess(&profile, &empty);
             Ok(OracleEvaluationDto {
                 assessment,
-                signature_error: if raw_key.is_some() {
-                    Some(
-                        "Signed registry bundle JSON is required alongside verifying key override."
-                            .to_string(),
-                    )
-                } else {
-                    None
-                },
+                signature_error: Some(msg),
                 loaded_recipes_count: 0,
                 trust_tier: None,
             })
@@ -1727,10 +1815,677 @@ fn run_sim_fleet_suite() -> Result<SimFleetSuiteReport, String> {
     run_sim_fleet_suite_core()
 }
 
-#[cfg(any(test, feature = "dev-sim"))]
+#[cfg(feature = "test-flash")]
+#[derive(Debug, Clone, Deserialize)]
+pub struct Step5ExecutionRequest {
+    pub operation: Step5Operation,
+    pub expected_codename: String,
+    pub expected_model: String,
+    pub expected_sku: Option<String>,
+    pub bundle_json: Option<String>,
+    pub verifying_key_hex: Option<String>,
+    pub android_profile: Option<DeviceProfile>,
+    pub fastboot_probe: Option<FastbootProbeReport>,
+    pub inspection_report: Option<InspectionReport>,
+    pub stock_dir: String,
+    pub rom_dir: Option<String>,
+    pub rom_path: Option<String>,
+    pub rom_project: Option<String>,
+    pub rom_version: Option<String>,
+    pub target_override: Option<String>,
+    pub unlock_method: Option<BootloaderUnlockMethod>,
+    #[serde(default)]
+    pub erasure_consent_granted: bool,
+    #[serde(default)]
+    pub allow_adb_reboot_to_bootloader: bool,
+    #[serde(default)]
+    pub unlock_confirmed_on_device: bool,
+    pub motorola_unlock_key: Option<String>,
+    pub typed_expert_confirmation: Option<String>,
+    #[serde(default)]
+    pub requested_expert_partitions: Vec<String>,
+    #[serde(default)]
+    pub resume_existing_journal: bool,
+}
+
+#[cfg(feature = "test-flash")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Step5DryRunResponseDto {
+    pub plan: Step5DryRunPlanReport,
+    pub progress: Step5ProgressDto,
+    pub redacted_journal_json: String,
+}
+
+#[cfg(feature = "test-flash")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Step5WriteExecutionDto {
+    pub preflight: Step5PreflightReport,
+    pub progress: Step5ProgressDto,
+    pub outcome_status: String,
+    pub outcome_json: String,
+    pub redacted_journal_json: String,
+    pub recovered_to_stock: bool,
+    pub needs_unlock_guidance: bool,
+}
+
+#[cfg(feature = "test-flash")]
+fn step5_write_transport_for_data_root(
+    data_root: Option<&Path>,
+) -> Result<ProcessTransport, String> {
+    if let Some(root) = data_root {
+        if std::fs::symlink_metadata(root.join("platform-tools")).is_ok() {
+            let status = check_platform_tools_status(root).map_err(|err| err.to_string())?;
+            if !status.installed {
+                return Err(
+                    "Managed platform-tools failed verification. Refresh platform-tools from the app."
+                        .to_string(),
+                );
+            }
+            return Ok(ProcessTransport::with_lifeline_timeout()
+                .with_platform_tools_dir(PathBuf::from(status.install_dir)));
+        }
+    }
+    Ok(ProcessTransport::with_lifeline_timeout())
+}
+
+#[cfg(feature = "test-flash")]
+fn build_step5_preflight_input(
+    req: &Step5ExecutionRequest,
+) -> Result<(Step5PreflightInput, PathBuf), String> {
+    let codename = req.expected_codename.trim();
+    let model = req.expected_model.trim();
+    let stock_dir_raw = req.stock_dir.trim();
+    if codename.is_empty() || model.is_empty() || stock_dir_raw.is_empty() {
+        return Err("Expected codename, model, and stock directory are required.".to_string());
+    }
+    let stock_dir = PathBuf::from(stock_dir_raw);
+    let rom_path = req
+        .rom_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let input = Step5PreflightInput {
+        operation: req.operation,
+        expected_codename: codename.to_string(),
+        expected_model: model.to_string(),
+        expected_sku: req
+            .expected_sku
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        android_profile: req.android_profile.clone(),
+        fastboot_probe: req.fastboot_probe.clone(),
+        inspection_report: req.inspection_report.clone(),
+        stock_dir: stock_dir.clone(),
+        rom_path,
+        rom_project: req
+            .rom_project
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        rom_version: req
+            .rom_version
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        erasure_consent_granted: req.erasure_consent_granted,
+        typed_expert_confirmation: req.typed_expert_confirmation.clone(),
+        requested_expert_partitions: req.requested_expert_partitions.clone(),
+    };
+    Ok((input, stock_dir))
+}
+
+#[cfg(feature = "test-flash")]
+fn resolve_step5_registry(
+    req: &Step5ExecutionRequest,
+    require_verified: bool,
+) -> Result<Registry, String> {
+    match resolve_signed_registry_bundle(
+        req.bundle_json.as_deref(),
+        req.verifying_key_hex.as_deref(),
+    ) {
+        Ok((reg, trust_tier)) => {
+            if require_verified && trust_tier.is_none() {
+                return Err(
+                    "Signed device registry bundle is required before Step 5 writes.".to_string(),
+                );
+            }
+            Ok(reg)
+        }
+        Err(RegistryBundleError::Clock(err)) | Err(RegistryBundleError::Validation(err)) => {
+            Err(err)
+        }
+    }
+}
+
+#[cfg(feature = "test-flash")]
+fn collect_step5_sensitive_tokens(req: &Step5ExecutionRequest) -> Vec<String> {
+    [
+        req.target_override.as_deref(),
+        req.motorola_unlock_key.as_deref(),
+        Some(req.stock_dir.as_str()),
+        req.rom_dir.as_deref(),
+        req.rom_path.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .map(str::to_string)
+    .collect()
+}
+
+#[cfg(feature = "test-flash")]
+#[allow(clippy::too_many_arguments)]
+fn finalize_step5_write_outcome<T: Serialize>(
+    data_root: &Path,
+    ledger: &Step5ProgressLedger,
+    journal: &ExecutionJournal,
+    req: &Step5ExecutionRequest,
+    preflight: Step5PreflightReport,
+    outcome_status: &str,
+    outcome: &T,
+    recovered_to_stock: bool,
+    needs_unlock_guidance: bool,
+) -> Result<Step5WriteExecutionDto, String> {
+    let sensitive_tokens = collect_step5_sensitive_tokens(req);
+    let ledger_path = step5_ledger_file_path(data_root);
+    ledger
+        .save_atomic(&ledger_path)
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), &ledger_path))?;
+    let raw_journal = serde_json::to_string_pretty(journal).map_err(|err| err.to_string())?;
+    let raw_outcome = serde_json::to_string_pretty(outcome).map_err(|err| err.to_string())?;
+    Ok(Step5WriteExecutionDto {
+        preflight,
+        progress: step5_progress_to_dto(ledger),
+        outcome_status: outcome_status.to_string(),
+        outcome_json: scrub_diagnostic_text(&raw_outcome, &sensitive_tokens),
+        redacted_journal_json: scrub_diagnostic_text(&raw_journal, &sensitive_tokens),
+        recovered_to_stock,
+        needs_unlock_guidance,
+    })
+}
+
+#[cfg(feature = "test-flash")]
+fn load_optional_resumable_journal(
+    data_root: &Path,
+    resume_existing: bool,
+    safe_steps: &[String],
+) -> Result<(ExecutionJournal, PathBuf), String> {
+    let journal_path = step5_session_journal_path(data_root);
+    if !resume_existing {
+        return Ok((ExecutionJournal::default(), journal_path));
+    }
+    let journal = ExecutionJournal::load_from_path(&journal_path)
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), &journal_path))?;
+    let safe_refs: Vec<&str> = safe_steps.iter().map(String::as_str).collect();
+    check_journal_resume_safety(&journal, &safe_refs)?;
+    Ok((journal, journal_path))
+}
+
+#[cfg(feature = "test-flash")]
+fn ensure_all_preflight_passed(preflight: &Step5PreflightReport) -> Result<(), String> {
+    if preflight.all_passed {
+        return Ok(());
+    }
+    let failed: Vec<&str> = preflight
+        .checks
+        .iter()
+        .filter(|item| !item.passed)
+        .map(|item| item.detail.as_str())
+        .collect();
+    Err(format!(
+        "Step 5 execution blocked by preflight checks: {}",
+        failed.join(" | ")
+    ))
+}
+
+#[cfg(feature = "test-flash")]
+fn run_step5_dry_run_preflight_with_registry(
+    req: &Step5ExecutionRequest,
+    registry: &Registry,
+    data_root: &Path,
+    host_env: &dyn HostEnvironmentProvider,
+) -> Result<Step5DryRunResponseDto, String> {
+    let (input, _) = build_step5_preflight_input(req)?;
+    let unlock_method = req
+        .unlock_method
+        .or_else(|| {
+            registry
+                .find_matching(
+                    &input.expected_codename,
+                    &input.expected_model,
+                    input.expected_sku.as_deref(),
+                )
+                .map(|r| r.unlock_method)
+        })
+        .unwrap_or_default();
+    let plan = preview_step5_commands(
+        registry,
+        &input,
+        req.target_override.as_deref(),
+        unlock_method,
+        host_env,
+    )
+    .map_err(|err| err.to_string())?;
+    let ledger = load_step5_progress_in_dir(data_root)?;
+    let sensitive_tokens = collect_step5_sensitive_tokens(req);
+    let raw_journal =
+        serde_json::to_string_pretty(&plan.dry_run_journal).map_err(|err| err.to_string())?;
+    Ok(Step5DryRunResponseDto {
+        plan,
+        progress: step5_progress_to_dto(&ledger),
+        redacted_journal_json: scrub_diagnostic_text(&raw_journal, &sensitive_tokens),
+    })
+}
+
+#[cfg(feature = "test-flash")]
+fn execute_step5_stock_recovery_with_registry(
+    req: &Step5ExecutionRequest,
+    registry: &Registry,
+    data_root: &Path,
+    host_env: &dyn HostEnvironmentProvider,
+    transport: &dyn Transport,
+) -> Result<Step5WriteExecutionDto, String> {
+    let mut stock_req = req.clone();
+    stock_req.operation = Step5Operation::RestoreToStock;
+    let (input, stock_dir) = build_step5_preflight_input(&stock_req)?;
+    let (preflight, _wake_guard) = evaluate_step5_preflight(registry, &input, host_env);
+    ensure_all_preflight_passed(&preflight)?;
+    let (journal, journal_path) = load_optional_resumable_journal(
+        data_root,
+        stock_req.resume_existing_journal,
+        &preflight.safe_interrupt_steps,
+    )?;
+
+    let cfg = LifelineRestoreConfig {
+        erasure_consent_granted: stock_req.erasure_consent_granted,
+        dry_run: false,
+        target: stock_req.target_override.clone(),
+        allow_adb_reboot_to_bootloader: stock_req.allow_adb_reboot_to_bootloader,
+    };
+    let outcome = execute_lifeline_restore(
+        transport,
+        registry,
+        &input.expected_codename,
+        &input.expected_model,
+        input.expected_sku.as_deref(),
+        &stock_dir,
+        &cfg,
+        journal,
+        Some(&journal_path),
+    )
+    .map_err(|err| redact_local_path_in_error(&err.to_string(), &stock_dir))?;
+
+    let mut ledger = load_step5_progress_in_dir(data_root)?;
+    ledger.last_operation = Some(Step5Operation::RestoreToStock);
+    ledger.last_journal_file = Some("step5_active.journal.json".to_string());
+
+    let (outcome_status, outcome_journal, recovered_to_stock) = match &outcome {
+        LifelineOutcome::DryRunValidated { journal, .. } => ("dry_run", journal, false),
+        LifelineOutcome::RestoredToStock { journal, .. } => {
+            ledger.stock_restores_completed = ledger.stock_restores_completed.saturating_add(1);
+            ledger.last_interrupted_step = None;
+            ledger.last_interrupt_safe = true;
+            ("completed", journal, true)
+        }
+        LifelineOutcome::Interrupted {
+            step_id, journal, ..
+        } => {
+            ledger.last_interrupted_step = Some(step_id.clone());
+            ledger.last_interrupt_safe =
+                preflight.safe_interrupt_steps.iter().any(|s| s == step_id);
+            ("interrupted", journal, false)
+        }
+        LifelineOutcome::Refused { journal, .. } => {
+            ledger.last_interrupted_step = None;
+            ledger.last_interrupt_safe = false;
+            ("refused", journal, false)
+        }
+    };
+
+    finalize_step5_write_outcome(
+        data_root,
+        &ledger,
+        outcome_journal,
+        &stock_req,
+        preflight,
+        outcome_status,
+        &outcome,
+        recovered_to_stock,
+        false,
+    )
+}
+
+#[cfg(feature = "test-flash")]
+fn execute_step5_guided_with_registry(
+    req: &Step5ExecutionRequest,
+    registry: &Registry,
+    data_root: &Path,
+    host_env: &dyn HostEnvironmentProvider,
+    transport: &dyn Transport,
+) -> Result<Step5WriteExecutionDto, String> {
+    let mut guided_req = req.clone();
+    guided_req.operation = Step5Operation::GuidedInstall;
+    let inspection = guided_req
+        .inspection_report
+        .as_ref()
+        .ok_or_else(|| "Verified Step 3 inspection summary is required.".to_string())?;
+    validate_guided_inspection_gate(inspection)?;
+
+    let rom_dir_raw = guided_req
+        .rom_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            "Verified ROM directory, project, and version are required for guided workflow."
+                .to_string()
+        })?;
+    let rom_project = guided_req
+        .rom_project
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            "Verified ROM directory, project, and version are required for guided workflow."
+                .to_string()
+        })?;
+    let rom_version = guided_req
+        .rom_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            "Verified ROM directory, project, and version are required for guided workflow."
+                .to_string()
+        })?;
+
+    let (input, stock_dir) = build_step5_preflight_input(&guided_req)?;
+    let (preflight, _wake_guard) = evaluate_step5_preflight(registry, &input, host_env);
+    ensure_all_preflight_passed(&preflight)?;
+    let (journal, journal_path) = load_optional_resumable_journal(
+        data_root,
+        guided_req.resume_existing_journal,
+        &preflight.safe_interrupt_steps,
+    )?;
+
+    let rom_dir = PathBuf::from(rom_dir_raw);
+    let cfg = FirstFlightConfig {
+        project: rom_project.to_string(),
+        version: rom_version.to_string(),
+        erasure_consent_granted: guided_req.erasure_consent_granted,
+        dry_run: false,
+        target: guided_req.target_override.clone(),
+        allow_adb_reboot_to_bootloader: guided_req.allow_adb_reboot_to_bootloader,
+        unlock_confirmed_on_device: guided_req.unlock_confirmed_on_device,
+        motorola_unlock_key: guided_req.motorola_unlock_key.clone(),
+    };
+    let outcome = execute_first_flight_install(
+        transport,
+        registry,
+        &input.expected_codename,
+        &input.expected_model,
+        input.expected_sku.as_deref(),
+        &stock_dir,
+        &rom_dir,
+        &cfg,
+        journal,
+        Some(&journal_path),
+    )
+    .map_err(|err| redact_local_path_in_error(&err.to_string(), &rom_dir))?;
+
+    let mut ledger = load_step5_progress_in_dir(data_root)?;
+    ledger.last_operation = Some(Step5Operation::GuidedInstall);
+    ledger.last_journal_file = Some("step5_active.journal.json".to_string());
+
+    let (outcome_status, outcome_journal, recovered_to_stock, needs_unlock_guidance) =
+        match &outcome {
+            FirstFlightOutcome::DryRunValidated { journal, .. } => {
+                ("dry_run", journal, false, false)
+            }
+            FirstFlightOutcome::UnlockGuidanceRequired { journal, .. } => {
+                ledger.last_interrupted_step = None;
+                ledger.last_interrupt_safe = true;
+                ("unlock_guidance_required", journal, false, true)
+            }
+            FirstFlightOutcome::Installed { journal, .. } => {
+                ledger.guided_installs_completed =
+                    ledger.guided_installs_completed.saturating_add(1);
+                ledger.last_interrupted_step = None;
+                ledger.last_interrupt_safe = true;
+                ("completed", journal, false, false)
+            }
+            FirstFlightOutcome::Interrupted {
+                step_id, journal, ..
+            } => {
+                ledger.last_interrupted_step = Some(step_id.clone());
+                ledger.last_interrupt_safe =
+                    preflight.safe_interrupt_steps.iter().any(|s| s == step_id);
+                ("interrupted", journal, false, false)
+            }
+            FirstFlightOutcome::RecoveredToStock { journal, .. } => {
+                ledger.last_interrupted_step = None;
+                ledger.last_interrupt_safe = false;
+                ("recovered_to_stock", journal, true, false)
+            }
+            FirstFlightOutcome::Refused { journal, .. } => {
+                ledger.last_interrupted_step = None;
+                ledger.last_interrupt_safe = false;
+                ("refused", journal, false, false)
+            }
+        };
+
+    finalize_step5_write_outcome(
+        data_root,
+        &ledger,
+        outcome_journal,
+        &guided_req,
+        preflight,
+        outcome_status,
+        &outcome,
+        recovered_to_stock,
+        needs_unlock_guidance,
+    )
+}
+
+#[cfg(feature = "test-flash")]
+fn execute_step5_expert_with_registry(
+    req: &Step5ExecutionRequest,
+    registry: &Registry,
+    data_root: &Path,
+    host_env: &dyn HostEnvironmentProvider,
+    transport: &dyn Transport,
+) -> Result<Step5WriteExecutionDto, String> {
+    let mut ledger = load_step5_progress_in_dir(data_root)?;
+    if !ledger.expert_lane_unlocked() {
+        return Err(
+            "Expert Lane remains locked until 5 consecutive stock recoveries and at least 1 guided workflow succeed."
+                .to_string(),
+        );
+    }
+
+    let mut expert_req = req.clone();
+    expert_req.operation = Step5Operation::ExpertLaneL1;
+    let (input, stock_dir) = build_step5_preflight_input(&expert_req)?;
+    let profile = expert_req
+        .android_profile
+        .as_ref()
+        .ok_or_else(|| "Device profile metadata is required for expert workflow.".to_string())?;
+    let inspection = expert_req
+        .inspection_report
+        .as_ref()
+        .ok_or_else(|| "Verified Step 3 inspection summary is required.".to_string())?;
+    let rom_path = input
+        .rom_path
+        .clone()
+        .ok_or_else(|| "Local artifact path is required for expert workflow.".to_string())?;
+    let recipe = registry
+        .find_matching(
+            &input.expected_codename,
+            &input.expected_model,
+            input.expected_sku.as_deref(),
+        )
+        .ok_or_else(|| {
+            "Verified stock specification matching device identity is required.".to_string()
+        })?;
+    let stock_spec = recipe.stock_restore.as_ref().ok_or_else(|| {
+        "Verified stock specification matching device identity is required.".to_string()
+    })?;
+
+    let (preflight, _wake_guard) = evaluate_step5_preflight(registry, &input, host_env);
+    ensure_all_preflight_passed(&preflight)?;
+    let (journal, journal_path) = load_optional_resumable_journal(
+        data_root,
+        expert_req.resume_existing_journal,
+        &preflight.safe_interrupt_steps,
+    )?;
+
+    let cfg = ExpertLaneConfig {
+        erasure_consent_granted: expert_req.erasure_consent_granted,
+        typed_confirmation: expert_req
+            .typed_expert_confirmation
+            .clone()
+            .unwrap_or_default(),
+        target: expert_req.target_override.clone(),
+        allow_adb_reboot_to_recovery: expert_req.allow_adb_reboot_to_bootloader,
+        requested_partitions: expert_req.requested_expert_partitions.clone(),
+    };
+    let outcome = execute_expert_lane_install(
+        transport,
+        registry,
+        profile,
+        stock_spec,
+        &stock_dir,
+        &rom_path,
+        inspection,
+        &cfg,
+        journal,
+        Some(&journal_path),
+    )
+    .map_err(|err| redact_local_path_in_error(&err.to_string(), &rom_path))?;
+
+    ledger.last_operation = Some(Step5Operation::ExpertLaneL1);
+    ledger.last_journal_file = Some("step5_active.journal.json".to_string());
+
+    let (outcome_status, outcome_journal, recovered_to_stock) = match &outcome {
+        ExpertLaneOutcome::Installed { journal, .. } => {
+            ledger.expert_installs_completed = ledger.expert_installs_completed.saturating_add(1);
+            ledger.last_interrupted_step = None;
+            ledger.last_interrupt_safe = true;
+            ("completed", journal, false)
+        }
+        ExpertLaneOutcome::Interrupted {
+            step_id, journal, ..
+        } => {
+            ledger.last_interrupted_step = Some(step_id.clone());
+            ledger.last_interrupt_safe =
+                preflight.safe_interrupt_steps.iter().any(|s| s == step_id);
+            ("interrupted", journal, false)
+        }
+        ExpertLaneOutcome::RecoveredToStock { journal, .. } => {
+            ledger.last_interrupted_step = None;
+            ledger.last_interrupt_safe = false;
+            ("recovered_to_stock", journal, true)
+        }
+        ExpertLaneOutcome::Refused { journal, .. } => {
+            ledger.last_interrupted_step = None;
+            ledger.last_interrupt_safe = false;
+            ("refused", journal, false)
+        }
+    };
+
+    finalize_step5_write_outcome(
+        data_root,
+        &ledger,
+        outcome_journal,
+        &expert_req,
+        preflight,
+        outcome_status,
+        &outcome,
+        recovered_to_stock,
+        false,
+    )
+}
+
+/// Evaluates all 8 Step 5 preflight checks and produces a zero-write command preview.
+#[cfg(feature = "test-flash")]
+#[tauri::command]
+async fn run_step5_dry_run_preflight(
+    app: tauri::AppHandle,
+    request: Step5ExecutionRequest,
+) -> Result<Step5DryRunResponseDto, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    run_blocking(move || {
+        let registry = resolve_step5_registry(&request, false)?;
+        let host_env = SystemHostEnvironment;
+        run_step5_dry_run_preflight_with_registry(&request, &registry, &data_root, &host_env)
+    })
+    .await
+}
+
+/// Executes Step 5 stock recovery after enforcing all 8 preflight checks (`--features test-flash`).
+#[cfg(feature = "test-flash")]
+#[tauri::command]
+async fn run_step5_stock_recovery(
+    app: tauri::AppHandle,
+    request: Step5ExecutionRequest,
+) -> Result<Step5WriteExecutionDto, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    run_blocking(move || {
+        let registry = resolve_step5_registry(&request, true)?;
+        let transport = step5_write_transport_for_data_root(Some(&data_root))?;
+        let host_env = SystemHostEnvironment;
+        execute_step5_stock_recovery_with_registry(
+            &request, &registry, &data_root, &host_env, &transport,
+        )
+    })
+    .await
+}
+
+/// Executes Step 5 guided workflow (`L2`/`L3`) after enforcing all 8 preflight checks (`--features test-flash`).
+#[cfg(feature = "test-flash")]
+#[tauri::command]
+async fn run_step5_guided_execution(
+    app: tauri::AppHandle,
+    request: Step5ExecutionRequest,
+) -> Result<Step5WriteExecutionDto, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    run_blocking(move || {
+        let registry = resolve_step5_registry(&request, true)?;
+        let transport = step5_write_transport_for_data_root(Some(&data_root))?;
+        let host_env = SystemHostEnvironment;
+        execute_step5_guided_with_registry(&request, &registry, &data_root, &host_env, &transport)
+    })
+    .await
+}
+
+/// Executes Step 5 Expert `L1` workflow strictly after 5/5 stock + 1 guided unlock (`--features test-flash`).
+#[cfg(feature = "test-flash")]
+#[tauri::command]
+async fn run_step5_expert_execution(
+    app: tauri::AppHandle,
+    request: Step5ExecutionRequest,
+) -> Result<Step5WriteExecutionDto, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    run_blocking(move || {
+        let registry = resolve_step5_registry(&request, true)?;
+        let transport = step5_write_transport_for_data_root(Some(&data_root))?;
+        let host_env = SystemHostEnvironment;
+        execute_step5_expert_with_registry(&request, &registry, &data_root, &host_env, &transport)
+    })
+    .await
+}
+
+#[cfg(all(any(test, feature = "dev-sim"), not(feature = "test-flash")))]
 fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.invoke_handler(tauri::generate_handler![
         get_runtime_mode,
+        get_step5_progress,
         get_platform_tools_status,
         install_platform_tools,
         run_sim_scan,
@@ -1768,10 +2523,88 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
     ])
 }
 
-#[cfg(not(any(test, feature = "dev-sim")))]
+#[cfg(all(any(test, feature = "dev-sim"), feature = "test-flash"))]
 fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.invoke_handler(tauri::generate_handler![
         get_runtime_mode,
+        get_step5_progress,
+        get_platform_tools_status,
+        install_platform_tools,
+        run_sim_scan,
+        generate_pairing_qr,
+        discover_scout_devices,
+        pair_wireless_with_code,
+        pair_wireless_from_qr,
+        run_scout_scan,
+        import_scout_report,
+        evaluate_oracle_verdict,
+        run_sim_oracle_scenario,
+        run_sim_vault_check,
+        verify_local_artifact_sha256,
+        inspect_local_artifact,
+        search_official_rom_sources,
+        verify_telegram_publisher_manifest,
+        download_verified_rom_artifact,
+        build_sim_rehearsal_plan,
+        run_sim_rehearsal_single,
+        run_sim_rehearsal_matrix,
+        inspect_usb_fastboot_devices,
+        run_sim_lifeline_single,
+        run_sim_lifeline_suite,
+        run_sim_first_flight_single,
+        run_sim_first_flight_suite,
+        run_sim_fleet_family,
+        run_sim_fleet_suite,
+        run_sim_armor_suite,
+        export_opt_in_diagnostics,
+        run_sim_public_beta_suite,
+        generate_incident_triage_report,
+        check_registry_format_compatibility,
+        verify_signed_update_manifest,
+        run_sim_ga_readiness_suite,
+        run_step5_dry_run_preflight,
+        run_step5_stock_recovery,
+        run_step5_guided_execution,
+        run_step5_expert_execution,
+    ])
+}
+
+#[cfg(all(not(any(test, feature = "dev-sim")), feature = "test-flash"))]
+fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.invoke_handler(tauri::generate_handler![
+        get_runtime_mode,
+        get_step5_progress,
+        get_platform_tools_status,
+        install_platform_tools,
+        generate_pairing_qr,
+        discover_scout_devices,
+        pair_wireless_with_code,
+        pair_wireless_from_qr,
+        run_scout_scan,
+        import_scout_report,
+        evaluate_oracle_verdict,
+        verify_local_artifact_sha256,
+        inspect_local_artifact,
+        search_official_rom_sources,
+        verify_telegram_publisher_manifest,
+        download_verified_rom_artifact,
+        inspect_usb_fastboot_devices,
+        export_opt_in_diagnostics,
+        generate_incident_triage_report,
+        check_registry_format_compatibility,
+        verify_signed_update_manifest,
+        run_step5_dry_run_preflight,
+        run_step5_stock_recovery,
+        run_step5_guided_execution,
+        run_step5_expert_execution,
+    ])
+}
+
+#[cfg(all(not(any(test, feature = "dev-sim")), not(feature = "test-flash")))]
+fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.invoke_handler(tauri::generate_handler![
+        get_runtime_mode,
+        get_step5_progress,
         get_platform_tools_status,
         install_platform_tools,
         generate_pairing_qr,
@@ -2688,6 +3521,7 @@ mod tests {
     fn runtime_mode_and_platform_tools_status_fail_closed() {
         let mode = get_runtime_mode();
         assert_eq!(mode.app_version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(mode.real_flash_enabled, cfg!(feature = "test-flash"));
         assert!(!mode.release_keys_provisioned);
         assert!(!mode.update_keys_provisioned);
 
@@ -3123,5 +3957,459 @@ mod tests {
         })
         .to_string();
         assert!(import_scout_report_core(&wrong_schema).is_err());
+    }
+
+    #[cfg(feature = "test-flash")]
+    #[test]
+    fn step5_dry_run_preflight_streak_and_expert_lane_workflows_enforced() {
+        use super::{
+            execute_step5_expert_with_registry, execute_step5_guided_with_registry,
+            execute_step5_stock_recovery_with_registry, load_step5_progress_in_dir,
+            run_step5_dry_run_preflight_with_registry, step5_session_journal_path,
+            Step5ExecutionRequest,
+        };
+        use executor::{ExecutionJournal, JournalEntry, Step5Operation, StepPhase};
+        use inspect::{
+            ArtifactKind, InspectRow, InspectionReport, TrustLevel, L1_EXPERT_WARNING,
+            MALWARE_DISCLAIMER,
+        };
+        use probe::{DeviceProfile, FastbootProbeReport, TransportMode};
+        use registry::{
+            BootloaderUnlockMethod, DeviceFamily, DeviceRecipe, EphemeralSigningKey,
+            HardwareAttestation, RecipeActionKind, Registry, RomEntry, SignedRegistryBundle,
+            StockPartitionImage, StockRestoreSpec, UnlockPolicy, VariantConstraints,
+        };
+        use std::cell::RefCell;
+        use std::collections::BTreeMap;
+        use transport::{
+            CommandOutput, CommandSpec, HostWakeStatus, MockHostEnvironment, Transport,
+            TransportAction, TransportError, STEP5_DISK_HEADROOM_BYTES,
+        };
+        use vault::Sha256;
+
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum MockDevState {
+            Fastboot,
+            RecoverySideload,
+            Booted,
+        }
+
+        struct ScriptedStep5Transport {
+            mode: RefCell<MockDevState>,
+            adb_fail_boot: bool,
+        }
+
+        impl Transport for ScriptedStep5Transport {
+            fn execute(&self, spec: &CommandSpec) -> Result<CommandOutput, TransportError> {
+                let cur = *self.mode.borrow();
+                match spec.action_kind() {
+                    TransportAction::AdbDevices => {
+                        let line = match cur {
+                            MockDevState::RecoverySideload => "STEP5DEV\tsideload usb:1\n",
+                            MockDevState::Booted => {
+                                "STEP5DEV\tdevice usb:1 product:bluejay model:Pixel_6a device:bluejay\n"
+                            }
+                            MockDevState::Fastboot => "",
+                        };
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: format!("List of devices attached\n{line}"),
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::FastbootDevices => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: if cur == MockDevState::Fastboot {
+                            "STEP5DEV\tfastboot\n".to_string()
+                        } else {
+                            String::new()
+                        },
+                        stderr: String::new(),
+                    }),
+                    TransportAction::FastbootGetvar => {
+                        if cur != MockDevState::Fastboot {
+                            return Err(TransportError::Disconnected);
+                        }
+                        let var = spec.fastboot_var_name().unwrap_or("");
+                        let val = match var {
+                            "product" => Some("bluejay"),
+                            "unlocked" => Some("yes"),
+                            "current-slot" => Some("a"),
+                            "anti" => Some("1"),
+                            "hw-revision" => Some("GX7AS"),
+                            "is-userspace" => Some("no"),
+                            _ => None,
+                        };
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: val.map(|v| format!("{var}: {v}\n")).unwrap_or_default(),
+                        })
+                    }
+                    TransportAction::AdbRebootBootloader
+                    | TransportAction::FastbootRebootBootloader => {
+                        *self.mode.borrow_mut() = MockDevState::Fastboot;
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::FastbootRebootRecovery => {
+                        *self.mode.borrow_mut() = MockDevState::RecoverySideload;
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::FastbootReboot => {
+                        *self.mode.borrow_mut() = MockDevState::Booted;
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::AdbReboot => {
+                        if self.adb_fail_boot {
+                            *self.mode.borrow_mut() = MockDevState::Fastboot;
+                            return Err(TransportError::Disconnected);
+                        }
+                        *self.mode.borrow_mut() = MockDevState::Booted;
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::AdbGetprop => {
+                        if self.adb_fail_boot && cur == MockDevState::Booted {
+                            return Err(TransportError::Disconnected);
+                        }
+                        let key = spec.args().last().map(String::as_str).unwrap_or("");
+                        let val = match key {
+                            "ro.product.device" => "bluejay",
+                            "ro.product.model" => "Pixel 6a",
+                            "ro.boot.hardware.sku" => "GX7AS",
+                            "ro.boot.flash.locked" => "0",
+                            _ => "",
+                        };
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: if val.is_empty() {
+                                String::new()
+                            } else {
+                                format!("{val}\n")
+                            },
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::AdbDumpsysBattery => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: "Current Battery Service state:\n  level: 88\n".to_string(),
+                        stderr: String::new(),
+                    }),
+                    _ => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }),
+                }
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("rp-step5-ipc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let stock_dir = dir.join("stock");
+        let data_root = dir.join("data");
+        std::fs::create_dir_all(&stock_dir).expect("create stock");
+        std::fs::create_dir_all(&data_root).expect("create data");
+
+        let boot_bytes = b"VERIFIED_STOCK_BOOT_IMAGE".to_vec();
+        let boot_sha = Sha256::digest_hex(&boot_bytes);
+        std::fs::write(stock_dir.join("boot.img"), &boot_bytes).expect("write boot");
+
+        let rom_bytes = b"STEP5_ROM_ARCHIVE_BYTES".to_vec();
+        let rom_sha = Sha256::digest_hex(&rom_bytes);
+        let rom_path = stock_dir.join("custom-step5.zip");
+        std::fs::write(&rom_path, &rom_bytes).expect("write rom");
+
+        let stock_spec = StockRestoreSpec {
+            version: "STOCK-1.0".to_string(),
+            min_anti_rollback: Some(2),
+            archive_sha256: boot_sha.clone(),
+            archive_bytes: boot_bytes.len() as u64,
+            target_slot: Some("a".to_string()),
+            partitions: vec![StockPartitionImage {
+                partition: "boot".to_string(),
+                image_filename: "boot.img".to_string(),
+                sha256: boot_sha,
+                bytes: boot_bytes.len() as u64,
+                allow_critical_partition: false,
+            }],
+        };
+
+        let recipe = DeviceRecipe {
+            format_version: Some("1.0.0".to_string()),
+            codename: "bluejay".to_string(),
+            models: vec!["Pixel 6a".to_string()],
+            skus: vec!["GX7AS".to_string()],
+            roms: vec![RomEntry {
+                project: "LineageOS".to_string(),
+                version: "24.0".to_string(),
+                sha256: rom_sha.clone(),
+                min_anti_rollback: Some(1),
+                archive_filename: Some("custom-step5.zip".to_string()),
+                archive_bytes: Some(rom_bytes.len() as u64),
+                boot_partitions: Vec::new(),
+            }],
+            actions: vec![
+                RecipeActionKind::FlashPartition,
+                RecipeActionKind::UnlockGuidance,
+            ],
+            unlock_policy: UnlockPolicy::Allowed,
+            stock_restore: Some(stock_spec),
+            family: DeviceFamily::Pixel,
+            unlock_method: BootloaderUnlockMethod::FastbootFlashingUnlock,
+            variant_constraints: VariantConstraints::default(),
+            hardware_attestation: HardwareAttestation::default(),
+        };
+
+        let key = EphemeralSigningKey::from_seed([9u8; 32]);
+        let bundle = SignedRegistryBundle::sign_with_metadata(
+            "step5-ipc-k1",
+            "2026-12-01T00:00:00Z",
+            1,
+            Some("2027-12-01T00:00:00Z".to_string()),
+            &[recipe],
+            &key,
+        )
+        .expect("signed bundle");
+        let registry =
+            Registry::from_signed_bundle(&bundle, &key.verifying_key()).expect("verified registry");
+
+        let profile = DeviceProfile {
+            codename: "bluejay".to_string(),
+            model: "Pixel 6a".to_string(),
+            sku: Some("GX7AS".to_string()),
+            android_version: Some("16".to_string()),
+            security_patch: Some("2026-11-05".to_string()),
+            bootloader_unlocked: Some(true),
+            battery_percent: Some(88),
+            ab_slots: Some(true),
+            anti_rollback_index: Some(1),
+            transport_mode: TransportMode::UsbAdb,
+            properties: BTreeMap::new(),
+        };
+        let fb_probe = FastbootProbeReport {
+            codename: "bluejay".to_string(),
+            sku: Some("GX7AS".to_string()),
+            unlocked: true,
+            current_slot: Some("a".to_string()),
+            anti_rollback_index: Some(1),
+            is_userspace: false,
+            max_download_size: None,
+            vars: BTreeMap::new(),
+            redacted: true,
+        };
+        let l2_inspection = InspectionReport {
+            trust_level: TrustLevel::L2SourceMatched,
+            trust_label: "L2 Source-matched".to_string(),
+            headline: "L2".to_string(),
+            may_flash_guided: true,
+            may_flash_expert_only: false,
+            artifact_kind: ArtifactKind::OtaZip,
+            staged_sha256: rom_sha.clone(),
+            staged_bytes: rom_bytes.len() as u64,
+            redacted_file_label: "<FILE>.zip".to_string(),
+            device_row: InspectRow {
+                label: "Device".into(),
+                status: "Fit".into(),
+                detail: "bluejay".into(),
+            },
+            firmware_row: InspectRow {
+                label: "Firmware".into(),
+                status: "Inspected".into(),
+                detail: "ok".into(),
+            },
+            rollback_row: InspectRow {
+                label: "Rollback".into(),
+                status: "OK".into(),
+                detail: "ok".into(),
+            },
+            origin_row: InspectRow {
+                label: "Origin".into(),
+                status: "Matched".into(),
+                detail: "L2".into(),
+            },
+            not_checked_row: InspectRow {
+                label: "Not Checked".into(),
+                status: "Limits".into(),
+                detail: "Partial".into(),
+            },
+            malware_notice: MALWARE_DISCLAIMER.to_string(),
+            expert_warning: None,
+            warnings: Vec::new(),
+        };
+
+        let host_env = MockHostEnvironment {
+            available_bytes: Ok(STEP5_DISK_HEADROOM_BYTES + 2_000_000),
+            wake_status: HostWakeStatus {
+                sleep_guarded: true,
+                mechanism: "mock-wake".to_string(),
+                on_ac_power: Some(true),
+                detail: "awake".to_string(),
+            },
+        };
+
+        let base_req = Step5ExecutionRequest {
+            operation: Step5Operation::RestoreToStock,
+            expected_codename: "bluejay".to_string(),
+            expected_model: "Pixel 6a".to_string(),
+            expected_sku: Some("GX7AS".to_string()),
+            bundle_json: None,
+            verifying_key_hex: None,
+            android_profile: Some(profile.clone()),
+            fastboot_probe: Some(fb_probe.clone()),
+            inspection_report: Some(l2_inspection.clone()),
+            stock_dir: stock_dir.display().to_string(),
+            rom_dir: Some(stock_dir.display().to_string()),
+            rom_path: Some(rom_path.display().to_string()),
+            rom_project: Some("LineageOS".to_string()),
+            rom_version: Some("24.0".to_string()),
+            target_override: Some("STEP5DEV".to_string()),
+            unlock_method: Some(BootloaderUnlockMethod::FastbootFlashingUnlock),
+            erasure_consent_granted: true,
+            allow_adb_reboot_to_bootloader: true,
+            unlock_confirmed_on_device: true,
+            motorola_unlock_key: None,
+            typed_expert_confirmation: None,
+            requested_expert_partitions: Vec::new(),
+            resume_existing_journal: false,
+        };
+
+        // 1. Dry-run preflight emits 0 writes & passes all 8 checks.
+        let dry =
+            run_step5_dry_run_preflight_with_registry(&base_req, &registry, &data_root, &host_env)
+                .expect("dry-run preflight succeeds");
+        assert!(dry.plan.zero_writes_executed);
+        assert!(dry.plan.preflight.all_passed);
+        assert_eq!(dry.plan.preflight.checks.len(), 8);
+        assert!(!dry.plan.commands_planned.is_empty());
+
+        // 2. Expert Lane refuses when 0/5 stock restores & 0 guided installs completed.
+        let transport_ok = ScriptedStep5Transport {
+            mode: RefCell::new(MockDevState::Booted),
+            adb_fail_boot: false,
+        };
+        assert!(execute_step5_expert_with_registry(
+            &base_req,
+            &registry,
+            &data_root,
+            &host_env,
+            &transport_ok
+        )
+        .is_err());
+
+        // 3. Preflight blocks execution cleanly if S12 consent is false.
+        let mut no_consent = base_req.clone();
+        no_consent.erasure_consent_granted = false;
+        assert!(execute_step5_stock_recovery_with_registry(
+            &no_consent,
+            &registry,
+            &data_root,
+            &host_env,
+            &transport_ok
+        )
+        .is_err());
+
+        // 4. Five consecutive stock recoveries unlock stock streak (still requires 1 guided install).
+        for n in 1..=5u8 {
+            *transport_ok.mode.borrow_mut() = MockDevState::Booted;
+            let res = execute_step5_stock_recovery_with_registry(
+                &base_req,
+                &registry,
+                &data_root,
+                &host_env,
+                &transport_ok,
+            )
+            .expect("stock recovery succeeds");
+            assert_eq!(res.outcome_status, "completed");
+            assert!(res.recovered_to_stock);
+            assert_eq!(res.progress.stock_restores_completed, n);
+            assert!(!res.progress.expert_lane_unlocked);
+        }
+
+        // 5. Guided workflow succeeds and unlocks Expert Lane.
+        *transport_ok.mode.borrow_mut() = MockDevState::Fastboot;
+        let guided_res = execute_step5_guided_with_registry(
+            &base_req,
+            &registry,
+            &data_root,
+            &host_env,
+            &transport_ok,
+        )
+        .expect("guided run succeeds");
+        assert_eq!(guided_res.outcome_status, "completed");
+        assert_eq!(guided_res.progress.guided_installs_completed, 1);
+        assert!(guided_res.progress.expert_lane_unlocked);
+
+        // 6. Expert Lane L1 executes and falls back automatically to Lifeline stock when L1 boot fails.
+        let mut l1_inspection = l2_inspection;
+        l1_inspection.trust_level = TrustLevel::L1FitsUnknownOrigin;
+        l1_inspection.trust_label = "L1 Fits, unknown origin".to_string();
+        l1_inspection.may_flash_guided = false;
+        l1_inspection.may_flash_expert_only = true;
+        l1_inspection.expert_warning = Some(L1_EXPERT_WARNING.to_string());
+
+        let mut expert_req = base_req.clone();
+        expert_req.operation = Step5Operation::ExpertLaneL1;
+        expert_req.inspection_report = Some(l1_inspection);
+        expert_req.typed_expert_confirmation = Some("I ACCEPT UNVERIFIED ROM RISK".to_string());
+
+        let transport_fail_boot = ScriptedStep5Transport {
+            mode: RefCell::new(MockDevState::Fastboot),
+            adb_fail_boot: true,
+        };
+        let expert_res = execute_step5_expert_with_registry(
+            &expert_req,
+            &registry,
+            &data_root,
+            &host_env,
+            &transport_fail_boot,
+        )
+        .expect("expert lane recovers cleanly to stock");
+        assert_eq!(expert_res.outcome_status, "recovered_to_stock");
+        assert!(expert_res.recovered_to_stock);
+
+        // 7. Unsafe journal resume refuses outside interrupt_safe steps.
+        let unsafe_journal = ExecutionJournal {
+            context: None,
+            entries: vec![JournalEntry {
+                step_id: "first-flight-sideload-rom".to_string(),
+                phase: StepPhase::Failed,
+                detail: "interrupted mid-write".to_string(),
+            }],
+        };
+        unsafe_journal
+            .save_atomic(&step5_session_journal_path(&data_root))
+            .expect("save unsafe journal");
+        let mut resume_req = base_req.clone();
+        resume_req.resume_existing_journal = true;
+        assert!(execute_step5_guided_with_registry(
+            &resume_req,
+            &registry,
+            &data_root,
+            &host_env,
+            &transport_ok
+        )
+        .is_err());
+
+        let ledger = load_step5_progress_in_dir(&data_root).expect("load ledger");
+        assert_eq!(ledger.stock_restores_completed, 5);
+        assert_eq!(ledger.guided_installs_completed, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
