@@ -198,6 +198,10 @@ export default function App() {
           >
             <UsbCableIcon size={15} />
             <span>{t(locale, 'navConnectTab')}</span>
+            <span
+              className={scannedProfile ? 'tab-dot tab-dot-ready' : 'tab-dot'}
+              aria-hidden="true"
+            />
           </button>
 
           <button
@@ -213,6 +217,10 @@ export default function App() {
           >
             <SearchIcon size={15} />
             <span>{t(locale, 'navSourcesTab')}</span>
+            <span
+              className={bundleJsonInput.trim() ? 'tab-dot tab-dot-ready' : 'tab-dot'}
+              aria-hidden="true"
+            />
           </button>
 
           <button
@@ -228,6 +236,17 @@ export default function App() {
           >
             <UploadDropIcon size={15} />
             <span>{t(locale, 'navDropCheckTab')}</span>
+            <span
+              className={
+                latestInspection
+                  ? latestInspection.report.may_flash_guided ||
+                    latestInspection.report.may_flash_expert_only
+                    ? 'tab-dot tab-dot-ready'
+                    : 'tab-dot tab-dot-danger'
+                  : 'tab-dot'
+              }
+              aria-hidden="true"
+            />
           </button>
 
           <button
@@ -243,6 +262,10 @@ export default function App() {
           >
             <CheckCircleIcon size={15} />
             <span>{t(locale, 'navVerifyTab')}</span>
+            <span
+              className={oracleView ? 'tab-dot tab-dot-ready' : 'tab-dot'}
+              aria-hidden="true"
+            />
           </button>
 
           <button
@@ -275,6 +298,17 @@ export default function App() {
           >
             <TerminalIcon size={15} />
             <span>{t(locale, 'navFlashTab')}</span>
+            <span
+              className={
+                runtimeInfo.real_flash_enabled &&
+                latestInspection &&
+                (latestInspection.report.may_flash_guided ||
+                  latestInspection.report.may_flash_expert_only)
+                  ? 'tab-dot tab-dot-ready'
+                  : 'tab-dot'
+              }
+              aria-hidden="true"
+            />
           </button>
 
           {developerMode && (

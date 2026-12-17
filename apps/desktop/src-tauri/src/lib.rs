@@ -33,12 +33,12 @@ use inspect::{
 use probe::{
     build_incident_triage_report, build_opt_in_diagnostics_bundle, discover_devices,
     discover_devices_dedup, discover_fastboot_devices, discover_mdns_services,
-    pair_and_connect_with_code, pair_from_qr_mdns, probe_fastboot_read_only, render_qr_svg,
-    report::SCOUT_SCHEMA_VERSION, scan_read_only_for, scrub_diagnostic_text, CheckedTrustTier,
-    DeviceConnectionState, DeviceProfile, DiagnosticsBundle, DiagnosticsRequest, DiscoveredDevice,
-    FastbootDevice, FastbootProbeReport, IncidentTriageReport, IncidentTriageRequest,
-    LocalCheckMetrics, MdnsService, PairingOutcome, PairingQrPayload, ProbeError, ProbeReport,
-    ScoutEvidenceItem, ScoutReport, TransportMode,
+    pair_and_connect_with_code, pair_from_qr_mdns, parse_getprop_dump_to_probe_report,
+    probe_fastboot_read_only, render_qr_svg, report::SCOUT_SCHEMA_VERSION, scan_read_only_for,
+    scrub_diagnostic_text, CheckedTrustTier, DeviceConnectionState, DeviceProfile,
+    DiagnosticsBundle, DiagnosticsRequest, DiscoveredDevice, FastbootDevice, FastbootProbeReport,
+    IncidentTriageReport, IncidentTriageRequest, LocalCheckMetrics, MdnsService, PairingOutcome,
+    PairingQrPayload, ProbeError, ProbeReport, ScoutEvidenceItem, ScoutReport, TransportMode,
 };
 #[cfg(feature = "test-flash")]
 use registry::BootloaderUnlockMethod;
@@ -846,6 +846,73 @@ fn import_scout_report(
     Ok(dto)
 }
 
+fn finalize_imported_scout_dto(
+    probe_report: ProbeReport,
+    commands_executed: usize,
+    read_only_verified: bool,
+    pairing_method: String,
+    target_display: String,
+    generated_by: String,
+) -> Result<ScoutScanResultDto, String> {
+    let mut report = build_scout_report(
+        probe_report,
+        false,
+        commands_executed,
+        read_only_verified,
+        Some(pairing_method),
+        Some(&target_display),
+    );
+    report.generated_by = generated_by;
+    if target_display == "this phone (on-device scan)" {
+        report.target_display = target_display;
+    }
+
+    let json_export = report.to_pretty_json().map_err(|err| err.to_string())?;
+    let markdown_export = report.to_markdown();
+    let share_markdown_export = report.to_shareable_markdown();
+
+    Ok(ScoutScanResultDto {
+        report,
+        json_export,
+        markdown_export,
+        share_markdown_export,
+    })
+}
+
+/// Parses and redacts an offline `adb shell getprop` text dump (`02_FIRST_REAL_PHONE.md`)
+/// cleanly without touching hardware or calling external binaries.
+#[tauri::command]
+fn import_raw_getprop_dump(
+    app: tauri::AppHandle,
+    getprop_text: String,
+) -> Result<ScoutScanResultDto, String> {
+    let dto = import_raw_getprop_dump_core(&getprop_text)?;
+    let data_root = app.path().app_local_data_dir().ok();
+    record_scan_metric_in_root(data_root.as_deref(), &dto.report.profile.codename);
+    Ok(dto)
+}
+
+fn import_raw_getprop_dump_core(getprop_text: &str) -> Result<ScoutScanResultDto, String> {
+    let trimmed = getprop_text.trim();
+    if trimmed.is_empty() {
+        return Err("Paste or load a raw [key]: [value] property dump first.".to_string());
+    }
+    let mut probe_report =
+        parse_getprop_dump_to_probe_report(trimmed).map_err(|err| err.to_string())?;
+    probe_report.warnings.push(
+        "Parsed from offline property fixture (hardware_verified=false): self-captured dump does not verify live connection or authorization."
+            .to_string(),
+    );
+    finalize_imported_scout_dto(
+        probe_report,
+        1,
+        true,
+        "getprop_fixture".to_string(),
+        "offline-getprop-fixture".to_string(),
+        "Offline getprop Fixture".to_string(),
+    )
+}
+
 fn import_scout_report_core(report_json: &str) -> Result<ScoutScanResultDto, String> {
     let trimmed = report_json.trim();
     if trimmed.is_empty() {
@@ -903,34 +970,17 @@ fn import_scout_report_core(report_json: &str) -> Result<ScoutScanResultDto, Str
         redacted: parsed.redacted,
     };
 
-    let mut report = build_scout_report(
+    finalize_imported_scout_dto(
         probe_report,
-        false,
         parsed.commands_executed,
         parsed.read_only_verified,
-        Some(
-            parsed
-                .pairing_method
-                .filter(|m| !m.trim().is_empty())
-                .unwrap_or_else(|| "imported_android_scout".to_string()),
-        ),
-        Some(&target_display),
-    );
-    report.generated_by = format!("Imported ({source_label})");
-    if target_display == "this phone (on-device scan)" {
-        report.target_display = target_display;
-    }
-
-    let json_export = report.to_pretty_json().map_err(|err| err.to_string())?;
-    let markdown_export = report.to_markdown();
-    let share_markdown_export = report.to_shareable_markdown();
-
-    Ok(ScoutScanResultDto {
-        report,
-        json_export,
-        markdown_export,
-        share_markdown_export,
-    })
+        parsed
+            .pairing_method
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or_else(|| "imported_android_scout".to_string()),
+        target_display,
+        format!("Imported ({source_label})"),
+    )
 }
 
 fn build_scout_report(
@@ -2641,6 +2691,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         pair_wireless_from_qr,
         run_scout_scan,
         import_scout_report,
+        import_raw_getprop_dump,
         evaluate_oracle_verdict,
         run_sim_oracle_scenario,
         run_sim_vault_check,
@@ -2686,6 +2737,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         pair_wireless_from_qr,
         run_scout_scan,
         import_scout_report,
+        import_raw_getprop_dump,
         evaluate_oracle_verdict,
         run_sim_oracle_scenario,
         run_sim_vault_check,
@@ -2734,6 +2786,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         pair_wireless_from_qr,
         run_scout_scan,
         import_scout_report,
+        import_raw_getprop_dump,
         evaluate_oracle_verdict,
         verify_local_artifact_sha256,
         inspect_local_artifact,
@@ -2768,6 +2821,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         pair_wireless_from_qr,
         run_scout_scan,
         import_scout_report,
+        import_raw_getprop_dump,
         evaluate_oracle_verdict,
         verify_local_artifact_sha256,
         inspect_local_artifact,
@@ -4618,5 +4672,29 @@ mod tests {
         assert!(cleared.distinct_codenames.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_raw_getprop_dump_scrubs_secrets_and_fails_closed() {
+        use super::import_raw_getprop_dump_core;
+
+        let dump = "\
+[ro.product.device]: [gta7lite]\n\
+[ro.product.model]: [SM-T225]\n\
+[ro.build.version.release]: [14]\n\
+[ro.serialno]: [RAW_TAB_SERIAL_88]\n\
+[ro.boot.flash.locked]: [0]\n\
+[ro.build.fingerprint]: [samsung/gta7lite/RAW_TAB_SERIAL_88:14/test]\n";
+
+        let dto = import_raw_getprop_dump_core(dump).expect("raw getprop dump imports cleanly");
+        assert!(!dto.report.hardware_verified);
+        assert_eq!(dto.report.profile.codename, "gta7lite");
+        assert_eq!(dto.report.verdict_kind, "UnknownDevice");
+        assert!(!dto.json_export.contains("RAW_TAB_SERIAL_88"));
+        assert!(!dto.share_markdown_export.contains("RAW_TAB_SERIAL_88"));
+        assert!(dto.report.redacted);
+
+        assert!(import_raw_getprop_dump_core("").is_err());
+        assert!(import_raw_getprop_dump_core("invalid lines").is_err());
     }
 }
