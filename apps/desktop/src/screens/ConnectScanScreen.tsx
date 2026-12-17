@@ -163,6 +163,9 @@ export function ConnectScanScreen({
   const [importJsonInput, setImportJsonInput] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [isImportingReport, setIsImportingReport] = useState(false);
+  const [getpropDumpInput, setGetpropDumpInput] = useState('');
+  const [getpropError, setGetpropError] = useState<string | null>(null);
+  const [isImportingGetprop, setIsImportingGetprop] = useState(false);
 
   useEffect(() => {
     const tokens = Array.from(
@@ -443,53 +446,116 @@ export function ConnectScanScreen({
     }
   }
 
-  async function handleImportScoutReport() {
-    const trimmed = importJsonInput.trim();
+  function readBoundedTextFile(
+    file: File | null,
+    maxBytes: number,
+    maxLabel: string,
+    onLoaded: (content: string) => void,
+    onError: (message: string | null) => void,
+  ) {
+    if (!file) {
+      return;
+    }
+    if (file.size > maxBytes) {
+      onError(`Selected file exceeds ${maxLabel} limit.`);
+      return;
+    }
+    onError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onLoaded(reader.result);
+      }
+    };
+    reader.onerror = () => {
+      onError('Failed reading selected text file.');
+    };
+    reader.readAsText(file);
+  }
+
+  async function runOfflineImport(options: {
+    rawInput: string;
+    emptyError: string;
+    runtimeError: string;
+    command: 'import_scout_report' | 'import_raw_getprop_dump';
+    payloadKey: 'reportJson' | 'getpropText';
+    failurePrefix: string;
+    setBusy: (busy: boolean) => void;
+    setError: (error: string | null) => void;
+  }) {
+    const trimmed = options.rawInput.trim();
     if (!trimmed) {
-      setImportError('Paste or load a rompilot.scout.v1 JSON report first.');
+      options.setError(options.emptyError);
       return;
     }
     if (!hasTauriRuntime()) {
-      setImportError('Importing and scrubbing Scout JSON reports requires the Tauri desktop runtime.');
+      options.setError(options.runtimeError);
       return;
     }
-    setIsImportingReport(true);
-    setImportError(null);
+    options.setBusy(true);
+    options.setError(null);
     setScanError(null);
     try {
-      const result = await invoke<ScoutScanResultDto>('import_scout_report', {
-        reportJson: trimmed,
-      });
+      const payload =
+        options.payloadKey === 'reportJson'
+          ? { reportJson: trimmed }
+          : { getpropText: trimmed };
+      const result = await invoke<ScoutScanResultDto>(options.command, payload);
       onScanResultChange({
         source: 'imported-report',
         data: result,
       });
     } catch (error: unknown) {
-      setImportError(`Scout report import refused: ${toErrorMessage(error)}`);
+      options.setError(`${options.failurePrefix}: ${toErrorMessage(error)}`);
     } finally {
-      setIsImportingReport(false);
+      options.setBusy(false);
     }
   }
 
+  async function handleImportScoutReport() {
+    await runOfflineImport({
+      rawInput: importJsonInput,
+      emptyError: 'Paste or load a rompilot.scout.v1 JSON report first.',
+      runtimeError: 'Importing and scrubbing Scout JSON reports requires the Tauri desktop runtime.',
+      command: 'import_scout_report',
+      payloadKey: 'reportJson',
+      failurePrefix: 'Scout report import refused',
+      setBusy: setIsImportingReport,
+      setError: setImportError,
+    });
+  }
+
+  async function handleImportRawGetprop() {
+    await runOfflineImport({
+      rawInput: getpropDumpInput,
+      emptyError: 'Paste or load a raw adb shell getprop dump first.',
+      runtimeError: 'Parsing and scrubbing getprop text dumps requires the Tauri desktop runtime.',
+      command: 'import_raw_getprop_dump',
+      payloadKey: 'getpropText',
+      failurePrefix: 'getprop dump refused',
+      setBusy: setIsImportingGetprop,
+      setError: setGetpropError,
+    });
+  }
+
   function handleImportFileChange(file: File | null) {
-    if (!file) {
-      return;
-    }
-    if (file.size > 512 * 1024) {
-      setImportError('Selected file exceeds 512 KiB limit for Scout JSON reports.');
-      return;
-    }
-    setImportError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImportJsonInput(reader.result);
-      }
-    };
-    reader.onerror = () => {
-      setImportError('Failed reading selected .json file.');
-    };
-    reader.readAsText(file);
+    readBoundedTextFile(
+      file,
+      512 * 1024,
+      '512 KiB',
+      setImportJsonInput,
+      setImportError,
+    );
+  }
+
+  function handleGetpropFileChange(file: File | null) {
+    readBoundedTextFile(
+      file,
+      1024 * 1024,
+      '1 MiB',
+      setGetpropDumpInput,
+      setGetpropError,
+    );
   }
 
   return (
@@ -1279,7 +1345,7 @@ export function ConnectScanScreen({
               <span>{t(locale, 'importReportFileButton')}</span>
               <input
                 type="file"
-                accept=".json,application/json"
+                accept=".json,.md,.txt,application/json,text/markdown,text/plain"
                 style={{ display: 'none' }}
                 onChange={(e) => handleImportFileChange(e.target.files?.[0] ?? null)}
               />
@@ -1288,6 +1354,53 @@ export function ConnectScanScreen({
           {importError && (
             <p className="notice notice-error" role="alert" style={{ marginTop: '0.65rem' }}>
               {importError}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="import-getprop-heading">
+        <h2 id="import-getprop-heading">
+          <UploadDropIcon size={17} />
+          <span>{t(locale, 'importGetpropHeading')}</span>
+        </h2>
+        <p className="panel-hint" style={{ marginTop: 0 }}>
+          {t(locale, 'importGetpropHelp')}
+        </p>
+        <div className="pairing-form">
+          <label className="field-label" htmlFor="import-getprop-dump">
+            {t(locale, 'importGetpropLabel')}
+            <textarea
+              id="import-getprop-dump"
+              className="textarea-input"
+              rows={4}
+              value={getpropDumpInput}
+              onChange={(e) => setGetpropDumpInput(e.target.value)}
+              placeholder="[ro.product.device]: [gta7lite]&#10;[ro.product.model]: [SM-T225]&#10;[ro.build.version.release]: [13]"
+            />
+          </label>
+          <div className="actions-row">
+            <button
+              type="button"
+              className="primary-button"
+              disabled={isImportingGetprop}
+              onClick={() => void handleImportRawGetprop()}
+            >
+              {t(locale, 'importGetpropButton')}
+            </button>
+            <label className="secondary-button" style={{ cursor: 'pointer' }}>
+              <span>{t(locale, 'importGetpropFileButton')}</span>
+              <input
+                type="file"
+                accept=".txt,.log,text/plain"
+                style={{ display: 'none' }}
+                onChange={(e) => handleGetpropFileChange(e.target.files?.[0] ?? null)}
+              />
+            </label>
+          </div>
+          {getpropError && (
+            <p className="notice notice-error" role="alert" style={{ marginTop: '0.65rem' }}>
+              {getpropError}
             </p>
           )}
         </div>

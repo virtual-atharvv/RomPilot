@@ -34,6 +34,9 @@ export interface SourcesScreenProps {
     filePath?: string;
     sourceUrl?: string;
     expectedSha256?: string;
+    companionPath?: string;
+    companionSourceUrl?: string;
+    companionExpectedSha256?: string;
   }) => void;
 }
 
@@ -118,6 +121,7 @@ export function SourcesScreen({
     sha256: string | null;
     size: number | null;
     official: boolean;
+    asCompanion?: boolean;
   }) {
     if (!artifact.sha256 || !artifact.size) {
       setDownloadStatus(
@@ -142,11 +146,19 @@ export function SourcesScreen({
       setDownloadStatus(
         `Verified download (${formatBytesDisplay(dl.bytes)}, SHA-256 ${shortDigest(dl.sha256)}) staged into Drop & Check.`,
       );
-      onPrefillDropCheck({
-        filePath: dl.verified_path,
-        sourceUrl: artifact.official ? artifact.url : undefined,
-        expectedSha256: artifact.official ? dl.sha256 : undefined,
-      });
+      if (artifact.asCompanion) {
+        onPrefillDropCheck({
+          companionPath: dl.verified_path,
+          companionSourceUrl: artifact.official ? artifact.url : undefined,
+          companionExpectedSha256: artifact.official ? dl.sha256 : undefined,
+        });
+      } else {
+        onPrefillDropCheck({
+          filePath: dl.verified_path,
+          sourceUrl: artifact.official ? artifact.url : undefined,
+          expectedSha256: artifact.official ? dl.sha256 : undefined,
+        });
+      }
     } catch (error: unknown) {
       setDownloadStatus(`Download refused: ${toErrorMessage(error)}`);
     } finally {
@@ -273,6 +285,21 @@ export function SourcesScreen({
             <ShieldCheckIcon size={15} />
             <span>{t(locale, 'sourcesTelegramHeading')}</span>
           </h3>
+          <div className="subblock" style={{ marginBottom: '0.75rem' }}>
+            <p style={{ margin: 0, fontWeight: 600, fontSize: '0.88rem' }}>
+              {t(locale, 'sourcesTelegramPathAHeading')}
+            </p>
+            <p className="panel-hint" style={{ marginTop: '0.25rem', marginBottom: '0.5rem' }}>
+              {t(locale, 'sourcesTelegramPathAHelp')}
+            </p>
+            <button
+              type="button"
+              className="secondary-button button-sm"
+              onClick={() => onPrefillDropCheck({})}
+            >
+              {t(locale, 'sourcesTelegramPathAButton')}
+            </button>
+          </div>
           <p className="panel-hint" style={{ marginTop: 0 }}>
             {t(locale, 'sourcesTelegramHelp')}
           </p>
@@ -548,27 +575,58 @@ export function SourcesScreen({
                                             >
                                               Use Aux Hash ({aux.filename})
                                             </button>
+                                            <button
+                                              type="button"
+                                              className="secondary-button button-sm"
+                                              onClick={() =>
+                                                onPrefillDropCheck({
+                                                  companionSourceUrl: aux.url,
+                                                  companionExpectedSha256: aux.sha256 ?? undefined,
+                                                })
+                                              }
+                                            >
+                                              {t(locale, 'sourcesAuxUseCompanion')} ({aux.filename})
+                                            </button>
                                           </>
                                         )}
                                         {aux.sha256 && aux.size && (
-                                          <button
-                                            type="button"
-                                            className="primary-button button-sm"
-                                            disabled={downloadingUrl !== null}
-                                            onClick={() =>
-                                              void handleDownloadArtifact({
-                                                url: aux.url,
-                                                filename: aux.filename,
-                                                sha256: aux.sha256,
-                                                size: aux.size,
-                                                official: b.official,
-                                              })
-                                            }
-                                          >
-                                            {downloadingUrl === aux.url
-                                              ? `Downloading ${aux.filename}...`
-                                              : `Download & Inspect (${aux.filename})`}
-                                          </button>
+                                          <>
+                                            <button
+                                              type="button"
+                                              className="primary-button button-sm"
+                                              disabled={downloadingUrl !== null}
+                                              onClick={() =>
+                                                void handleDownloadArtifact({
+                                                  url: aux.url,
+                                                  filename: aux.filename,
+                                                  sha256: aux.sha256,
+                                                  size: aux.size,
+                                                  official: b.official,
+                                                })
+                                              }
+                                            >
+                                              {downloadingUrl === aux.url
+                                                ? `Downloading ${aux.filename}...`
+                                                : `Download & Inspect (${aux.filename})`}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="secondary-button button-sm"
+                                              disabled={downloadingUrl !== null}
+                                              onClick={() =>
+                                                void handleDownloadArtifact({
+                                                  url: aux.url,
+                                                  filename: aux.filename,
+                                                  sha256: aux.sha256,
+                                                  size: aux.size,
+                                                  official: b.official,
+                                                  asCompanion: true,
+                                                })
+                                              }
+                                            >
+                                              {t(locale, 'sourcesAuxDownloadCompanion')} ({aux.filename})
+                                            </button>
+                                          </>
                                         )}
                                       </div>
                                     </li>

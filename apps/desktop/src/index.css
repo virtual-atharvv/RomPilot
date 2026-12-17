@@ -273,6 +273,21 @@ a:focus-visible {
   gap: 1.15rem;
 }
 
+.workspace-panel:not([hidden]) {
+  animation: panelEnter 160ms ease-out;
+}
+
+@keyframes panelEnter {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* Badges & Pills */
 .badge {
   display: inline-flex;
@@ -341,11 +356,14 @@ a:focus-visible {
 
 /* Cards & Headings */
 .card {
-  background: linear-gradient(180deg, rgba(17, 25, 45, 0.92), rgba(12, 19, 34, 0.96));
+  background: linear-gradient(180deg, rgba(17, 25, 45, 0.94), rgba(12, 19, 34, 0.97));
   border: 1px solid var(--border-subtle);
+  border-top-color: rgba(148, 163, 184, 0.24);
   border-radius: 14px;
   padding: 1.2rem 1.35rem;
-  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 10px 26px rgba(2, 6, 23, 0.3);
 }
 
 .card h2 {
@@ -836,6 +854,12 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0.42rem;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.build-card:hover {
+  border-color: var(--border-strong);
+  background-color: rgba(15, 23, 42, 0.95);
 }
 
 .build-sha-row {
@@ -907,6 +931,79 @@ a:focus-visible {
   word-break: break-all;
 }
 
+.tab-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background-color: rgba(148, 163, 184, 0.45);
+  margin-left: 0.15rem;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.tab-dot-ready {
+  background-color: #22c55e;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
+}
+
+.tab-dot-danger {
+  background-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22);
+}
+
+.coherency-banner {
+  margin-top: 0.85rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background-color: rgba(15, 23, 42, 0.45);
+}
+
+.coherency-pass {
+  border-color: rgba(34, 197, 94, 0.42);
+  background-color: rgba(34, 197, 94, 0.08);
+}
+
+.coherency-blocked {
+  border-color: rgba(239, 68, 68, 0.48);
+  background-color: rgba(239, 68, 68, 0.1);
+}
+
+details.subblock summary {
+  list-style-position: inside;
+  user-select: none;
+}
+
+:root {
+  scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
+  scrollbar-width: thin;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-panel:not([hidden]) {
+    animation: none;
+  }
+
+  button,
+  input,
+  textarea,
+  select,
+  summary,
+  a,
+  .tab-dot,
+  .build-card {
+    transition: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .oracle-grid,
+  .scorecard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 720px) {
   .app-shell {
     padding: 0.9rem 0.9rem 2.2rem;
@@ -915,5 +1012,23 @@ a:focus-visible {
   .app-topbar {
     position: static;
     padding: 0.85rem;
+  }
+
+  .workspace-nav {
+    gap: 0.35rem;
+  }
+
+  .workspace-tab {
+    padding: 0.45rem 0.7rem;
+    font-size: 0.83rem;
+  }
+
+  .pairing-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .cta-strip {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

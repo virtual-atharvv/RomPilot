@@ -61,6 +61,12 @@ export function DropCheckScreen({
   const [sourceUrlInput, setSourceUrlInput] = useState('');
   const [expectedShaInput, setExpectedShaInput] = useState('');
   const [pairedAndroidInput, setPairedAndroidInput] = useState('');
+  const [companionPathInput, setCompanionPathInput] = useState('');
+  const [companionSourceUrlInput, setCompanionSourceUrlInput] = useState('');
+  const [companionExpectedShaInput, setCompanionExpectedShaInput] = useState('');
+  const [companionResult, setCompanionResult] = useState<DropCheckResultDto | null>(null);
+  const [companionError, setCompanionError] = useState<string | null>(null);
+  const [showCompanionFields, setShowCompanionFields] = useState(false);
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
@@ -78,6 +84,8 @@ export function DropCheckScreen({
       setTargetMode('scanned');
     }
     setResult(null);
+    setCompanionResult(null);
+    setCompanionError(null);
     setInspectError(null);
     setShowSharePreview(false);
     setCopyStatus(null);
@@ -87,7 +95,21 @@ export function DropCheckScreen({
     if (prefill.filePath !== undefined) setFilePathInput(prefill.filePath);
     if (prefill.sourceUrl !== undefined) setSourceUrlInput(prefill.sourceUrl);
     if (prefill.expectedSha256 !== undefined) setExpectedShaInput(prefill.expectedSha256);
+    if (prefill.companionPath !== undefined) {
+      setCompanionPathInput(prefill.companionPath);
+      setShowCompanionFields(true);
+    }
+    if (prefill.companionSourceUrl !== undefined) {
+      setCompanionSourceUrlInput(prefill.companionSourceUrl);
+      setShowCompanionFields(true);
+    }
+    if (prefill.companionExpectedSha256 !== undefined) {
+      setCompanionExpectedShaInput(prefill.companionExpectedSha256);
+      setShowCompanionFields(true);
+    }
     setResult(null);
+    setCompanionResult(null);
+    setCompanionError(null);
     setInspectError(null);
   }
 
@@ -114,6 +136,8 @@ export function DropCheckScreen({
 
       setIsInspecting(true);
       setInspectError(null);
+      setCompanionResult(null);
+      setCompanionError(null);
       setCopyStatus(null);
 
       if (!hasTauriRuntime()) {
@@ -128,7 +152,14 @@ export function DropCheckScreen({
       const trimmedUrl = sourceUrlInput.trim();
       const trimmedSha = expectedShaInput.trim();
       const trimmedPairedAndroid = pairedAndroidInput.trim();
+      const trimmedCompanionPath = companionPathInput.trim();
+      const trimmedCompanionUrl = companionSourceUrlInput.trim();
+      const trimmedCompanionSha = companionExpectedShaInput.trim();
       const offlineTargetFlag = targetMode === 'manual';
+      const archHint =
+        effectiveProfile.properties['ro.product.cpu.abi'] ??
+        effectiveProfile.properties['ro.product.cpu.abilist'] ??
+        null;
 
       try {
         const dto = await invoke<DropCheckResultDto>('inspect_local_artifact', {
@@ -140,20 +171,48 @@ export function DropCheckScreen({
             ? {
                 codename: effectiveProfile.codename,
                 android_version: trimmedPairedAndroid,
-                arch:
-                  effectiveProfile.properties['ro.product.cpu.abi'] ??
-                  effectiveProfile.properties['ro.product.cpu.abilist'] ??
-                  null,
+                arch: archHint,
               }
             : null,
           bundleJson: bundleJson.trim() || null,
         });
         setUsedOfflineTarget(offlineTargetFlag);
         setResult(dto);
-        onInspectionComplete?.(dto.report, trimmedPath);
         setShowSharePreview(false);
+
+        if (!trimmedCompanionPath) {
+          onInspectionComplete?.(dto.report, trimmedPath);
+        } else {
+          const companionAndroid =
+            trimmedPairedAndroid || effectiveProfile.android_version || '';
+          try {
+            const companionDto = await invoke<DropCheckResultDto>('inspect_local_artifact', {
+              filePath: trimmedCompanionPath,
+              profile: effectiveProfile,
+              officialSourceUrl: trimmedCompanionUrl || null,
+              officialExpectedSha256: trimmedCompanionSha || null,
+              pairedRom: companionAndroid
+                ? {
+                    codename: effectiveProfile.codename,
+                    android_version: companionAndroid,
+                    arch: archHint,
+                  }
+                : null,
+              bundleJson: bundleJson.trim() || null,
+            });
+            setCompanionResult(companionDto);
+            const setCoherent = companionDto.report.trust_level !== 'L0Refused';
+            onInspectionComplete?.(setCoherent ? dto.report : null, trimmedPath);
+          } catch (companionErr: unknown) {
+            setCompanionResult(null);
+            setCompanionError(`Companion set check refused file: ${toErrorMessage(companionErr)}`);
+            onInspectionComplete?.(null);
+          }
+        }
       } catch (error: unknown) {
         setResult(null);
+        setCompanionResult(null);
+        setCompanionError(null);
         onInspectionComplete?.(null);
         setInspectError(`Drop & Check refused file: ${toErrorMessage(error)}`);
       } finally {
@@ -162,6 +221,9 @@ export function DropCheckScreen({
     },
     [
       bundleJson,
+      companionExpectedShaInput,
+      companionPathInput,
+      companionSourceUrlInput,
       effectiveProfile,
       expectedShaInput,
       locale,
@@ -422,6 +484,54 @@ export function DropCheckScreen({
             />
           </label>
 
+          <details
+            className="subblock"
+            open={showCompanionFields}
+            onToggle={(e) => setShowCompanionFields(e.currentTarget.open)}
+          >
+            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+              {t(locale, 'dropCheckCompanionHeading')}
+            </summary>
+            <p className="panel-hint" style={{ marginTop: '0.45rem' }}>
+              {t(locale, 'dropCheckCompanionHelp')}
+            </p>
+            <label className="field-label" htmlFor="drop-check-companion-path">
+              {t(locale, 'dropCheckCompanionPathLabel')}
+              <input
+                id="drop-check-companion-path"
+                type="text"
+                className="text-input"
+                value={companionPathInput}
+                onChange={(e) => setCompanionPathInput(e.target.value)}
+                placeholder="/path/to/gapps.zip or recovery.img"
+              />
+            </label>
+            <div className="pairing-layout" style={{ marginTop: '0.55rem' }}>
+              <label className="field-label" htmlFor="drop-check-companion-url">
+                {t(locale, 'dropCheckCompanionUrlLabel')}
+                <input
+                  id="drop-check-companion-url"
+                  type="text"
+                  className="text-input"
+                  value={companionSourceUrlInput}
+                  onChange={(e) => setCompanionSourceUrlInput(e.target.value)}
+                  placeholder="https://github.com/MindTheGapps/..."
+                />
+              </label>
+              <label className="field-label" htmlFor="drop-check-companion-sha">
+                {t(locale, 'dropCheckCompanionShaLabel')}
+                <input
+                  id="drop-check-companion-sha"
+                  type="text"
+                  className="text-input"
+                  value={companionExpectedShaInput}
+                  onChange={(e) => setCompanionExpectedShaInput(e.target.value)}
+                  placeholder="64 lowercase hex characters"
+                />
+              </label>
+            </div>
+          </details>
+
           <div className="actions-row">
             <button
               type="submit"
@@ -439,6 +549,8 @@ export function DropCheckScreen({
                 className="secondary-button"
                 onClick={() => {
                   setResult(null);
+                  setCompanionResult(null);
+                  setCompanionError(null);
                   setInspectError(null);
                   setShowSharePreview(false);
                   onInspectionComplete?.(null);
@@ -542,6 +654,51 @@ export function DropCheckScreen({
               </div>
             )}
 
+            {companionError && (
+              <div className="coherency-banner coherency-blocked" role="alert">
+                <strong>{t(locale, 'dropCheckSetIncoherent')}</strong>
+                <p style={{ margin: '0.35rem 0 0' }}>{companionError}</p>
+              </div>
+            )}
+
+            {companionResult && (
+              <div
+                className={
+                  companionResult.report.trust_level === 'L0Refused'
+                    ? 'coherency-banner coherency-blocked'
+                    : 'coherency-banner coherency-pass'
+                }
+              >
+                <div className="pills-row" style={{ marginTop: 0 }}>
+                  <span className="pill">
+                    {companionResult.report.trust_level === 'L0Refused' ? (
+                      <AlertTriangleIcon size={12} />
+                    ) : (
+                      <CheckCircleIcon size={12} />
+                    )}
+                    <span>Companion: {companionResult.report.trust_label}</span>
+                  </span>
+                  <span className="pill">{companionResult.report.artifact_kind}</span>
+                  <span className="pill">{companionResult.report.redacted_file_label}</span>
+                </div>
+                <p style={{ margin: '0.4rem 0 0', fontWeight: 600 }}>
+                  {companionResult.report.trust_level === 'L0Refused'
+                    ? t(locale, 'dropCheckSetIncoherent')
+                    : t(locale, 'dropCheckSetCoherent')}
+                </p>
+                <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem' }}>
+                  {companionResult.report.headline}
+                </p>
+                <p className="panel-hint" style={{ margin: '0.25rem 0 0' }}>
+                  {companionResult.report.device_row.label}: {companionResult.report.device_row.status}{' '}
+                  · {companionResult.report.firmware_row.label}:{' '}
+                  {companionResult.report.firmware_row.status} ·{' '}
+                  {companionResult.report.origin_row.label}:{' '}
+                  {companionResult.report.origin_row.status}
+                </p>
+              </div>
+            )}
+
             <div className="actions-row" style={{ marginTop: '0.85rem' }}>
               <button
                 type="button"
@@ -583,15 +740,23 @@ export function DropCheckScreen({
                 <button
                   type="button"
                   className={
-                    result.report.may_flash_guided || result.report.may_flash_expert_only
+                    (result.report.may_flash_guided || result.report.may_flash_expert_only) &&
+                    !companionError &&
+                    companionResult?.report.trust_level !== 'L0Refused'
                       ? 'primary-button'
                       : 'secondary-button'
                   }
-                  disabled={!result.report.may_flash_guided && !result.report.may_flash_expert_only}
+                  disabled={
+                    (!result.report.may_flash_guided && !result.report.may_flash_expert_only) ||
+                    Boolean(companionError) ||
+                    companionResult?.report.trust_level === 'L0Refused'
+                  }
                   title={
                     !result.report.may_flash_guided && !result.report.may_flash_expert_only
                       ? t(locale, 'step5BlockedL0Notice')
-                      : undefined
+                      : companionError || companionResult?.report.trust_level === 'L0Refused'
+                        ? t(locale, 'dropCheckSetIncoherent')
+                        : undefined
                   }
                   onClick={onOpenStep5}
                 >
@@ -599,11 +764,15 @@ export function DropCheckScreen({
                 </button>
               )}
             </div>
-            {!result.report.may_flash_guided && !result.report.may_flash_expert_only && (
+            {(!result.report.may_flash_guided && !result.report.may_flash_expert_only) ||
+            Boolean(companionError) ||
+            companionResult?.report.trust_level === 'L0Refused' ? (
               <p className="notice notice-error" style={{ marginTop: '0.6rem' }}>
-                {t(locale, 'step5BlockedL0Notice')}
+                {!result.report.may_flash_guided && !result.report.may_flash_expert_only
+                  ? t(locale, 'step5BlockedL0Notice')
+                  : t(locale, 'dropCheckSetIncoherent')}
               </p>
-            )}
+            ) : null}
 
             {showSharePreview && (
               <pre

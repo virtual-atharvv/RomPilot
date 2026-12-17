@@ -145,6 +145,29 @@ export interface TranslationDictionary {
   step5RecoveryGuideTitle: string;
   step5OpenPreflightCta: string;
   step5BlockedL0Notice: string;
+  importGetpropHeading: string;
+  importGetpropHelp: string;
+  importGetpropLabel: string;
+  importGetpropButton: string;
+  importGetpropFileButton: string;
+  dropCheckCompanionHeading: string;
+  dropCheckCompanionHelp: string;
+  dropCheckCompanionPathLabel: string;
+  dropCheckCompanionUrlLabel: string;
+  dropCheckCompanionShaLabel: string;
+  dropCheckSetCoherent: string;
+  dropCheckSetIncoherent: string;
+  sourcesTelegramPathAHeading: string;
+  sourcesTelegramPathAHelp: string;
+  sourcesTelegramPathAButton: string;
+  sourcesAuxUseCompanion: string;
+  sourcesAuxDownloadCompanion: string;
+  step5OperationRestore: string;
+  step5OperationGuided: string;
+  step5OperationExpert: string;
+  step5ExpertPrivacyWarning: string;
+  platformToolsShowDetailsButton: string;
+  platformToolsHideDetailsButton: string;
 }
 
 export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
@@ -290,10 +313,10 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     openSourcesCta: 'Browse Official ROM Sources',
     importReportHeading: 'Option 3: Import On-Device Android Scout Report (CanIFlash / JSON)',
     importReportHelp:
-      'Paste or load a redacted rompilot.scout.v1 JSON report from the Android Scout app (CanIFlash) to query ROM Sources or run Drop & Check without USB debugging.',
-    importReportJsonLabel: 'Android Scout Report JSON (rompilot.scout.v1)',
+      'Paste or load either raw rompilot.scout.v1 JSON or the full "Copy / Share redacted report" output from CanIFlash (human summary + ```json``` block) to browse ROM Sources or run Drop & Check without USB debugging.',
+    importReportJsonLabel: 'Android Scout Report JSON (rompilot.scout.v1 / CanIFlash Share)',
     importReportButton: 'Import Scout Report',
-    importReportFileButton: 'Load .json File',
+    importReportFileButton: 'Load .json / .md File',
     copyLabel: 'Copy',
     copiedLabel: 'Copied',
     navFlashTab: '6. Device Flash',
@@ -320,6 +343,35 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5OpenPreflightCta: 'Open Step 5 Flash Preflight',
     step5BlockedL0Notice:
       'Refused (L0): Step 5 Flash Preflight stays locked for an L0 file (no override allowed).',
+    importGetpropHeading: 'Option 4: Paste Raw adb shell getprop Dump (Offline Text Redactor)',
+    importGetpropHelp:
+      'Paste or load a plain adb shell getprop text dump from any phone. RomPilot extracts the read-only device profile locally and strips serials, IMEI, MACs, and build IDs (does not invent unlock or battery state).',
+    importGetpropLabel: 'Raw adb shell getprop Text Dump',
+    importGetpropButton: 'Scrub & Import getprop Dump',
+    importGetpropFileButton: 'Load .txt / .log Dump',
+    dropCheckCompanionHeading: 'Optional Companion Add-On / Recovery Set Check (Coherency)',
+    dropCheckCompanionHelp:
+      'Inspect an add-on zip (GApps, Magisk, firmware, kernel) or recovery image alongside the primary ROM. The whole set must be coherent before opening Step 5.',
+    dropCheckCompanionPathLabel: 'Companion Add-On / Recovery File Path (Optional)',
+    dropCheckCompanionUrlLabel: 'Companion Official Source URL (Optional)',
+    dropCheckCompanionShaLabel: 'Companion Official SHA-256 (Optional)',
+    dropCheckSetCoherent:
+      'Whole Set Coherent: Primary package and companion add-on/recovery pass set checks for this device.',
+    dropCheckSetIncoherent:
+      'Set Blocked (L0): Companion add-on or recovery was refused for this phone/ROM pair. Replace it before Step 5.',
+    sourcesTelegramPathAHeading: 'Path A: Drop Local Telegram File (Zero Scraping, Never Trust Claims)',
+    sourcesTelegramPathAHelp:
+      'Downloaded a ROM or recovery build from your own Telegram app? Drop it directly into Step 3 Drop & Check. A channel post is never a trust signal — unpinned community files remain L1 at most.',
+    sourcesTelegramPathAButton: 'Drop Local Telegram File in Step 3',
+    sourcesAuxUseCompanion: 'Set as Companion Hash',
+    sourcesAuxDownloadCompanion: 'Stage Companion',
+    step5OperationRestore: 'Restore to Stock (Lifeline 5x)',
+    step5OperationGuided: 'Guided Custom ROM (L2/L3)',
+    step5OperationExpert: 'Expert Lane (L1 Fits Only)',
+    step5ExpertPrivacyWarning:
+      'Privacy & Full-Access Warning (L1): An unverified custom ROM has full access to everything on this phone (photos, messages, accounts, and keys). Proceed in Expert Lane ONLY with an already-unlocked bootloader, verified S4 stock restore on disk, and typed confirmation.',
+    platformToolsShowDetailsButton: 'Show Paths & SHA-256',
+    platformToolsHideDetailsButton: 'Hide Paths',
   },
   hi: {
     appSubtitle:
@@ -463,10 +515,10 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     openSourcesCta: 'आधिकारिक ROM स्रोत खोजें',
     importReportHeading: 'विकल्प 3: ऑन-डिवाइस Android Scout रिपोर्ट (CanIFlash / JSON) आयात करें',
     importReportHelp:
-      'USB डिबगिंग के बिना आधिकारिक ROM स्रोत खोजने या Drop & Check चलाने के लिए Android Scout ऐप (CanIFlash) की rompilot.scout.v1 JSON रिपोर्ट पेस्ट करें या फ़ाइल चुनें।',
-    importReportJsonLabel: 'Android Scout रिपोर्ट JSON (rompilot.scout.v1)',
+      'USB डिबगिंग के बिना आधिकारिक ROM स्रोत खोजने या Drop & Check चलाने के लिए CanIFlash की सीधे साझा रिपोर्ट (टेक्स्ट + ```json``` ब्लॉक) या कच्चा rompilot.scout.v1 JSON पेस्ट/लोड करें।',
+    importReportJsonLabel: 'Android Scout रिपोर्ट JSON (rompilot.scout.v1 / CanIFlash साझा पाठ)',
     importReportButton: 'स्काउट रिपोर्ट आयात करें',
-    importReportFileButton: '.json फ़ाइल चुनें',
+    importReportFileButton: '.json / .md फ़ाइल चुनें',
     copyLabel: 'कॉपी करें',
     copiedLabel: 'कॉपी हो गया',
     navFlashTab: '6. डिवाइस फ़्लैश',
@@ -492,6 +544,35 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5RecoveryGuideTitle: 'आपातकालीन स्टॉक रिकवरी चरणबद्ध गाइड (EN / हिन्दी — दूसरा व्यक्ति भी उपयोग कर सके)',
     step5OpenPreflightCta: 'चरण 5 फ़्लैश प्रीफ़्लाइट खोलें',
     step5BlockedL0Notice: 'अस्वीकृत (L0): L0 फ़ाइल के लिए चरण 5 प्रीफ़्लाइट नहीं खोला जा सकता।',
+    importGetpropHeading: 'विकल्प 4: कच्चा adb shell getprop डंप पेस्ट करें (ऑफ़लाइन टेक्स्ट जांच)',
+    importGetpropHelp:
+      'किसी भी फ़ोन का adb shell getprop टेक्स्ट डंप पेस्ट या लोड करें। RomPilot स्थानीय रूप से रीड-ऑनली प्रोफ़ाइल निकालता है और सीरियल, IMEI, MAC व बिल्ड पहचान छिपा देता है (अज्ञात स्थिति का अनुमान नहीं लगाता)।',
+    importGetpropLabel: 'कच्चा adb shell getprop टेक्स्ट डंप',
+    importGetpropButton: 'डंप साफ़ व आयात करें',
+    importGetpropFileButton: '.txt / .log फ़ाइल चुनें',
+    dropCheckCompanionHeading: 'वैकल्पिक सह-फ़ाइल / Add-On व रिकवरी सेट जांच (संपूर्ण सेट संगति)',
+    dropCheckCompanionHelp:
+      'मुख्य ROM के साथ GApps, Magisk, फ़र्मवेयर या रिकवरी फ़ाइल भी जांचें। चरण 5 खोलने से पहले पूरा सेट संगत होना आवश्यक है।',
+    dropCheckCompanionPathLabel: 'सह-फ़ाइल / Add-On / रिकवरी पथ (वैकल्पिक)',
+    dropCheckCompanionUrlLabel: 'सह-फ़ाइल आधिकारिक स्रोत URL (वैकल्पिक)',
+    dropCheckCompanionShaLabel: 'सह-फ़ाइल आधिकारिक SHA-256 (वैकल्पिक)',
+    dropCheckSetCoherent:
+      'संपूर्ण सेट संगत: मुख्य पैकेज और सह-फ़ाइल दोनों इस फ़ोन के लिए वैध पाए गए हैं।',
+    dropCheckSetIncoherent:
+      'सेट अवरुद्ध (L0): सह-फ़ाइल या रिकवरी इस फ़ोन/ROM जोड़ी के लिए अस्वीकृत हुई। चरण 5 से पहले इसे बदलें।',
+    sourcesTelegramPathAHeading: 'पथ A: स्थानीय Telegram फ़ाइल सीधे जाँचें (स्क्रैपिंग रहित)',
+    sourcesTelegramPathAHelp:
+      'क्या आपने अपने Telegram ऐप से कोई ROM या रिकवरी फ़ाइल डाउनलोड की है? उसे सीधे चरण 3 (Drop & Check) में जाँचें। किसी चैनल का दावा सुरक्षित होने का प्रमाण नहीं है — ऐसी फ़ाइलें अधिकतम L1 रहती हैं।',
+    sourcesTelegramPathAButton: 'चरण 3 में फ़ाइल जाँचें',
+    sourcesAuxUseCompanion: 'सह-फ़ाइल हैश भरें',
+    sourcesAuxDownloadCompanion: 'सह-फ़ाइल डाउनलोड करें',
+    step5OperationRestore: 'स्टॉक रिकवरी (Lifeline 5x)',
+    step5OperationGuided: 'गाइडेड कस्टम ROM (L2/L3)',
+    step5OperationExpert: 'एक्सपर्ट लेन (केवल L1 फिट)',
+    step5ExpertPrivacyWarning:
+      'गोपनीयता चेतावनी (L1): असत्यापित कस्टम ROM के पास पूरे फ़ोन की पहुँच होती है और वह फ़ोन का सारा डेटा (फ़ोटो, संदेश, खाते, कुंजियाँ) पढ़ सकता है। केवल पहले से अनलॉक बूटलोडर, सत्यापित स्टॉक बैकअप (S4) और टाइप पुष्टि के बाद ही आगे बढ़ें।',
+    platformToolsShowDetailsButton: 'पथ और SHA-256 दिखाएँ',
+    platformToolsHideDetailsButton: 'पथ छिपाएँ',
   },
 };
 

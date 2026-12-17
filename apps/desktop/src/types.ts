@@ -710,6 +710,9 @@ export interface DropCheckPrefill {
   filePath?: string;
   sourceUrl?: string;
   expectedSha256?: string;
+  companionPath?: string;
+  companionSourceUrl?: string;
+  companionExpectedSha256?: string;
 }
 
 export interface AuxiliaryArtifact {

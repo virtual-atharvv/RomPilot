@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   ActivityIcon,
@@ -118,6 +118,92 @@ export default function App() {
   }
 
   const scannedProfile = scanResult?.data.report.profile ?? null;
+  const tabRefs = useRef<Partial<Record<WorkspaceTab, HTMLButtonElement | null>>>({});
+
+  const workspaceTabs: Array<{
+    id: WorkspaceTab;
+    label: string;
+    icon: ReactNode;
+    dotClass?: 'tab-dot' | 'tab-dot tab-dot-ready' | 'tab-dot tab-dot-danger';
+    isDev?: boolean;
+  }> = [
+    {
+      id: 'connect',
+      label: t(locale, 'navConnectTab'),
+      icon: <UsbCableIcon size={15} />,
+      dotClass: scannedProfile ? 'tab-dot tab-dot-ready' : 'tab-dot',
+    },
+    {
+      id: 'sources',
+      label: t(locale, 'navSourcesTab'),
+      icon: <SearchIcon size={15} />,
+      dotClass: bundleJsonInput.trim() ? 'tab-dot tab-dot-ready' : 'tab-dot',
+    },
+    {
+      id: 'drop-check',
+      label: t(locale, 'navDropCheckTab'),
+      icon: <UploadDropIcon size={15} />,
+      dotClass: latestInspection
+        ? latestInspection.report.may_flash_guided ||
+          latestInspection.report.may_flash_expert_only
+          ? 'tab-dot tab-dot-ready'
+          : 'tab-dot tab-dot-danger'
+        : 'tab-dot',
+    },
+    {
+      id: 'verdict',
+      label: t(locale, 'navVerifyTab'),
+      icon: <CheckCircleIcon size={15} />,
+      dotClass: oracleView ? 'tab-dot tab-dot-ready' : 'tab-dot',
+    },
+    {
+      id: 'diagnostics',
+      label: t(locale, 'navDiagnosticsTab'),
+      icon: <ActivityIcon size={15} />,
+    },
+    {
+      id: 'step5',
+      label: t(locale, 'navFlashTab'),
+      icon: <TerminalIcon size={15} />,
+      dotClass:
+        runtimeInfo.real_flash_enabled &&
+        latestInspection &&
+        (latestInspection.report.may_flash_guided ||
+          latestInspection.report.may_flash_expert_only)
+          ? 'tab-dot tab-dot-ready'
+          : 'tab-dot',
+    },
+    ...(developerMode
+      ? [
+          {
+            id: 'simulator' as const,
+            label: t(locale, 'navSimulatorTab'),
+            icon: <TerminalIcon size={15} />,
+            isDev: true,
+          },
+        ]
+      : []),
+  ];
+
+  function handleTabListKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const idx = workspaceTabs.findIndex((item) => item.id === activeTab);
+    if (idx === -1) return;
+    let nextIdx: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % workspaceTabs.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + workspaceTabs.length) % workspaceTabs.length;
+    } else if (event.key === 'Home') {
+      nextIdx = 0;
+    } else if (event.key === 'End') {
+      nextIdx = workspaceTabs.length - 1;
+    }
+    if (nextIdx === null) return;
+    event.preventDefault();
+    const nextTab = workspaceTabs[nextIdx].id;
+    setActiveTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  }
 
   return (
     <main className="app-shell">
@@ -184,117 +270,42 @@ export default function App() {
           </span>
         </div>
 
-        <nav className="workspace-nav" role="tablist" aria-label="RomPilot Workspace Navigation">
-          <button
-            id="tab-connect"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'connect'}
-            aria-controls="panel-connect"
-            className={
-              activeTab === 'connect' ? 'workspace-tab workspace-tab-active' : 'workspace-tab'
-            }
-            onClick={() => setActiveTab('connect')}
-          >
-            <UsbCableIcon size={15} />
-            <span>{t(locale, 'navConnectTab')}</span>
-          </button>
-
-          <button
-            id="tab-sources"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'sources'}
-            aria-controls="panel-sources"
-            className={
-              activeTab === 'sources' ? 'workspace-tab workspace-tab-active' : 'workspace-tab'
-            }
-            onClick={() => setActiveTab('sources')}
-          >
-            <SearchIcon size={15} />
-            <span>{t(locale, 'navSourcesTab')}</span>
-          </button>
-
-          <button
-            id="tab-drop-check"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'drop-check'}
-            aria-controls="panel-drop-check"
-            className={
-              activeTab === 'drop-check' ? 'workspace-tab workspace-tab-active' : 'workspace-tab'
-            }
-            onClick={() => setActiveTab('drop-check')}
-          >
-            <UploadDropIcon size={15} />
-            <span>{t(locale, 'navDropCheckTab')}</span>
-          </button>
-
-          <button
-            id="tab-verdict"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'verdict'}
-            aria-controls="panel-verdict"
-            className={
-              activeTab === 'verdict' ? 'workspace-tab workspace-tab-active' : 'workspace-tab'
-            }
-            onClick={() => setActiveTab('verdict')}
-          >
-            <CheckCircleIcon size={15} />
-            <span>{t(locale, 'navVerifyTab')}</span>
-          </button>
-
-          <button
-            id="tab-diagnostics"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'diagnostics'}
-            aria-controls="panel-diagnostics"
-            className={
-              activeTab === 'diagnostics' ? 'workspace-tab workspace-tab-active' : 'workspace-tab'
-            }
-            onClick={() => setActiveTab('diagnostics')}
-          >
-            <ActivityIcon size={15} />
-            <span>{t(locale, 'navDiagnosticsTab')}</span>
-          </button>
-
-          <button
-            id="tab-step5"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'step5'}
-            aria-controls="panel-step5"
-            className={
-              activeTab === 'step5'
-                ? 'workspace-tab workspace-tab-active'
-                : 'workspace-tab'
-            }
-            onClick={() => setActiveTab('step5')}
-          >
-            <TerminalIcon size={15} />
-            <span>{t(locale, 'navFlashTab')}</span>
-          </button>
-
-          {developerMode && (
-            <button
-              id="tab-simulator"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'simulator'}
-              aria-controls="panel-simulator"
-              className={
-                activeTab === 'simulator'
-                  ? 'workspace-tab workspace-tab-dev workspace-tab-active'
-                  : 'workspace-tab workspace-tab-dev'
-              }
-              onClick={() => setActiveTab('simulator')}
-            >
-              <TerminalIcon size={15} />
-              <span>{t(locale, 'navSimulatorTab')}</span>
-            </button>
-          )}
+        <nav
+          className="workspace-nav"
+          role="tablist"
+          aria-label="RomPilot Workspace Navigation"
+          onKeyDown={handleTabListKeyDown}
+        >
+          {workspaceTabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            const classes = [
+              'workspace-tab',
+              tab.isDev ? 'workspace-tab-dev' : '',
+              isActive ? 'workspace-tab-active' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={`tab-${tab.id}`}
+                type="button"
+                role="tab"
+                tabIndex={isActive ? 0 : -1}
+                aria-selected={isActive}
+                aria-controls={`panel-${tab.id}`}
+                className={classes}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {tab.dotClass && <span className={tab.dotClass} aria-hidden="true" />}
+              </button>
+            );
+          })}
         </nav>
       </header>
 
@@ -340,6 +351,9 @@ export default function App() {
               filePath: args.filePath,
               sourceUrl: args.sourceUrl,
               expectedSha256: args.expectedSha256,
+              companionPath: args.companionPath,
+              companionSourceUrl: args.companionSourceUrl,
+              companionExpectedSha256: args.companionExpectedSha256,
             }));
             setActiveTab('drop-check');
           }}
