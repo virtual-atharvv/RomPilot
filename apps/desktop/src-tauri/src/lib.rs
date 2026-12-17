@@ -913,6 +913,54 @@ fn import_raw_getprop_dump_core(getprop_text: &str) -> Result<ScoutScanResultDto
     )
 }
 
+fn extract_scout_report_json_payload(trimmed: &str) -> Result<&str, String> {
+    if trimmed.starts_with('{') {
+        return Ok(trimmed);
+    }
+
+    // CanIFlash's "Copy report" / "Share redacted report" wraps rompilot.scout.v1
+    // after human summary prose inside a ```json ... ``` fenced block.
+    let mut found: Option<&str> = None;
+    let mut offset = 0usize;
+    let mut block_start: Option<usize> = None;
+
+    for line in trimmed.split_inclusive('\n') {
+        let line_len = line.len();
+        let line_trimmed = line.trim();
+        if let Some(start) = block_start {
+            if line_trimmed == "```" {
+                let candidate = trimmed[start..offset].trim();
+                if !candidate.starts_with('{') || !candidate.ends_with('}') {
+                    return Err(
+                        "Fenced ```json block must contain a complete Scout JSON object."
+                            .to_string(),
+                    );
+                }
+                if found.is_some() {
+                    return Err(
+                        "Refusing pasted report with multiple ```json blocks (ambiguous)."
+                            .to_string(),
+                    );
+                }
+                found = Some(candidate);
+                block_start = None;
+            }
+        } else if line_trimmed.eq_ignore_ascii_case("```json") {
+            block_start = Some(offset + line_len);
+        }
+        offset += line_len;
+    }
+
+    if block_start.is_some() {
+        return Err("Unterminated ```json fence in pasted Scout report.".to_string());
+    }
+
+    found.ok_or_else(|| {
+        "Invalid Scout report JSON: expected a JSON object or a single CanIFlash ```json block."
+            .to_string()
+    })
+}
+
 fn import_scout_report_core(report_json: &str) -> Result<ScoutScanResultDto, String> {
     let trimmed = report_json.trim();
     if trimmed.is_empty() {
@@ -922,8 +970,9 @@ fn import_scout_report_core(report_json: &str) -> Result<ScoutScanResultDto, Str
         return Err("Imported Scout report exceeds maximum allowed size of 512 KiB.".to_string());
     }
 
-    let parsed: ScoutReport =
-        serde_json::from_str(trimmed).map_err(|err| format!("Invalid Scout report JSON: {err}"))?;
+    let json_payload = extract_scout_report_json_payload(trimmed)?;
+    let parsed: ScoutReport = serde_json::from_str(json_payload)
+        .map_err(|err| format!("Invalid Scout report JSON: {err}"))?;
     if parsed.schema_version != SCOUT_SCHEMA_VERSION {
         return Err(format!(
             "Unsupported Scout report schema '{}'; expected '{SCOUT_SCHEMA_VERSION}'.",
@@ -4179,6 +4228,26 @@ mod tests {
         })
         .to_string();
         assert!(import_scout_report_core(&wrong_schema).is_err());
+
+        // CanIFlash Copy/Share output wraps the JSON payload in human prose + ```json ... ``` fence.
+        let fenced_share = format!(
+            "POCO F1 has LineageOS 22.2.\n[NeedsPrerequisite]\n\n```json\n{}\n```\n",
+            android_scout_fixture.trim()
+        );
+        let from_share = import_scout_report_core(&fenced_share)
+            .expect("CanIFlash shared prose + ```json fence imports cleanly");
+        assert_eq!(from_share.report.profile.codename, "beryllium");
+        assert!(!from_share.report.hardware_verified);
+        assert_eq!(from_share.report.verdict_kind, "UnknownDevice");
+
+        let unterminated = format!("Summary\n```json\n{}", android_scout_fixture.trim());
+        assert!(import_scout_report_core(&unterminated).is_err());
+
+        let duplicate_blocks = format!(
+            "Summary\n```json\n{0}\n```\n```json\n{0}\n```\n",
+            android_scout_fixture.trim()
+        );
+        assert!(import_scout_report_core(&duplicate_blocks).is_err());
     }
 
     #[cfg(feature = "test-flash")]
