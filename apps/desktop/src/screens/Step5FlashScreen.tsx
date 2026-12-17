@@ -5,6 +5,7 @@ import { t, type UiLocale } from '../i18n';
 import {
   copyTextToClipboard,
   defaultPreviewStep5Progress,
+  exportTextFile,
   formatBytesDisplay,
   hasTauriRuntime,
   toErrorMessage,
@@ -35,6 +36,41 @@ export interface Step5FlashScreenProps {
 }
 
 const EXPERT_CONFIRM_PHRASE = 'I ACCEPT UNVERIFIED ROM RISK';
+
+function buildSecondPersonRecoveryGuideMarkdown(
+  codename: string,
+  model: string,
+  locale: UiLocale,
+): string {
+  const cleanCodename = codename.trim() || '<CODENAME>';
+  const cleanModel = model.trim() || '<MODEL>';
+  const heading =
+    locale === 'hi'
+      ? `# RomPilot आपातकालीन स्टॉक रिकवरी गाइड (${cleanModel} / \`${cleanCodename}\`)`
+      : `# RomPilot Emergency Stock Recovery Guide (${cleanModel} / \`${cleanCodename}\`)`;
+  return [
+    heading,
+    '',
+    'This plain-language guide is written so a second person can recover an attached phone to verified stock firmware safely (`docs/next/05_REAL_FLASH.md`, `S4`, `S7`, `S9`).',
+    '',
+    '## Hard Safety Rules',
+    '- **NEVER relock the bootloader** while custom or broken firmware is present (`S7`). Relocking with modified firmware permanently bricks verified-boot phones.',
+    '- Use a direct USB data cable (no unpowered USB hubs) and ensure battery is **at least 60%** (`S5`).',
+    '- Always use the exact matching **codename** (`' + cleanCodename + '`) and verified stock image directory (`S4`).',
+    '',
+    '## Step-by-Step Recovery Procedure',
+    '1. **Power Off & Enter Bootloader (`Fastboot`):** Hold Power + Volume Down (or follow the phone maker shortcut) until the Fastboot / Bootloader screen appears. Do *not* use Wi-Fi.',
+    '2. **Verify USB Identity:** Click **Probe Attached USB Fastboot State** in Step 5 (`6. Device Flash`) and confirm codename `' + cleanCodename + '` matches the phone label.',
+    '3. **Verify Stock Directory (`S4`) & Consent (`S12`):** Select the verified stock image folder on disk, confirm data erasure checkbox (`S12`), and run **8-Check Dry-Run Preflight (Zero Writes)** first.',
+    '4. **Confirm All 8 Checks Pass:** Verify `All 8 Checks Passed` (battery >= 60%, anti-rollback safe `S6`, disk space >= 512 MiB headroom, host sleep inhibitor active).',
+    '5. **Execute Stock Recovery (`Lifeline`):** Click **Execute Stock Recovery (Lifeline)**. Do not unplug the USB cable or close the laptop lid.',
+    '6. **If USB Disconnects Mid-Run:** Check the **Interrupted** banner. If interrupted at an `interrupt-safe` step, tick **Resume last interrupted session journal** and re-run; if interrupted mid-write, leave the phone in Fastboot and start a fresh Lifeline Stock Recovery from Step 2.',
+    '7. **Confirm Boot & Re-lock Reminder:** Wait for the phone to boot into stock Android Setup, then turn off USB debugging when finished.',
+    '',
+    '---',
+    'हिन्दी संक्षेप: (1) कभी भी बूटलोडर दोबारा लॉक न करें (S7)। (2) सीधे USB डेटा केबल का उपयोग करें और बैटरी >= 60% सुनिश्चित करें। (3) सही कोडनेम व सत्यापित स्टॉक फ़ोल्डर (S4) चुनकर पहले 8-चरणीय ड्राई-रन प्रीफ़्लाइट चलाएँ, फिर स्टॉक रिकवरी (Lifeline) पूरा करें।',
+  ].join('\n');
+}
 
 export function Step5FlashScreen({
   locale,
@@ -77,6 +113,7 @@ export function Step5FlashScreen({
   const [executionResult, setExecutionResult] = useState<Step5WriteExecutionDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [guideStatus, setGuideStatus] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'probe' | 'dry_run' | 'stock' | 'guided' | 'expert' | null>(null);
 
   if (prevResetCounter !== resetCounter) {
@@ -228,23 +265,15 @@ export function Step5FlashScreen({
     }
   }
 
-  function downloadRedactedJournal(contents: string) {
-    if (typeof URL.createObjectURL !== 'function') {
-      return;
-    }
-    const blob = new Blob([contents], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'step5-journal-redacted.json';
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
   const activePreflight: Step5PreflightReport | null =
     executionResult?.preflight ?? dryRunResult?.plan.preflight ?? null;
   const activeJournalJson =
     executionResult?.redacted_journal_json ?? dryRunResult?.redacted_journal_json ?? null;
+  const recoveryGuideMarkdown = buildSecondPersonRecoveryGuideMarkdown(
+    expectedCodename,
+    expectedModel,
+    locale,
+  );
 
   return (
     <section className="card" aria-labelledby="step5-flash-heading">
@@ -270,6 +299,24 @@ export function Step5FlashScreen({
             Expert L1: {progress.expert_lane_unlocked ? 'Unlocked' : 'Locked (Needs 5 Stock + 1 Guided)'}
           </span>
         </div>
+      </div>
+
+      <div className="pills-row" aria-label="Step 5 Readiness Progression">
+        <span className={scannedProfile ? 'pill pill-safe' : 'pill'}>
+          1. Scan: {scannedProfile ? scannedProfile.codename : 'Pending'}
+        </span>
+        <span className={fastbootProbe ? 'pill pill-safe' : 'pill'}>
+          2. Fastboot: {fastbootProbe ? 'Probed' : 'Pending'}
+        </span>
+        <span className={latestInspection ? 'pill pill-safe' : 'pill'}>
+          3. Drop &amp; Check: {latestInspection ? latestInspection.report.trust_level : 'Pending'}
+        </span>
+        <span className={activePreflight?.all_passed ? 'pill pill-safe' : 'pill'}>
+          4. 8-Check Preflight: {activePreflight?.all_passed ? 'Passed' : 'Run Dry-Run'}
+        </span>
+        <span className={progress.stock_streak_satisfied ? 'pill pill-safe' : 'pill'}>
+          5. Streak Gate: {progress.stock_restores_completed}/5 Stock
+        </span>
       </div>
 
       {runtimeInfo.real_flash_enabled ? (
@@ -689,7 +736,14 @@ export function Step5FlashScreen({
               <button
                 type="button"
                 className="secondary-button button-sm"
-                onClick={() => downloadRedactedJournal(activeJournalJson)}
+                onClick={() =>
+                  exportTextFile(
+                    'step5-journal-redacted.json',
+                    activeJournalJson,
+                    'application/json;charset=utf-8',
+                    setCopyStatus,
+                  )
+                }
               >
                 Download Journal (.json)
               </button>
@@ -699,6 +753,49 @@ export function Step5FlashScreen({
           <pre className="export-preview">{activeJournalJson}</pre>
         </div>
       )}
+
+      <details className="disclosure-card subblock">
+        <summary className="disclosure-summary">{t(locale, 'step5RecoveryGuideTitle')}</summary>
+        <div className="disclosure-body">
+          <p className="panel-hint" style={{ marginTop: 0 }}>
+            Aligned with <code>docs/guides/v0.5-lifeline-recovery.md</code> &amp;{' '}
+            <code>05_REAL_FLASH.md</code> so a second operator can complete recovery using only this
+            guide.
+          </p>
+          <div className="actions-row" style={{ marginTop: '0.45rem' }}>
+            <button
+              type="button"
+              className="secondary-button button-sm"
+              onClick={() =>
+                void copyTextToClipboard(
+                  recoveryGuideMarkdown,
+                  'Second-person recovery guide',
+                  setGuideStatus,
+                )
+              }
+            >
+              <CopyIcon size={13} />
+              <span>Copy Recovery Guide</span>
+            </button>
+            <button
+              type="button"
+              className="secondary-button button-sm"
+              onClick={() =>
+                exportTextFile(
+                  'rompilot-second-person-recovery-guide.md',
+                  recoveryGuideMarkdown,
+                  'text/markdown;charset=utf-8',
+                  setGuideStatus,
+                )
+              }
+            >
+              Download Recovery Guide (.md)
+            </button>
+          </div>
+          {guideStatus && <p className="panel-hint">{guideStatus}</p>}
+          <pre className="export-preview">{recoveryGuideMarkdown}</pre>
+        </div>
+      </details>
     </section>
   );
 }

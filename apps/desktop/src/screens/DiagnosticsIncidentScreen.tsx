@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ActivityIcon } from '../components/Icons';
 import { t, type UiLocale } from '../i18n';
@@ -6,6 +6,7 @@ import {
   buildOfflinePreviewDiagnostics,
   buildOfflinePreviewIncidentTriage,
   copyTextToClipboard,
+  defaultPreviewLocalCheckMetrics,
   exportTextFile,
   hasTauriRuntime,
   toErrorMessage,
@@ -17,6 +18,7 @@ import type {
   IncidentSeverity,
   IncidentTriageReport,
   IncidentTriageRequest,
+  LocalCheckMetrics,
   OptInDiagnosticsDto,
   OracleViewState,
   RuntimeModeDto,
@@ -55,6 +57,66 @@ export function DiagnosticsIncidentScreen({
   const [incidentError, setIncidentError] = useState<string | null>(null);
   const [incidentStatus, setIncidentStatus] = useState<string | null>(null);
   const [isIncidentBusy, setIsIncidentBusy] = useState(false);
+
+  const [localMetrics, setLocalMetrics] = useState<LocalCheckMetrics>(
+    defaultPreviewLocalCheckMetrics,
+  );
+  const [metricsStatus, setMetricsStatus] = useState<string | null>(null);
+  const [isMetricsBusy, setIsMetricsBusy] = useState(false);
+
+  useEffect(() => {
+    if (!hasTauriRuntime()) {
+      return;
+    }
+    let active = true;
+    void invoke<LocalCheckMetrics>('get_local_check_metrics')
+      .then((dto) => {
+        if (active && dto && typeof dto.files_checked_total === 'number') {
+          setLocalMetrics(dto);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleRefreshLocalMetrics() {
+    setMetricsStatus(null);
+    if (!hasTauriRuntime()) {
+      setLocalMetrics(defaultPreviewLocalCheckMetrics());
+      setMetricsStatus('Browser preview shows zeroed local metrics.');
+      return;
+    }
+    setIsMetricsBusy(true);
+    try {
+      const dto = await invoke<LocalCheckMetrics>('get_local_check_metrics');
+      setLocalMetrics(dto);
+      setMetricsStatus('Refreshed local offline counters.');
+    } catch (error: unknown) {
+      setMetricsStatus(`Could not load metrics: ${toErrorMessage(error)}`);
+    } finally {
+      setIsMetricsBusy(false);
+    }
+  }
+
+  async function handleResetLocalMetrics() {
+    setMetricsStatus(null);
+    if (!hasTauriRuntime()) {
+      setLocalMetrics(defaultPreviewLocalCheckMetrics());
+      return;
+    }
+    setIsMetricsBusy(true);
+    try {
+      const dto = await invoke<LocalCheckMetrics>('reset_local_check_metrics');
+      setLocalMetrics(dto);
+      setMetricsStatus('Local offline counters cleared.');
+    } catch (error: unknown) {
+      setMetricsStatus(`Reset failed: ${toErrorMessage(error)}`);
+    } finally {
+      setIsMetricsBusy(false);
+    }
+  }
 
   async function handlePreviewDiagnostics() {
     setDiagStatus(null);
@@ -460,6 +522,67 @@ export function DiagnosticsIncidentScreen({
             <pre className="export-preview">{incidentReport.markdown}</pre>
           </div>
         )}
+      </div>
+      <div className="panel-block" style={{ marginTop: '1rem' }}>
+        <div className="section-header-row">
+          <h3>{t(locale, 'localMetricsHeading')}</h3>
+          <div className="actions-row" style={{ marginTop: 0 }}>
+            <button
+              type="button"
+              className="secondary-button button-sm"
+              disabled={isMetricsBusy}
+              onClick={() => void handleRefreshLocalMetrics()}
+            >
+              {t(locale, 'localMetricsRefreshButton')}
+            </button>
+            <button
+              type="button"
+              className="secondary-button button-sm"
+              disabled={isMetricsBusy}
+              onClick={() => void handleResetLocalMetrics()}
+            >
+              {t(locale, 'localMetricsResetButton')}
+            </button>
+          </div>
+        </div>
+        <p className="panel-hint">{localMetrics.summary}</p>
+        <dl className="scan-grid" style={{ marginTop: '0.55rem' }}>
+          <div className="scan-field">
+            <dt>Files Checked (North Star)</dt>
+            <dd>{localMetrics.files_checked_total}</dd>
+          </div>
+          <div className="scan-field">
+            <dt>Trust Breakdown</dt>
+            <dd>
+              L3: {localMetrics.l3_count} · L2: {localMetrics.l2_count} · L1: {localMetrics.l1_count}{' '}
+              · L0: {localMetrics.l0_refused_count}
+            </dd>
+          </div>
+          <div className="scan-field">
+            <dt>Scans &amp; Codenames</dt>
+            <dd>
+              {localMetrics.scans_completed_total} scan(s) across{' '}
+              {localMetrics.distinct_codenames.length} codename(s)
+            </dd>
+          </div>
+          <div className="scan-field">
+            <dt>Privacy Posture</dt>
+            <dd>
+              offline_only: {localMetrics.offline_only ? 'Yes' : 'No'} · auto_upload:{' '}
+              {localMetrics.auto_upload ? 'Yes' : 'No'}
+            </dd>
+          </div>
+        </dl>
+        {Object.keys(localMetrics.refusal_reasons).length > 0 && (
+          <ul className="evidence-list" style={{ marginTop: '0.6rem' }}>
+            {Object.entries(localMetrics.refusal_reasons).map(([reason, count]) => (
+              <li key={reason}>
+                <code>{count}x</code> — {reason}
+              </li>
+            ))}
+          </ul>
+        )}
+        {metricsStatus && <p className="panel-hint">{metricsStatus}</p>}
       </div>
     </section>
   );

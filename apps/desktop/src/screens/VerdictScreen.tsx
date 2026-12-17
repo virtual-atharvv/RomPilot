@@ -4,7 +4,9 @@ import { CheckCircleIcon, CopyIcon, ShieldCheckIcon } from '../components/Icons'
 import { t, type UiLocale } from '../i18n';
 import {
   buildOfflinePreviewOracle,
+  buildOfflinePreviewPublicDevicePage,
   copyTextToClipboard,
+  exportTextFile,
   formatBytesDisplay,
   formatUnlockPolicy,
   hasTauriRuntime,
@@ -14,8 +16,10 @@ import {
 } from '../preview';
 import type {
   ArtifactVerifyDto,
+  InspectionReport,
   OracleEvaluationDto,
   OracleViewState,
+  PublicDevicePageDto,
   RegistryCompatibilityReport,
   RuntimeModeDto,
   ScoutScanViewState,
@@ -30,9 +34,11 @@ export interface VerdictScreenProps {
   bundleJsonInput: string;
   verifyingKeyInput: string;
   oracleView: OracleViewState | null;
+  latestInspection?: { report: InspectionReport; filePath?: string } | null;
   onBundleJsonChange: (value: string) => void;
   onVerifyingKeyChange: (value: string) => void;
   onOracleViewChange: (view: OracleViewState | null) => void;
+  onOpenStep5?: () => void;
 }
 
 export function VerdictScreen({
@@ -43,9 +49,11 @@ export function VerdictScreen({
   bundleJsonInput,
   verifyingKeyInput,
   oracleView,
+  latestInspection = null,
   onBundleJsonChange,
   onVerifyingKeyChange,
   onOracleViewChange,
+  onOpenStep5,
 }: VerdictScreenProps) {
   const [prevResetCounter, setPrevResetCounter] = useState(resetCounter);
   const [oracleError, setOracleError] = useState<string | null>(null);
@@ -64,11 +72,51 @@ export function VerdictScreen({
   const [gaVerifierError, setGaVerifierError] = useState<string | null>(null);
   const [isGaVerifying, setIsGaVerifying] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [publicPage, setPublicPage] = useState<PublicDevicePageDto | null>(null);
+  const [publicPageStatus, setPublicPageStatus] = useState<string | null>(null);
+  const [isExportingPage, setIsExportingPage] = useState(false);
 
   if (prevResetCounter !== resetCounter) {
     setPrevResetCounter(resetCounter);
     setOracleError(null);
     setCopyStatus(null);
+    setPublicPage(null);
+    setPublicPageStatus(null);
+  }
+
+  async function handleExportPublicDevicePage() {
+    if (!scanResult) {
+      setPublicPageStatus('Scan or import a phone report in Step 1 first.');
+      return;
+    }
+    setIsExportingPage(true);
+    setPublicPageStatus(null);
+    const dropSummary = latestInspection
+      ? `${latestInspection.report.trust_label} (${latestInspection.report.redacted_file_label})`
+      : null;
+    const sourcesSummary = oracleView?.dto.assessment.matched_recipe
+      ? `Matched recipe lists ${oracleView.dto.assessment.matched_recipe.roms.length} verified build(s) for ${oracleView.dto.assessment.matched_recipe.codename}.`
+      : null;
+
+    if (!hasTauriRuntime()) {
+      setPublicPage(
+        buildOfflinePreviewPublicDevicePage(scanResult.data.report, sourcesSummary, dropSummary),
+      );
+      setIsExportingPage(false);
+      return;
+    }
+    try {
+      const dto = await invoke<PublicDevicePageDto>('export_public_device_page', {
+        report: scanResult.data.report,
+        officialSourcesSummary: sourcesSummary,
+        latestDropCheckSummary: dropSummary,
+      });
+      setPublicPage(dto);
+    } catch (error: unknown) {
+      setPublicPageStatus(`Public device page generation failed: ${toErrorMessage(error)}`);
+    } finally {
+      setIsExportingPage(false);
+    }
   }
 
   async function handleEvaluateSignedRegistry() {
@@ -369,7 +417,76 @@ export function VerdictScreen({
                   </ul>
                 </div>
               </div>
+              <div className="actions-row" style={{ marginTop: '0.85rem' }}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={!scanResult || isExportingPage}
+                  onClick={() => void handleExportPublicDevicePage()}
+                >
+                  {t(locale, 'publicPageExportButton')}
+                </button>
+                {onOpenStep5 && (
+                  <button type="button" className="secondary-button" onClick={onOpenStep5}>
+                    {t(locale, 'step5OpenPreflightCta')}
+                  </button>
+                )}
+              </div>
             </>
+          )}
+        </div>
+
+        <div className="subblock panel-block">
+          <div className="section-header-row">
+            <h3>{t(locale, 'publicPageHeading')}</h3>
+            <button
+              type="button"
+              className="secondary-button button-sm"
+              disabled={!scanResult || isExportingPage}
+              onClick={() => void handleExportPublicDevicePage()}
+            >
+              {t(locale, 'publicPageExportButton')}
+            </button>
+          </div>
+          <p className="panel-hint">
+            Builds a redacted per-codename Markdown summary page (`06_STARTUP_PLAN.md`) showing
+            identity, brand unlock posture, and trust disclaimers without leaking identifiers.
+          </p>
+          {publicPageStatus && <p className="panel-hint">{publicPageStatus}</p>}
+          {publicPage && (
+            <div style={{ marginTop: '0.65rem' }}>
+              <div className="actions-row">
+                <button
+                  type="button"
+                  className="secondary-button button-sm"
+                  onClick={() =>
+                    void copyTextToClipboard(
+                      publicPage.markdown,
+                      `${publicPage.codename} device page`,
+                      setPublicPageStatus,
+                    )
+                  }
+                >
+                  <CopyIcon size={12} />
+                  <span>{t(locale, 'copyLabel')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="primary-button button-sm"
+                  onClick={() =>
+                    exportTextFile(
+                      `rompilot-device-${publicPage.codename}.md`,
+                      publicPage.markdown,
+                      'text/markdown;charset=utf-8',
+                      setPublicPageStatus,
+                    )
+                  }
+                >
+                  {t(locale, 'publicPageDownloadButton')}
+                </button>
+              </div>
+              <pre className="export-preview">{publicPage.markdown}</pre>
+            </div>
           )}
         </div>
       </section>
