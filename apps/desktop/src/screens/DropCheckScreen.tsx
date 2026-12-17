@@ -61,6 +61,12 @@ export function DropCheckScreen({
   const [sourceUrlInput, setSourceUrlInput] = useState('');
   const [expectedShaInput, setExpectedShaInput] = useState('');
   const [pairedAndroidInput, setPairedAndroidInput] = useState('');
+  const [companionPathInput, setCompanionPathInput] = useState('');
+  const [companionSourceUrlInput, setCompanionSourceUrlInput] = useState('');
+  const [companionExpectedShaInput, setCompanionExpectedShaInput] = useState('');
+  const [companionResult, setCompanionResult] = useState<DropCheckResultDto | null>(null);
+  const [companionError, setCompanionError] = useState<string | null>(null);
+  const [showCompanionFields, setShowCompanionFields] = useState(false);
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
@@ -78,6 +84,8 @@ export function DropCheckScreen({
       setTargetMode('scanned');
     }
     setResult(null);
+    setCompanionResult(null);
+    setCompanionError(null);
     setInspectError(null);
     setShowSharePreview(false);
     setCopyStatus(null);
@@ -87,7 +95,21 @@ export function DropCheckScreen({
     if (prefill.filePath !== undefined) setFilePathInput(prefill.filePath);
     if (prefill.sourceUrl !== undefined) setSourceUrlInput(prefill.sourceUrl);
     if (prefill.expectedSha256 !== undefined) setExpectedShaInput(prefill.expectedSha256);
+    if (prefill.companionPath !== undefined) {
+      setCompanionPathInput(prefill.companionPath);
+      setShowCompanionFields(true);
+    }
+    if (prefill.companionSourceUrl !== undefined) {
+      setCompanionSourceUrlInput(prefill.companionSourceUrl);
+      setShowCompanionFields(true);
+    }
+    if (prefill.companionExpectedSha256 !== undefined) {
+      setCompanionExpectedShaInput(prefill.companionExpectedSha256);
+      setShowCompanionFields(true);
+    }
     setResult(null);
+    setCompanionResult(null);
+    setCompanionError(null);
     setInspectError(null);
   }
 
@@ -99,13 +121,6 @@ export function DropCheckScreen({
         : null;
 
   const canRunCheck = effectiveProfile !== null;
-
-  const [companionPathInput, setCompanionPathInput] = useState('');
-  const [companionSourceUrlInput, setCompanionSourceUrlInput] = useState('');
-  const [companionExpectedShaInput, setCompanionExpectedShaInput] = useState('');
-  const [companionResult, setCompanionResult] = useState<DropCheckResultDto | null>(null);
-  const [companionError, setCompanionError] = useState<string | null>(null);
-  const [showCompanionFields, setShowCompanionFields] = useState(false);
 
   const runInspection = useCallback(
     async (rawPath: string) => {
