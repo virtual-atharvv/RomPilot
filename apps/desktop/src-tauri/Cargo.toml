@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 default = []
 dev-sim = ["dep:executor", "dep:sim", "registry/test-signing", "vault/test-signing"]
+test-flash = ["dep:executor"]
 dev-key-override = [
   "registry/dev-key-override",
   "vault/dev-key-override",

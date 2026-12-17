@@ -1,5 +1,12 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod host_preflight;
+
+pub use host_preflight::{
+    check_host_disk_space, HostDiskCheck, HostEnvironmentProvider, HostWakeGuard, HostWakeStatus,
+    MockHostEnvironment, SystemHostEnvironment, STEP5_DISK_HEADROOM_BYTES,
+};
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -756,6 +763,102 @@ impl CommandSpec {
 
         allowed.map_err(|err| {
             TransportError::WriteCommandBlocked(format!("{} {action:?}: {err}", self.program))
+        })
+    }
+
+    /// Formats arguments cleanly for command-plan previews without exposing target serials,
+    /// full host user paths, or Motorola bootloader unlock keys.
+    pub fn redacted_display_args(&self) -> Vec<String> {
+        let action = self.action_kind();
+        let mut out = Vec::with_capacity(self.args.len());
+        let mut idx = 0usize;
+        while idx < self.args.len() {
+            let arg = &self.args[idx];
+            if arg == "-s" && idx + 1 < self.args.len() {
+                out.push("-s".to_string());
+                out.push("<TARGET>".to_string());
+                idx += 2;
+                continue;
+            }
+            if action == TransportAction::FastbootOemUnlock
+                && idx >= 2
+                && self.args.get(idx - 2).map(String::as_str) == Some("oem")
+                && self.args.get(idx - 1).map(String::as_str) == Some("unlock")
+            {
+                out.push("[REDACTED_KEY]".to_string());
+                idx += 1;
+                continue;
+            }
+            if matches!(
+                action,
+                TransportAction::FastbootFlashPartition | TransportAction::AdbSideload
+            ) && idx + 1 == self.args.len()
+            {
+                let leaf = Path::new(arg)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("<STAGED_FILE>");
+                out.push(format!("<STAGED:{leaf}>"));
+                idx += 1;
+                continue;
+            }
+            out.push(arg.clone());
+            idx += 1;
+        }
+        out
+    }
+}
+
+/// Redacted preview entry recorded by [`DryRunRecordingTransport`] for zero-write dry runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedDryRunCommand {
+    pub program: TransportProgram,
+    pub action: TransportAction,
+    pub redacted_args: Vec<String>,
+    pub would_write: bool,
+}
+
+/// [`Transport`] decorator that forwards ONLY read-only probes (`is_read_only() == true`)
+/// while recording non-read-only commands without executing any device write, unlock, or reboot.
+pub struct DryRunRecordingTransport<'a> {
+    read_only_inner: &'a dyn Transport,
+    recorded: std::sync::Mutex<Vec<RecordedDryRunCommand>>,
+}
+
+impl<'a> DryRunRecordingTransport<'a> {
+    pub fn new(read_only_inner: &'a dyn Transport) -> Self {
+        Self {
+            read_only_inner,
+            recorded: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn recorded_commands(&self) -> Vec<RecordedDryRunCommand> {
+        match self.recorded.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+}
+
+impl Transport for DryRunRecordingTransport<'_> {
+    fn execute(&self, spec: &CommandSpec) -> Result<CommandOutput, TransportError> {
+        if spec.is_read_only() {
+            return self.read_only_inner.execute(spec);
+        }
+        if let Ok(mut guard) = self.recorded.lock() {
+            guard.push(RecordedDryRunCommand {
+                program: spec.program,
+                action: spec.action_kind(),
+                redacted_args: spec.redacted_display_args(),
+                would_write: true,
+            });
+        }
+        Ok(CommandOutput {
+            status_code: 0,
+            stdout: String::new(),
+            stderr: String::new(),
         })
     }
 }
@@ -1873,5 +1976,72 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dry_run_recording_transport_forwards_readonly_and_redacts_recorded_writes() {
+        use super::{CommandOutput, DryRunRecordingTransport};
+
+        struct FakeReadOnly;
+        impl Transport for FakeReadOnly {
+            fn execute(&self, spec: &CommandSpec) -> Result<CommandOutput, TransportError> {
+                assert!(
+                    spec.is_read_only(),
+                    "inner must only ever see read-only commands"
+                );
+                Ok(CommandOutput {
+                    status_code: 0,
+                    stdout: "bluejay\n".to_string(),
+                    stderr: String::new(),
+                })
+            }
+        }
+
+        let inner = FakeReadOnly;
+        let recorder = DryRunRecordingTransport::new(&inner);
+
+        let ro =
+            CommandSpec::adb_getprop_for(Some("SER123"), "ro.product.device").expect("ro spec");
+        let ro_out = recorder.execute(&ro).expect("ro forwards");
+        assert_eq!(ro_out.stdout.trim(), "bluejay");
+        assert!(recorder.recorded_commands().is_empty());
+
+        let unlock = CommandSpec::fastboot_oem_unlock(Some("SER123"), "MOTOKEY1234567890")
+            .expect("unlock spec");
+        recorder
+            .execute(&unlock)
+            .expect("unlock recorded without run");
+
+        let flash = CommandSpec::fastboot_flash_image(
+            Some("SER123"),
+            "boot",
+            "/home/alice/.stage/boot.img",
+            false,
+        )
+        .expect("flash spec");
+        recorder
+            .execute(&flash)
+            .expect("flash recorded without run");
+
+        let cmds = recorder.recorded_commands();
+        assert_eq!(cmds.len(), 2);
+        assert_eq!(cmds[0].action, TransportAction::FastbootOemUnlock);
+        assert!(cmds[0].would_write);
+        assert!(!cmds[0].redacted_args.iter().any(|a| a.contains("SER123")));
+        assert!(!cmds[0]
+            .redacted_args
+            .iter()
+            .any(|a| a.contains("MOTOKEY1234567890")));
+        assert!(cmds[0].redacted_args.iter().any(|a| a == "[REDACTED_KEY]"));
+
+        assert_eq!(cmds[1].action, TransportAction::FastbootFlashPartition);
+        assert!(!cmds[1]
+            .redacted_args
+            .iter()
+            .any(|a| a.contains("/home/alice")));
+        assert!(cmds[1]
+            .redacted_args
+            .iter()
+            .any(|a| a == "<STAGED:boot.img>"));
     }
 }

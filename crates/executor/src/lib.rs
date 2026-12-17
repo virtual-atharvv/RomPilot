@@ -2,6 +2,14 @@
 
 pub mod first_flight;
 pub mod lifeline;
+pub mod step5;
+
+pub use step5::{
+    check_journal_resume_safety, evaluate_step5_preflight, execute_expert_lane_install,
+    preview_step5_commands, ExpertLaneConfig, ExpertLaneOutcome, Step5DryRunCommandPreview,
+    Step5DryRunPlanReport, Step5Operation, Step5PreflightCheckItem, Step5PreflightInput,
+    Step5PreflightReport, Step5ProgressLedger, STEP5_REQUIRED_STOCK_RESTORES,
+};
 
 use planner::{validate_plan_invariants, FlashPlan, PlanAction, PlanStep, PlannerError};
 use serde::{Deserialize, Serialize};

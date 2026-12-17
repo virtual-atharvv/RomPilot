@@ -120,6 +120,12 @@ export function PlatformToolsBanner({
             Simulator:{' '}
             {runtimeInfo.dev_sim_enabled ? 'Enabled (dev-sim)' : 'Compiled Out (Release Safe)'}
           </span>
+          <span className={runtimeInfo.real_flash_enabled ? 'pill pill-warn' : 'pill pill-safe'}>
+            Device Writes:{' '}
+            {runtimeInfo.real_flash_enabled
+              ? 'Test Build (test-flash Active)'
+              : 'Writes Disabled (Nightly Safe)'}
+          </span>
         </div>
       </div>
 
