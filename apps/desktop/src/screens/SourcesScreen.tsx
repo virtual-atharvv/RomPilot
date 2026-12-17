@@ -112,8 +112,14 @@ export function SourcesScreen({
     }
   }
 
-  async function handleDownloadAndSendToCheck(build: RomSourceBuild) {
-    if (!build.sha256 || !build.size) {
+  async function handleDownloadArtifact(artifact: {
+    url: string;
+    filename: string;
+    sha256: string | null;
+    size: number | null;
+    official: boolean;
+  }) {
+    if (!artifact.sha256 || !artifact.size) {
       setDownloadStatus(
         'Refusing direct download: source entry lacks both SHA-256 and exact byte size for resumable verification.',
       );
@@ -124,28 +130,38 @@ export function SourcesScreen({
       return;
     }
 
-    setDownloadingUrl(build.url);
+    setDownloadingUrl(artifact.url);
     setDownloadStatus(null);
     try {
       const dl = await invoke<SourceDownloadResultDto>('download_verified_rom_artifact', {
-        url: build.url,
-        filename: build.filename,
-        expectedSha256: build.sha256,
-        expectedBytes: build.size,
+        url: artifact.url,
+        filename: artifact.filename,
+        expectedSha256: artifact.sha256,
+        expectedBytes: artifact.size,
       });
       setDownloadStatus(
         `Verified download (${formatBytesDisplay(dl.bytes)}, SHA-256 ${shortDigest(dl.sha256)}) staged into Drop & Check.`,
       );
       onPrefillDropCheck({
         filePath: dl.verified_path,
-        sourceUrl: build.official ? build.url : undefined,
-        expectedSha256: build.official ? dl.sha256 : undefined,
+        sourceUrl: artifact.official ? artifact.url : undefined,
+        expectedSha256: artifact.official ? dl.sha256 : undefined,
       });
     } catch (error: unknown) {
       setDownloadStatus(`Download refused: ${toErrorMessage(error)}`);
     } finally {
       setDownloadingUrl(null);
     }
+  }
+
+  async function handleDownloadAndSendToCheck(build: RomSourceBuild) {
+    await handleDownloadArtifact({
+      url: build.url,
+      filename: build.filename,
+      sha256: build.sha256,
+      size: build.size,
+      official: build.official,
+    });
   }
 
   async function handleVerifyPublisherManifest() {
@@ -454,34 +470,112 @@ export function SourcesScreen({
                               </button>
                             )}
                           </div>
-                          <div className="actions-row" style={{ marginTop: '0.2rem' }}>
-                            {b.sha256 && (
-                              <button
-                                type="button"
-                                className="secondary-button button-sm"
-                                onClick={() =>
-                                  onPrefillDropCheck({
-                                    sourceUrl: b.url,
-                                    expectedSha256: b.sha256 ?? undefined,
-                                  })
-                                }
-                              >
-                                Use Hash in Drop &amp; Check
-                              </button>
+                            {b.signature && (
+                              <p className="panel-hint" style={{ margin: '0.2rem 0 0' }}>
+                                {b.signature}
+                              </p>
                             )}
-                            {b.sha256 && b.size && (
-                              <button
-                                type="button"
-                                className="primary-button button-sm"
-                                disabled={downloadingUrl !== null}
-                                onClick={() => void handleDownloadAndSendToCheck(b)}
-                              >
-                                {downloadingUrl === b.url
-                                  ? 'Downloading & Hashing...'
-                                  : 'Download & Inspect'}
-                              </button>
+                            <div className="actions-row" style={{ marginTop: '0.2rem' }}>
+                              {b.sha256 && (
+                                <button
+                                  type="button"
+                                  className="secondary-button button-sm"
+                                  onClick={() =>
+                                    onPrefillDropCheck({
+                                      sourceUrl: b.url,
+                                      expectedSha256: b.sha256 ?? undefined,
+                                    })
+                                  }
+                                >
+                                  Use Hash in Drop &amp; Check
+                                </button>
+                              )}
+                              {b.sha256 && b.size && (
+                                <button
+                                  type="button"
+                                  className="primary-button button-sm"
+                                  disabled={downloadingUrl !== null}
+                                  onClick={() => void handleDownloadAndSendToCheck(b)}
+                                >
+                                  {downloadingUrl === b.url
+                                    ? 'Downloading & Hashing...'
+                                    : 'Download & Inspect'}
+                                </button>
+                              )}
+                            </div>
+                            {b.auxiliary_files.length > 0 && (
+                              <div className="subblock" style={{ marginTop: '0.55rem' }}>
+                                <p
+                                  className="panel-hint"
+                                  style={{ marginTop: 0, marginBottom: '0.35rem', fontWeight: 600 }}
+                                >
+                                  Companion Recovery / Boot Images ({b.auxiliary_files.length})
+                                </p>
+                                <ul className="evidence-list">
+                                  {b.auxiliary_files.map((aux) => (
+                                    <li key={aux.url} style={{ marginBottom: '0.4rem' }}>
+                                      <div className="build-sha-row">
+                                        <code>{aux.filename}</code>
+                                        {aux.size !== null && (
+                                          <span className="pill">{formatBytesDisplay(aux.size)}</span>
+                                        )}
+                                        {aux.sha256 && (
+                                          <>
+                                            <code title={aux.sha256}>{shortDigest(aux.sha256)}</code>
+                                            <button
+                                              type="button"
+                                              className="secondary-button button-sm"
+                                              onClick={() =>
+                                                void copyTextToClipboard(
+                                                  aux.sha256 ?? '',
+                                                  `${aux.filename} SHA-256`,
+                                                  setCopyStatus,
+                                                )
+                                              }
+                                            >
+                                              <CopyIcon size={12} />
+                                              <span>{t(locale, 'copyLabel')}</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="secondary-button button-sm"
+                                              onClick={() =>
+                                                onPrefillDropCheck({
+                                                  sourceUrl: aux.url,
+                                                  expectedSha256: aux.sha256 ?? undefined,
+                                                })
+                                              }
+                                            >
+                                              Use Aux Hash ({aux.filename})
+                                            </button>
+                                          </>
+                                        )}
+                                        {aux.sha256 && aux.size && (
+                                          <button
+                                            type="button"
+                                            className="primary-button button-sm"
+                                            disabled={downloadingUrl !== null}
+                                            onClick={() =>
+                                              void handleDownloadArtifact({
+                                                url: aux.url,
+                                                filename: aux.filename,
+                                                sha256: aux.sha256,
+                                                size: aux.size,
+                                                official: b.official,
+                                              })
+                                            }
+                                          >
+                                            {downloadingUrl === aux.url
+                                              ? `Downloading ${aux.filename}...`
+                                              : `Download & Inspect (${aux.filename})`}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
                             )}
-                          </div>
                         </li>
                       ))}
                     </ul>

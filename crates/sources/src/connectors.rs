@@ -282,7 +282,7 @@ pub fn search_lineageos(
             size: main_zip.size,
             sha256,
             signature: Some(
-                "LineageOS/update_verifier whole-file OTA signature (verified by Step 3 / recovery)".to_string(),
+                "Whole-file OTA signature checked on-device by recovery (LineageOS/update_verifier); Step 3 relies on the official HTTPS API SHA-256.".to_string(),
             ),
             published_at,
             official: true,
