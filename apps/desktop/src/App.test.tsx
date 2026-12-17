@@ -5,11 +5,13 @@ import App, {
   type ArtifactVerifyDto,
   type DropCheckResultDto,
   type IncidentTriageReport,
+  type LocalCheckMetrics,
   type OptInDiagnosticsDto,
   type OracleEvaluationDto,
   type PairingOutcome,
   type PairingQrResponse,
   type PlatformToolsStatus,
+  type PublicDevicePageDto,
   type RegistryCompatibilityReport,
   type RuntimeModeDto,
   type ScoutDiscoveryResponse,
@@ -91,6 +93,22 @@ function enableMockTauriRuntime(
     }
     if (cmd === 'get_step5_progress') {
       return defaultStep5Progress();
+    }
+    if (cmd === 'get_local_check_metrics') {
+      return {
+        schema_version: 'rompilot.local_metrics.v1',
+        offline_only: true,
+        auto_upload: false,
+        files_checked_total: 0,
+        l3_count: 0,
+        l2_count: 0,
+        l1_count: 0,
+        l0_refused_count: 0,
+        scans_completed_total: 0,
+        distinct_codenames: [],
+        refusal_reasons: {},
+        summary: 'Local offline counters: 0 artifact check(s). Never uploaded.',
+      } satisfies LocalCheckMetrics;
     }
     throw new Error(`Unhandled mock Tauri command: ${cmd}`);
   });
@@ -1383,5 +1401,182 @@ describe('App (Step 1 Stabilize UI)', () => {
     });
     fireEvent.click(expertBtn);
     expect(await screen.findByText(/Stock recovery verified cleanly/i)).toBeInTheDocument();
+  });
+
+  it('supports Public Device Page export, local check metrics reset, L0/L2 Step 5 handoff gating, and Second-Person Recovery Guide', async () => {
+    let inspectCalls = 0;
+    let metricsState: LocalCheckMetrics = {
+      schema_version: 'rompilot.local_metrics.v1',
+      offline_only: true,
+      auto_upload: false,
+      files_checked_total: 4,
+      l3_count: 1,
+      l2_count: 2,
+      l1_count: 0,
+      l0_refused_count: 1,
+      scans_completed_total: 2,
+      distinct_codenames: ['beryllium', 'bluejay'],
+      refusal_reasons: { 'Wrong device codename': 1 },
+      summary: 'Local offline counters: 4 artifact check(s) (L3=1, L2=2, L1=0, L0=1), 2 scan(s).',
+    };
+
+    enableMockTauriRuntime({
+      get_runtime_mode: () => baseRuntimeMode({ real_flash_enabled: true }),
+      get_local_check_metrics: () => metricsState,
+      reset_local_check_metrics: () => {
+        metricsState = {
+          schema_version: 'rompilot.local_metrics.v1',
+          offline_only: true,
+          auto_upload: false,
+          files_checked_total: 0,
+          l3_count: 0,
+          l2_count: 0,
+          l1_count: 0,
+          l0_refused_count: 0,
+          scans_completed_total: 0,
+          distinct_codenames: [],
+          refusal_reasons: {},
+          summary: 'Local offline counters cleared.',
+        };
+        return metricsState;
+      },
+      import_scout_report: () =>
+        ({
+          report: {
+            schema_version: 'rompilot.scout.v1',
+            generated_by: 'RomPilot Android Scout 0.1',
+            hardware_verified: false,
+            read_only_verified: true,
+            commands_executed: 1,
+            pairing_method: null,
+            target_display: 'this phone (on-device scan)',
+            profile: {
+              codename: 'beryllium',
+              model: 'POCO F1',
+              sku: null,
+              android_version: '10',
+              security_patch: '2020-12-05',
+              bootloader_unlocked: true,
+              battery_percent: 82,
+              ab_slots: false,
+              anti_rollback_index: null,
+              transport_mode: 'Unknown',
+              properties: { 'ro.product.manufacturer': 'Xiaomi' },
+            },
+            warnings: [],
+            redacted: true,
+            verdict_kind: 'UnknownDevice',
+            verdict_reason: 'No signed production recipe.',
+            evidence: [],
+          },
+          json_export: '{"schema_version":"rompilot.scout.v1"}\n',
+          markdown_export: '# POCO F1\n',
+          share_markdown_export: '# POCO F1 Redacted\n',
+        }) satisfies ScoutScanResultDto,
+      inspect_local_artifact: () => {
+        inspectCalls += 1;
+        if (inspectCalls === 1) {
+          return {
+            report: {
+              trust_level: 'L0Refused',
+              trust_label: 'L0 Refused',
+              headline: 'Wrong device codename (expected beryllium)',
+              may_flash_guided: false,
+              may_flash_expert_only: false,
+              artifact_kind: 'OtaZip',
+              staged_sha256: '0'.repeat(64),
+              staged_bytes: 1024,
+              redacted_file_label: '<FILE>.zip',
+              device_row: { label: 'Device', status: 'Mismatch', detail: 'Wrong codename' },
+              firmware_row: { label: 'Firmware', status: 'Refused', detail: 'Wrong device' },
+              rollback_row: { label: 'Rollback', status: 'Blocked', detail: 'N/A' },
+              origin_row: { label: 'Origin', status: 'Refused', detail: 'L0' },
+              not_checked_row: { label: 'Not Checked', status: 'Refused', detail: 'Stopped' },
+              malware_notice: 'Malware notice',
+              expert_warning: null,
+              warnings: [],
+            },
+            share_markdown_export: '# Refused L0\n',
+          } satisfies DropCheckResultDto;
+        }
+        return {
+          report: {
+            trust_level: 'L2SourceMatched',
+            trust_label: 'L2 Source-matched',
+            headline: 'Official LineageOS 24.0 matched for beryllium',
+            may_flash_guided: true,
+            may_flash_expert_only: false,
+            artifact_kind: 'OtaZip',
+            staged_sha256: 'b'.repeat(64),
+            staged_bytes: 4096,
+            redacted_file_label: '<FILE>.zip',
+            device_row: { label: 'Device', status: 'Fit', detail: 'beryllium match' },
+            firmware_row: { label: 'Firmware', status: 'Inspected', detail: 'OTA valid' },
+            rollback_row: { label: 'Rollback', status: 'OK', detail: 'SPL >= current' },
+            origin_row: { label: 'Origin', status: 'Official Source', detail: 'LineageOS SHA match' },
+            not_checked_row: { label: 'Not Checked', status: 'Limits', detail: 'Unsigned by registry' },
+            malware_notice: 'Malware notice',
+            expert_warning: null,
+            warnings: [],
+          },
+          share_markdown_export: '# L2 Report\n',
+        } satisfies DropCheckResultDto;
+      },
+      export_public_device_page: () =>
+        ({
+          codename: 'beryllium',
+          markdown: '# POCO F1 (`beryllium`)\n\n## Bootloader & Brand Posture\n- Publisher Badge Rule: never safe guarantee.\n',
+        }) satisfies PublicDevicePageDto,
+    });
+
+    render(<App />);
+
+    // 1. Check Diagnostics screen local metrics & reset cleanly.
+    fireEvent.click(screen.getByRole('tab', { name: /5\. Support & Logs/i }));
+    expect(await screen.findByText(/L3: 1 · L2: 2 · L1: 0 · L0: 1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Wrong device codename/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Reset Local Counters/i }));
+    expect((await screen.findAllByText(/Local offline counters cleared\./i)).length).toBeGreaterThanOrEqual(1);
+
+    // 2. Import scanned phone JSON in Connect screen, verify Public Device Page in Verdict screen.
+    fireEvent.click(screen.getByRole('tab', { name: /1\. Connect & Scan/i }));
+    fireEvent.change(screen.getByLabelText(/Android Scout Report JSON/i), {
+      target: { value: '{"schema_version":"rompilot.scout.v1"}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import Scout Report' }));
+    expect(await screen.findByText(/Imported On-Device Report \(rompilot\.scout\.v1\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /Generate Public Device Page/i })[0],
+    );
+    expect(await screen.findByText(/Bootloader & Brand Posture/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Device Page/i })).toBeInTheDocument();
+
+    // 3. Check Drop & Check blocks Step 5 CTA on L0Refused and allows it on L2SourceMatched.
+    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.change(screen.getByLabelText(/Local ROM \/ \.img \/ Add-on File Path/i), {
+      target: { value: '/tmp/wrong.zip' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Stage & Inspect Local File/i }));
+    const blockedCta = await screen.findByRole('button', { name: /Open Step 5 Flash Preflight/i });
+    expect(blockedCta).toBeDisabled();
+    expect(
+      screen.getByText(/Refused \(L0\): Step 5 Flash Preflight stays locked/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Stage & Inspect Local File/i }));
+    const enabledCta = await screen.findByRole('button', { name: /Open Step 5 Flash Preflight/i });
+    expect(enabledCta).not.toBeDisabled();
+    fireEvent.click(enabledCta);
+
+    // 4. Verify navigation into Step 5 & Second-Person Stock Recovery Field Guide.
+    expect(screen.getByRole('tab', { name: /6\. Device Flash/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText(/Second-Person Emergency Stock Recovery Field Guide/i)).toBeInTheDocument();
+    expect(screen.getByText(/Step-by-Step Recovery Procedure/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Recovery Guide/i })).toBeInTheDocument();
   });
 });

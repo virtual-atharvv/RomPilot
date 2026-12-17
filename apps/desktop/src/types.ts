@@ -892,3 +892,23 @@ export interface Step5ExecutionRequest {
   requested_expert_partitions: string[];
   resume_existing_journal: boolean;
 }
+
+export interface PublicDevicePageDto {
+  codename: string;
+  markdown: string;
+}
+
+export interface LocalCheckMetrics {
+  schema_version: string;
+  offline_only: boolean;
+  auto_upload: boolean;
+  files_checked_total: number;
+  l3_count: number;
+  l2_count: number;
+  l1_count: number;
+  l0_refused_count: number;
+  scans_completed_total: number;
+  distinct_codenames: string[];
+  refusal_reasons: Record<string, number>;
+  summary: string;
+}

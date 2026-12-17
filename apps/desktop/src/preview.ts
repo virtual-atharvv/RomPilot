@@ -11,11 +11,13 @@ import type {
   IncidentTriageReport,
   IncidentTriageRequest,
   InterruptPoint,
+  LocalCheckMetrics,
   MdnsServiceType,
   OptInDiagnosticsDto,
   OracleAssessment,
   PlanStep,
   PlatformToolsStatus,
+  PublicDevicePageDto,
   RehearsalFaultCaseResult,
   RuntimeModeDto,
   ScoutReport,
@@ -96,6 +98,62 @@ export function defaultPreviewStep5Progress(): Step5ProgressDto {
     last_journal_file: null,
     last_interrupted_step: null,
     last_interrupt_safe: true,
+  };
+}
+
+export function defaultPreviewLocalCheckMetrics(): LocalCheckMetrics {
+  return {
+    schema_version: 'rompilot.local_metrics.v1',
+    offline_only: true,
+    auto_upload: false,
+    files_checked_total: 0,
+    l3_count: 0,
+    l2_count: 0,
+    l1_count: 0,
+    l0_refused_count: 0,
+    scans_completed_total: 0,
+    distinct_codenames: [],
+    refusal_reasons: {},
+    summary:
+      'Local offline counters: 0 artifact check(s) (L3=0, L2=0, L1=0, L0=0), 0 scan(s) across 0 codename(s). Never uploaded.',
+  };
+}
+
+export function buildOfflinePreviewPublicDevicePage(
+  report: ScoutReport,
+  officialSourcesSummary?: string | null,
+  latestDropCheckSummary?: string | null,
+): PublicDevicePageDto {
+  const { codename, model, sku, android_version, security_patch, ab_slots, bootloader_unlocked } =
+    report.profile;
+  const lines = [
+    `# ${model} (\`${codename}\`)`,
+    '',
+    `> Redacted community readiness snapshot (\`${report.schema_version}\`) · **Hardware Verified:** ${report.hardware_verified} · **Verdict:** \`${report.verdict_kind}\``,
+    '',
+    '## Device Identity & Platform Flags',
+    '',
+    `- **Codename:** \`${codename}\``,
+    `- **Model:** ${model}`,
+    `- **SKU / Region Variant:** ${sku ?? 'unspecified'}`,
+    `- **Android / Security Patch:** ${android_version ?? 'unknown'} / ${security_patch ?? 'unknown'}`,
+    `- **A/B Slots:** ${ab_slots === null ? 'unknown' : ab_slots ? 'Yes (A/B)' : 'No (A-only)'}`,
+    `- **Observed Lock State:** ${bootloader_unlocked === null ? 'unknown' : bootloader_unlocked ? 'Unlocked' : 'Locked'}`,
+    '',
+    '## Sources & Trust Guarantees',
+    '',
+    `- **Latest Oracle Assessment:** ${report.verdict_reason}`,
+    `- **Official Sources Lookup:** ${officialSourcesSummary?.trim() || `Check official feeds for \`${codename}\`.`}`,
+    ...(latestDropCheckSummary?.trim() ? [`- **Drop & Check Verdict:** ${latestDropCheckSummary.trim()}`] : []),
+    '- **Publisher Badge Rule:** A signed maintainer manifest means *signed by that publisher* — never vouched malware-free or guaranteed safe.',
+    '- **User Data Notice:** Unlocking erases all data on the phone; keep verified stock firmware ready on disk.',
+    '',
+    '---',
+    '_Generated offline by RomPilot (hardware serials, IMEIs, MACs, IP endpoints, and OS user paths redacted)._',
+  ];
+  return {
+    codename,
+    markdown: scrubPreviewDiagnosticText(lines.join('\n'), []).text,
   };
 }
 

@@ -2,6 +2,7 @@
 
 pub mod beta_ledger;
 pub mod diagnostics;
+pub mod metrics;
 pub mod pairing;
 pub mod qr;
 pub mod report;
@@ -18,6 +19,7 @@ pub use diagnostics::{
     DiagnosticsBundle, DiagnosticsConsent, DiagnosticsRequest, DiagnosticsSecurityPosture,
     DIAGNOSTICS_PRIVACY_NOTICE, DIAGNOSTICS_SCHEMA_VERSION,
 };
+pub use metrics::{CheckedTrustTier, LocalCheckMetrics, LOCAL_METRICS_SCHEMA_VERSION};
 pub use pairing::{
     discover_devices, discover_devices_dedup, discover_mdns_services, pair_and_connect_with_code,
     pair_from_qr_mdns, parse_adb_devices, parse_mdns_services, redact_target,

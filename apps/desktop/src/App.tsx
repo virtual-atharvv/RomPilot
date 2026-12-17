@@ -362,6 +362,7 @@ export default function App() {
           onInspectionComplete={(report, filePath) =>
             setLatestInspection(report ? { report, filePath } : null)
           }
+          onOpenStep5={() => setActiveTab('step5')}
         />
       </div>
 
@@ -380,9 +381,11 @@ export default function App() {
           bundleJsonInput={bundleJsonInput}
           verifyingKeyInput={verifyingKeyInput}
           oracleView={oracleView}
+          latestInspection={latestInspection}
           onBundleJsonChange={setBundleJsonInput}
           onVerifyingKeyChange={setVerifyingKeyInput}
           onOracleViewChange={setOracleView}
+          onOpenStep5={() => setActiveTab('step5')}
         />
       </div>
 

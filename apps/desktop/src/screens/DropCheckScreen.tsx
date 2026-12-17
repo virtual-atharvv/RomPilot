@@ -31,6 +31,7 @@ export interface DropCheckScreenProps {
   bundleJson: string;
   prefill?: DropCheckPrefill | null;
   onInspectionComplete?: (report: InspectionReport | null, filePath?: string) => void;
+  onOpenStep5?: () => void;
 }
 
 type TargetCheckMode = 'scanned' | 'manual';
@@ -42,6 +43,7 @@ export function DropCheckScreen({
   bundleJson,
   prefill = null,
   onInspectionComplete,
+  onOpenStep5,
 }: DropCheckScreenProps) {
   const [prevResetCounter, setPrevResetCounter] = useState(resetCounter);
   const [prevScanCodename, setPrevScanCodename] = useState<string | null>(
@@ -577,7 +579,31 @@ export function DropCheckScreen({
                 </>
               )}
               {copyStatus && <span className="pill">{copyStatus}</span>}
+              {onOpenStep5 && (
+                <button
+                  type="button"
+                  className={
+                    result.report.may_flash_guided || result.report.may_flash_expert_only
+                      ? 'primary-button'
+                      : 'secondary-button'
+                  }
+                  disabled={!result.report.may_flash_guided && !result.report.may_flash_expert_only}
+                  title={
+                    !result.report.may_flash_guided && !result.report.may_flash_expert_only
+                      ? t(locale, 'step5BlockedL0Notice')
+                      : undefined
+                  }
+                  onClick={onOpenStep5}
+                >
+                  {t(locale, 'step5OpenPreflightCta')}
+                </button>
+              )}
             </div>
+            {!result.report.may_flash_guided && !result.report.may_flash_expert_only && (
+              <p className="notice notice-error" style={{ marginTop: '0.6rem' }}>
+                {t(locale, 'step5BlockedL0Notice')}
+              </p>
+            )}
 
             {showSharePreview && (
               <pre

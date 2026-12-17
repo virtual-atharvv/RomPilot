@@ -136,6 +136,15 @@ export interface TranslationDictionary {
   step5ProbeFastbootButton: string;
   step5ConsentLabel: string;
   step5ResumeLabel: string;
+  publicPageHeading: string;
+  publicPageExportButton: string;
+  publicPageDownloadButton: string;
+  localMetricsHeading: string;
+  localMetricsRefreshButton: string;
+  localMetricsResetButton: string;
+  step5RecoveryGuideTitle: string;
+  step5OpenPreflightCta: string;
+  step5BlockedL0Notice: string;
 }
 
 export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
@@ -301,6 +310,16 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5ConsentLabel:
       'I understand unlocking, restoring stock, or flashing custom partitions erases all data on this phone (S12).',
     step5ResumeLabel: 'Resume last interrupted session journal (safe checkpoints only)',
+    publicPageHeading: 'Public Codename Readiness Page (Offline & Redacted)',
+    publicPageExportButton: 'Generate Public Device Page (.md)',
+    publicPageDownloadButton: 'Download Device Page (.md)',
+    localMetricsHeading: 'Local Check & Refusal Metrics (06_STARTUP_PLAN — Strict Offline)',
+    localMetricsRefreshButton: 'Refresh Local Counters',
+    localMetricsResetButton: 'Reset Local Counters',
+    step5RecoveryGuideTitle: 'Second-Person Emergency Stock Recovery Field Guide (EN / हिन्दी)',
+    step5OpenPreflightCta: 'Open Step 5 Flash Preflight',
+    step5BlockedL0Notice:
+      'Refused (L0): Step 5 Flash Preflight stays locked for an L0 file (no override allowed).',
   },
   hi: {
     appSubtitle:
@@ -464,6 +483,15 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5ConsentLabel:
       'मैं समझता/समझती हूँ कि अनलॉक, स्टॉक रिस्टोर या ROM फ़्लैश करने से इस फ़ोन का सारा डेटा मिट जाएगा (S12)।',
     step5ResumeLabel: 'पिछला रुका हुआ सत्र जर्नल फिर से शुरू करें (केवल सुरक्षित बिंदु)',
+    publicPageHeading: 'सार्वजनिक कोडनेम तैयारी पृष्ठ (ऑफ़लाइन व गोपनीयता-रक्षित)',
+    publicPageExportButton: 'सार्वजनिक डिवाइस पृष्ठ बनाएँ (.md)',
+    publicPageDownloadButton: 'डिवाइस पृष्ठ डाउनलोड करें (.md)',
+    localMetricsHeading: 'स्थानीय फ़ाइल जाँच व अस्वीकृति आँकड़े (पूर्णतः ऑफ़लाइन)',
+    localMetricsRefreshButton: 'स्थानीय आँकड़े ताज़ा करें',
+    localMetricsResetButton: 'स्थानीय आँकड़े रीसेट करें',
+    step5RecoveryGuideTitle: 'आपातकालीन स्टॉक रिकवरी चरणबद्ध गाइड (EN / हिन्दी — दूसरा व्यक्ति भी उपयोग कर सके)',
+    step5OpenPreflightCta: 'चरण 5 फ़्लैश प्रीफ़्लाइट खोलें',
+    step5BlockedL0Notice: 'अस्वीकृत (L0): L0 फ़ाइल के लिए चरण 5 प्रीफ़्लाइट नहीं खोला जा सकता।',
   },
 };
 

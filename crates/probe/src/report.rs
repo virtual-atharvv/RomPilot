@@ -250,6 +250,145 @@ impl ScoutReport {
         scrubbed.push_str("\n---\n_Shareable redacted report: hardware serials, IMEIs, MACs, LAN IP endpoints, and OS user paths redacted._\n");
         scrubbed
     }
+
+    /// Renders a static, privacy-scrubbed public readiness page per codename (`06_STARTUP_PLAN.md`),
+    /// summarizing identity, brand bootloader posture, official sources, and trust caveats.
+    pub fn to_public_device_page_markdown(
+        &self,
+        official_sources_summary: Option<&str>,
+        latest_drop_check_summary: Option<&str>,
+    ) -> String {
+        let raw_secrets = collect_sensitive_values(&self.profile.properties);
+        let mut md = String::new();
+        let _ = writeln!(md, "# {} (`{}`)", self.profile.model, self.profile.codename);
+        let _ = writeln!(md);
+        let _ = writeln!(
+            md,
+            "> Redacted community readiness snapshot (`{}`) · **Hardware Verified:** {} · **Verdict:** `{}`",
+            self.schema_version, self.hardware_verified, self.verdict_kind
+        );
+        let _ = writeln!(md);
+        let _ = writeln!(md, "## Device Identity & Platform Flags");
+        let _ = writeln!(md);
+        let _ = writeln!(md, "- **Codename:** `{}`", self.profile.codename);
+        let _ = writeln!(md, "- **Model:** {}", self.profile.model);
+        let _ = writeln!(
+            md,
+            "- **SKU / Region Variant:** {}",
+            self.profile.sku.as_deref().unwrap_or("unspecified")
+        );
+        let _ = writeln!(
+            md,
+            "- **Android / Security Patch:** {} / {}",
+            self.profile.android_version.as_deref().unwrap_or("unknown"),
+            self.profile.security_patch.as_deref().unwrap_or("unknown")
+        );
+        let _ = writeln!(
+            md,
+            "- **A/B Slots:** {}",
+            self.profile
+                .ab_slots
+                .map(|ab| if ab { "Yes (A/B)" } else { "No (A-only)" })
+                .unwrap_or("unknown")
+        );
+        let _ = writeln!(
+            md,
+            "- **Project Treble / Dynamic Partitions:** {} / {}",
+            self.profile
+                .properties
+                .get("ro.treble.enabled")
+                .map(String::as_str)
+                .unwrap_or("unknown"),
+            self.profile
+                .properties
+                .get("ro.boot.dynamic_partitions")
+                .map(String::as_str)
+                .unwrap_or("unknown")
+        );
+        let _ = writeln!(
+            md,
+            "- **Observed Lock State:** {}",
+            self.profile
+                .bootloader_unlocked
+                .map(|unlocked| if unlocked { "Unlocked" } else { "Locked" })
+                .unwrap_or("unknown")
+        );
+        let _ = writeln!(md);
+        let _ = writeln!(md, "## Bootloader & Brand Posture");
+        let _ = writeln!(md);
+        let manufacturer = self
+            .profile
+            .properties
+            .get("ro.product.manufacturer")
+            .map(String::as_str)
+            .unwrap_or("unknown")
+            .to_ascii_lowercase();
+        let brand_note = if manufacturer == "samsung" {
+            let oneui = self
+                .profile
+                .properties
+                .get("ro.build.version.oneui")
+                .map(String::as_str)
+                .unwrap_or("");
+            if oneui.parse::<u32>().is_ok_and(|v| v >= 80_000) {
+                "Samsung One UI 8+ detected: carrier/region locks or One UI 8 bootloader unlock removal may block unlocking permanently."
+            } else {
+                "Samsung device: official bootloader unlock availability depends on model/region/One UI version; carrier US models stay locked."
+            }
+        } else if ["huawei", "honor", "vivo", "asus"].contains(&manufacturer.as_str()) {
+            "No public bootloader unlock path is known for current retail models from this manufacturer."
+        } else if manufacturer == "xiaomi" || manufacturer == "poco" || manufacturer == "redmi" {
+            "Xiaomi/Redmi/POCO hardware typically requires account authorization and an enforced wait window before bootloader unlock."
+        } else if manufacturer == "google" {
+            "Google Pixel retail unlocked variants generally allow official bootloader unlocking; carrier-locked models reject OEM unlocking."
+        } else if manufacturer == "motorola" {
+            "Motorola retail variants typically use the official vendor portal and a 20-character OEM unlock key; carrier models may block unlock."
+        } else {
+            "Confirm carrier unlock status and obtain exact verified stock firmware (S4) before modifying partitions."
+        };
+        let _ = writeln!(md, "- **Vendor Posture:** {brand_note}");
+        let _ = writeln!(
+            md,
+            "- **Latest Oracle Assessment:** {}",
+            self.verdict_reason
+        );
+        let _ = writeln!(md);
+        let _ = writeln!(md, "## Sources & Trust Guarantees");
+        let _ = writeln!(md);
+        if let Some(sources) = official_sources_summary
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let _ = writeln!(md, "- **Official Sources Lookup:** {sources}");
+        } else {
+            let _ = writeln!(
+                md,
+                "- **Official Sources Lookup:** Query LineageOS, crDroid, /e/OS, or Pixel web installers by codename `{}` before accepting third-party mirrors.",
+                self.profile.codename
+            );
+        }
+        if let Some(drop_summary) = latest_drop_check_summary
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let _ = writeln!(md, "- **Drop & Check Verdict:** {drop_summary}");
+        }
+        let _ = writeln!(
+            md,
+            "- **Publisher Badge Rule:** A signed maintainer manifest means *signed by that publisher* — never vouched malware-free or guaranteed safe."
+        );
+        let _ = writeln!(
+            md,
+            "- **User Data Notice:** Unlocking erases all data on the phone; keep verified stock firmware ready on disk."
+        );
+        let _ = writeln!(md);
+        let _ = writeln!(
+            md,
+            "---\n_Generated offline by RomPilot (hardware serials, IMEIs, MACs, IP endpoints, and OS user paths redacted)._"
+        );
+
+        scrub_diagnostic_text(&md, &raw_secrets)
+    }
 }
 
 fn write_indent(out: &mut String, indent: usize) {
@@ -613,5 +752,16 @@ mod tests {
         assert!(!share_md.contains("/home/alice"));
         assert!(share_md.contains("[IP_REDACTED]"));
         assert!(share_md.contains("<HOME>"));
+
+        let page_md = wifi_report.to_public_device_page_markdown(
+            Some("LineageOS API v2 lists 2 official builds"),
+            Some("L2 Source-matched (<FILE>.zip)"),
+        );
+        assert!(page_md.contains("# RomPilot Sim Phone (`sim-device`)"));
+        assert!(page_md.contains("Bootloader & Brand Posture"));
+        assert!(page_md.contains("Publisher Badge Rule"));
+        assert!(!page_md.contains("RAW_SERIAL_777"));
+        assert!(!page_md.contains("192.168.1.40"));
+        assert!(!page_md.contains("/home/alice"));
     }
 }
