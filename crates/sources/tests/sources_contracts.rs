@@ -184,6 +184,9 @@ fn connectors_parse_real_schemas_cache_respect_rate_limits_and_show_unavailable_
     assert_eq!(source_id, "lineageos");
     assert!(!cached);
     assert_eq!(builds[0].android.as_deref(), Some("17"));
+    assert!(builds[0].signature.as_deref().is_some_and(|sig| sig
+        .contains("LineageOS/update_verifier")
+        && !sig.contains("verified by Step 3")));
     assert_eq!(builds[0].auxiliary_files.len(), 1);
     assert_eq!(builds[0].auxiliary_files[0].filename, "boot.img");
     let step3_l2_hint = to_official_inspect_hash_match(&builds[0]).expect("valid L2 hint");
