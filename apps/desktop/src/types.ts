@@ -2,6 +2,7 @@ export interface RuntimeModeDto {
   app_version: string;
   dev_sim_enabled: boolean;
   dev_key_override_enabled: boolean;
+  real_flash_enabled: boolean;
   release_keys_provisioned: boolean;
   update_keys_provisioned: boolean;
 }
@@ -787,4 +788,107 @@ export interface SourceDownloadResultDto {
   sha256: string;
   bytes: number;
   resumed_from_bytes: number;
+}
+
+export type Step5Operation = 'restore_to_stock' | 'guided_install' | 'expert_lane_l1';
+
+export interface Step5ProgressDto {
+  stock_restores_completed: number;
+  guided_installs_completed: number;
+  expert_installs_completed: number;
+  stock_streak_satisfied: boolean;
+  expert_lane_unlocked: boolean;
+  last_operation?: string | null;
+  last_journal_file?: string | null;
+  last_interrupted_step?: string | null;
+  last_interrupt_safe: boolean;
+}
+
+export interface Step5PreflightCheckItem {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface HostDiskCheck {
+  path_checked: string;
+  required_bytes: number;
+  available_bytes: number;
+  headroom_bytes: number;
+  sufficient: boolean;
+  detail: string;
+}
+
+export interface HostWakeStatus {
+  sleep_guarded: boolean;
+  mechanism: string;
+  on_ac_power: boolean | null;
+  detail: string;
+}
+
+export interface Step5PreflightReport {
+  operation: Step5Operation;
+  all_passed: boolean;
+  checks: Step5PreflightCheckItem[];
+  host_disk: HostDiskCheck;
+  host_wake: HostWakeStatus;
+  safe_interrupt_steps: string[];
+}
+
+export interface Step5DryRunCommandPreview {
+  step_id: string;
+  interrupt_safe: boolean;
+  destructive: boolean;
+  program: string;
+  redacted_args: string[];
+}
+
+export interface Step5DryRunPlanReport {
+  preflight: Step5PreflightReport;
+  commands_planned: Step5DryRunCommandPreview[];
+  zero_writes_executed: boolean;
+  dry_run_journal: ExecutionJournal;
+}
+
+export interface Step5DryRunResponseDto {
+  plan: Step5DryRunPlanReport;
+  progress: Step5ProgressDto;
+  redacted_journal_json: string;
+}
+
+export interface Step5WriteExecutionDto {
+  preflight: Step5PreflightReport;
+  progress: Step5ProgressDto;
+  outcome_status: string;
+  outcome_json: string;
+  redacted_journal_json: string;
+  recovered_to_stock: boolean;
+  needs_unlock_guidance: boolean;
+}
+
+export interface Step5ExecutionRequest {
+  operation: Step5Operation;
+  expected_codename: string;
+  expected_model: string;
+  expected_sku: string | null;
+  bundle_json: string | null;
+  verifying_key_hex: string | null;
+  android_profile: DeviceProfile | null;
+  fastboot_probe: FastbootProbeReport | null;
+  inspection_report: InspectionReport | null;
+  stock_dir: string;
+  rom_dir: string | null;
+  rom_path: string | null;
+  rom_project: string | null;
+  rom_version: string | null;
+  target_override: string | null;
+  unlock_method: BootloaderUnlockMethod | null;
+  erasure_consent_granted: boolean;
+  allow_adb_reboot_to_bootloader: boolean;
+  unlock_confirmed_on_device: boolean;
+  motorola_unlock_key: string | null;
+  typed_expert_confirmation: string | null;
+  requested_expert_partitions: string[];
+  resume_existing_journal: boolean;
 }

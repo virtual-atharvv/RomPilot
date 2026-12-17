@@ -14,6 +14,9 @@ import App, {
   type RuntimeModeDto,
   type ScoutDiscoveryResponse,
   type ScoutScanResultDto,
+  type Step5DryRunResponseDto,
+  type Step5ProgressDto,
+  type Step5WriteExecutionDto,
   type UsbFastbootSnapshotDto,
   type VerifiedPublisherManifestDto,
   type VerifiedUpdatePlan,
@@ -32,8 +35,24 @@ function baseRuntimeMode(overrides: Partial<RuntimeModeDto> = {}): RuntimeModeDt
     app_version: '0.0.1',
     dev_sim_enabled: false,
     dev_key_override_enabled: false,
+    real_flash_enabled: false,
     release_keys_provisioned: false,
     update_keys_provisioned: false,
+    ...overrides,
+  };
+}
+
+function defaultStep5Progress(overrides: Partial<Step5ProgressDto> = {}): Step5ProgressDto {
+  return {
+    stock_restores_completed: 0,
+    guided_installs_completed: 0,
+    expert_installs_completed: 0,
+    stock_streak_satisfied: false,
+    expert_lane_unlocked: false,
+    last_operation: null,
+    last_journal_file: null,
+    last_interrupted_step: null,
+    last_interrupt_safe: true,
     ...overrides,
   };
 }
@@ -69,6 +88,9 @@ function enableMockTauriRuntime(
     }
     if (cmd === 'get_platform_tools_status') {
       return unprovisionedToolsStatus();
+    }
+    if (cmd === 'get_step5_progress') {
+      return defaultStep5Progress();
     }
     throw new Error(`Unhandled mock Tauri command: ${cmd}`);
   });
@@ -1200,5 +1222,166 @@ describe('App (Step 1 Stabilize UI)', () => {
     expect(
       (screen.getByLabelText(/Optional Official Expected SHA-256/i) as HTMLInputElement).value,
     ).toBe(auxSha);
+  });
+
+  it('keeps Step 5 write buttons disabled in default Nightly builds and runs Step 5 workflows when test-flash is active', async () => {
+    enableMockTauriRuntime({
+      get_runtime_mode: () => baseRuntimeMode({ real_flash_enabled: false }),
+    });
+
+    const { unmount } = render(<App />);
+
+    expect((await screen.findAllByText(/Writes Disabled \(Nightly Safe\)/i)).length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByRole('tab', { name: /6\. Device Flash/i }));
+
+    expect(
+      screen.getByRole('button', { name: /Run 8-Check Dry-Run Preflight \(Zero Writes\)/i }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: /Execute Stock Recovery \(Lifeline\)/i }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: /Execute Guided ROM Install \(L2\/L3\)/i }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Execute Expert Lane \(L1\)/i })).toBeDisabled();
+
+    unmount();
+
+    const eightChecks = [
+      { id: 'identity_match', label: 'Android & Fastboot Identity Match (S2)', passed: true, detail: 'bluejay match' },
+      { id: 'battery_level', label: 'Battery >= 60% (S5)', passed: true, detail: '88%' },
+      { id: 'anti_rollback_known', label: 'Anti-Rollback Known (S6)', passed: true, detail: 'ARB 1 <= 2' },
+      { id: 'stock_restore_verified', label: 'Verified Stock Restore on Disk (S4)', passed: true, detail: 'boot.img verified' },
+      { id: 'rom_trust_gate', label: 'Artifact Trust Gate (S3, D-011)', passed: true, detail: 'L2/L1 OK' },
+      { id: 'host_sleep_guard', label: 'Host Will Not Sleep', passed: true, detail: 'systemd-inhibit active' },
+      { id: 'host_disk_space', label: 'Host Disk Space', passed: true, detail: '5 GB free' },
+      { id: 'consent_recorded', label: 'S12 Erasure Consent', passed: true, detail: 'Recorded' },
+    ];
+    const preflightReport = {
+      operation: 'restore_to_stock' as const,
+      all_passed: true,
+      checks: eightChecks,
+      host_disk: {
+        path_checked: '<STOCK_DIR>',
+        required_bytes: 536_870_912,
+        available_bytes: 5_000_000_000,
+        headroom_bytes: 536_870_912,
+        sufficient: true,
+        detail: 'Sufficient disk space',
+      },
+      host_wake: {
+        sleep_guarded: true,
+        mechanism: 'systemd-inhibit',
+        on_ac_power: true,
+        detail: 'Sleep inhibited',
+      },
+      safe_interrupt_steps: ['lifeline-verify-stock'],
+    };
+
+    enableMockTauriRuntime({
+      get_runtime_mode: () => baseRuntimeMode({ real_flash_enabled: true }),
+      inspect_usb_fastboot_devices: () =>
+        ({
+          devices: [{ target: 'USB_BLUEJAY', display_target: 'bluejay [Fastboot]', mode: 'Bootloader' }],
+          probe: {
+            codename: 'bluejay',
+            unlocked: true,
+            current_slot: 'a',
+            anti_rollback_index: 1,
+            is_userspace: false,
+            max_download_size: '0x10000000',
+            sku: 'GX7AS',
+            vars: {},
+            redacted: true,
+          },
+          note: 'Fastboot probe complete.',
+        }) satisfies UsbFastbootSnapshotDto,
+      run_step5_dry_run_preflight: () =>
+        ({
+          plan: {
+            preflight: preflightReport,
+            commands_planned: [
+              {
+                step_id: 'lifeline-flash-boot',
+                interrupt_safe: false,
+                destructive: true,
+                program: 'fastboot',
+                redacted_args: ['-s', '[REDACTED_TARGET]', 'flash', 'boot', '<REDACTED_FILE>'],
+              },
+            ],
+            zero_writes_executed: true,
+            dry_run_journal: { entries: [] },
+          },
+          progress: defaultStep5Progress(),
+          redacted_journal_json: '{"entries":[]}',
+        }) satisfies Step5DryRunResponseDto,
+      run_step5_stock_recovery: () =>
+        ({
+          preflight: preflightReport,
+          progress: defaultStep5Progress({
+            stock_restores_completed: 5,
+            guided_installs_completed: 1,
+            stock_streak_satisfied: true,
+            expert_lane_unlocked: true,
+            last_operation: 'restore_to_stock',
+          }),
+          outcome_status: 'completed',
+          outcome_json: '{"status":"restored_to_stock"}',
+          redacted_journal_json: '{"entries":[{"step_id":"lifeline-verify-stock","phase":"PostVerified","detail":"ok"}]}',
+          recovered_to_stock: true,
+          needs_unlock_guidance: false,
+        }) satisfies Step5WriteExecutionDto,
+      run_step5_expert_execution: () =>
+        ({
+          preflight: { ...preflightReport, operation: 'expert_lane_l1' },
+          progress: defaultStep5Progress({
+            stock_restores_completed: 5,
+            guided_installs_completed: 1,
+            stock_streak_satisfied: true,
+            expert_lane_unlocked: true,
+            last_operation: 'expert_lane_l1',
+          }),
+          outcome_status: 'recovered_to_stock',
+          outcome_json: '{"status":"recovered_to_stock"}',
+          redacted_journal_json: '{"entries":[{"step_id":"expert-verify-boot","phase":"Recovered","detail":"Lifeline restored stock"}]}',
+          recovered_to_stock: true,
+          needs_unlock_guidance: false,
+        }) satisfies Step5WriteExecutionDto,
+    });
+
+    render(<App />);
+    expect((await screen.findAllByText(/Test Build \(test-flash Active\)/i)).length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByRole('tab', { name: /6\. Device Flash/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Probe Attached USB Fastboot State/i }));
+    expect(await screen.findByText(/bluejay · Unlocked: Yes · ARB: 1/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Expected Codename/i), { target: { value: 'bluejay' } });
+    fireEvent.change(screen.getByLabelText(/Expected Model/i), { target: { value: 'Pixel 6a' } });
+    fireEvent.change(screen.getByLabelText(/Verified Stock Restore Directory/i), {
+      target: { value: '/tmp/stock-bluejay' },
+    });
+    fireEvent.click(
+      screen.getByLabelText(/I understand unlocking, restoring stock, or flashing custom partitions erases all data/i),
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Run 8-Check Dry-Run Preflight \(Zero Writes\)/i }),
+    );
+    expect(await screen.findByText(/All 8 Checks Passed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Zero Writes Executed: Yes/i)).toBeInTheDocument();
+    expect(screen.getByText(/lifeline-flash-boot/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Execute Stock Recovery \(Lifeline\)/i }));
+    expect(await screen.findByText('Stock Restores: 5/5')).toBeInTheDocument();
+    expect(screen.getByText('Expert L1: Unlocked')).toBeInTheDocument();
+
+    const expertBtn = screen.getByRole('button', { name: /Execute Expert Lane \(L1\)/i });
+    expect(expertBtn).not.toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('I ACCEPT UNVERIFIED ROM RISK'), {
+      target: { value: 'I ACCEPT UNVERIFIED ROM RISK' },
+    });
+    fireEvent.click(expertBtn);
+    expect(await screen.findByText(/Stock recovery verified cleanly/i)).toBeInTheDocument();
   });
 });

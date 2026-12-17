@@ -17,7 +17,12 @@ import {
   toErrorMessage,
   trustLevelBannerClass,
 } from '../preview';
-import type { DropCheckPrefill, DropCheckResultDto, ScoutScanViewState } from '../types';
+import type {
+  DropCheckPrefill,
+  DropCheckResultDto,
+  InspectionReport,
+  ScoutScanViewState,
+} from '../types';
 
 export interface DropCheckScreenProps {
   locale: UiLocale;
@@ -25,6 +30,7 @@ export interface DropCheckScreenProps {
   resetCounter: number;
   bundleJson: string;
   prefill?: DropCheckPrefill | null;
+  onInspectionComplete?: (report: InspectionReport | null, filePath?: string) => void;
 }
 
 type TargetCheckMode = 'scanned' | 'manual';
@@ -35,6 +41,7 @@ export function DropCheckScreen({
   resetCounter,
   bundleJson,
   prefill = null,
+  onInspectionComplete,
 }: DropCheckScreenProps) {
   const [prevResetCounter, setPrevResetCounter] = useState(resetCounter);
   const [prevScanCodename, setPrevScanCodename] = useState<string | null>(
@@ -141,9 +148,11 @@ export function DropCheckScreen({
         });
         setUsedOfflineTarget(offlineTargetFlag);
         setResult(dto);
+        onInspectionComplete?.(dto.report, trimmedPath);
         setShowSharePreview(false);
       } catch (error: unknown) {
         setResult(null);
+        onInspectionComplete?.(null);
         setInspectError(`Drop & Check refused file: ${toErrorMessage(error)}`);
       } finally {
         setIsInspecting(false);
@@ -154,6 +163,7 @@ export function DropCheckScreen({
       effectiveProfile,
       expectedShaInput,
       locale,
+      onInspectionComplete,
       pairedAndroidInput,
       sourceUrlInput,
       targetMode,
@@ -429,6 +439,7 @@ export function DropCheckScreen({
                   setResult(null);
                   setInspectError(null);
                   setShowSharePreview(false);
+                  onInspectionComplete?.(null);
                 }}
               >
                 {t(locale, 'dropCheckResetButton')}

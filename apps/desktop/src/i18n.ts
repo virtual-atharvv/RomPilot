@@ -125,6 +125,17 @@ export interface TranslationDictionary {
   importReportFileButton: string;
   copyLabel: string;
   copiedLabel: string;
+  navFlashTab: string;
+  step5Heading: string;
+  step5NightlyDisabledNotice: string;
+  step5TestBuildActiveNotice: string;
+  step5DryRunButton: string;
+  step5StockRestoreButton: string;
+  step5GuidedInstallButton: string;
+  step5ExpertInstallButton: string;
+  step5ProbeFastbootButton: string;
+  step5ConsentLabel: string;
+  step5ResumeLabel: string;
 }
 
 export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
@@ -276,6 +287,20 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     importReportFileButton: 'Load .json File',
     copyLabel: 'Copy',
     copiedLabel: 'Copied',
+    navFlashTab: '6. Device Flash',
+    step5Heading: 'Step 5: Guided First Flash & Lifeline Stock Restore (test-flash Build Only)',
+    step5NightlyDisabledNotice:
+      'Writes Disabled (Nightly Safe): Live unlock, restore, and flash IPC commands are compiled out of default/Nightly builds. Use --features test-flash strictly in a test build after hardware gates.',
+    step5TestBuildActiveNotice:
+      'Test Build (test-flash Active): Every write still enforces all 8 preflight checks, verified SHA-256 stock on disk (S4), S12 consent, active wake guard, and atomic execution journals.',
+    step5DryRunButton: 'Run 8-Check Dry-Run Preflight (Zero Writes)',
+    step5StockRestoreButton: 'Execute Stock Recovery (Lifeline)',
+    step5GuidedInstallButton: 'Execute Guided ROM Install (L2/L3)',
+    step5ExpertInstallButton: 'Execute Expert Lane (L1)',
+    step5ProbeFastbootButton: 'Probe Attached USB Fastboot State',
+    step5ConsentLabel:
+      'I understand unlocking, restoring stock, or flashing custom partitions erases all data on this phone (S12).',
+    step5ResumeLabel: 'Resume last interrupted session journal (safe checkpoints only)',
   },
   hi: {
     appSubtitle:
@@ -425,6 +450,20 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     importReportFileButton: '.json फ़ाइल चुनें',
     copyLabel: 'कॉपी करें',
     copiedLabel: 'कॉपी हो गया',
+    navFlashTab: '6. डिवाइस फ़्लैश',
+    step5Heading: 'चरण 5: गाइडेड फ़्लैश और स्टॉक रिस्टोर (केवल test-flash बिल्ड)',
+    step5NightlyDisabledNotice:
+      'फ़्लैशिंग बंद है (Nightly सुरक्षित): सामान्य/Nightly बिल्ड में अनलॉक, रिस्टोर व फ़्लैश कमांड शामिल नहीं हैं। केवल सत्यापित हार्डवेयर टेस्ट बिल्ड (--features test-flash) में ही सक्रिय होते हैं।',
+    step5TestBuildActiveNotice:
+      'टेस्ट बिल्ड सक्रिय (test-flash): हर लेखन से पहले सभी 8 प्रीफ़्लाइट जाँचें, सत्यापित स्टॉक बैकअप (S4), S12 सहमति, स्लीप-रोधी गार्ड और परमाणु जर्नल लागू होते हैं।',
+    step5DryRunButton: '8-चरणीय ड्राई-रन प्रीफ़्लाइट चलाएँ (शून्य लेखन)',
+    step5StockRestoreButton: 'स्टॉक रिकवरी चलाएँ (Lifeline)',
+    step5GuidedInstallButton: 'गाइडेड ROM इंस्टॉल चलाएँ (L2/L3)',
+    step5ExpertInstallButton: 'एक्सपर्ट लेन चलाएँ (L1)',
+    step5ProbeFastbootButton: 'USB फ़ास्टबूट स्थिति जाँचें',
+    step5ConsentLabel:
+      'मैं समझता/समझती हूँ कि अनलॉक, स्टॉक रिस्टोर या ROM फ़्लैश करने से इस फ़ोन का सारा डेटा मिट जाएगा (S12)।',
+    step5ResumeLabel: 'पिछला रुका हुआ सत्र जर्नल फिर से शुरू करें (केवल सुरक्षित बिंदु)',
   },
 };
 
