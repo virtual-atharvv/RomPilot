@@ -364,8 +364,9 @@ impl BetaSuccessRateReport {
 }
 
 /// Incident severity tiers from `docs/guides/v0.9-incident-playbook.md`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum IncidentSeverity {
+    #[default]
     P0,
     P1,
     P2,
@@ -382,7 +383,7 @@ impl IncidentSeverity {
 }
 
 /// Consent-gated request for building a redacted Incident Playbook triage draft.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct IncidentTriageRequest {
     pub opt_in_consented: bool,
     pub severity: IncidentSeverity,
@@ -395,6 +396,12 @@ pub struct IncidentTriageRequest {
     pub symptom: String,
     #[serde(default)]
     pub sensitive_tokens: Vec<String>,
+    #[serde(default)]
+    pub previous_firmware_version: Option<String>,
+    #[serde(default)]
+    pub device_state: Option<String>,
+    #[serde(default)]
+    pub journal_entries_redacted: Vec<String>,
 }
 
 /// Offline, scrubbed Incident Playbook draft enforcing S7 never-relock and P0 freeze rules.
@@ -412,12 +419,46 @@ pub struct IncidentTriageReport {
     pub device_family: String,
     pub codename: String,
     pub bootloader_unlocked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_firmware_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_state: Option<String>,
+    #[serde(default)]
+    pub journal_entries_redacted: Vec<String>,
     pub failing_step: String,
     pub symptom: String,
     pub scrubbed: bool,
     pub summary: String,
     pub markdown: String,
     pub json: String,
+}
+
+fn write_json_opt_str_line(out: &mut String, key: &str, value: Option<&str>, trailing_comma: bool) {
+    out.push_str("  ");
+    push_json_escaped(out, key);
+    out.push_str(": ");
+    match value {
+        Some(val) => push_json_escaped(out, val),
+        None => out.push_str("null"),
+    }
+    write_comma_nl(out, trailing_comma);
+}
+
+fn write_json_opt_bool_line(
+    out: &mut String,
+    key: &str,
+    value: Option<bool>,
+    trailing_comma: bool,
+) {
+    out.push_str("  ");
+    push_json_escaped(out, key);
+    out.push_str(": ");
+    match value {
+        Some(true) => out.push_str("true"),
+        Some(false) => out.push_str("false"),
+        None => out.push_str("null"),
+    }
+    write_comma_nl(out, trailing_comma);
 }
 
 /// Builds an offline, redacted incident triage report only when opt-in consent is granted.
@@ -443,6 +484,25 @@ pub fn build_incident_triage_report(
     let codename = sanitize(&req.codename, &mut scrubbed);
     let failing_step = sanitize(&req.failing_step, &mut scrubbed);
     let symptom = sanitize(&req.symptom, &mut scrubbed);
+    let previous_firmware_version = req
+        .previous_firmware_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| sanitize(s, &mut scrubbed));
+    let device_state = req
+        .device_state
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| sanitize(s, &mut scrubbed));
+    let journal_entries_redacted: Vec<String> = req
+        .journal_entries_redacted
+        .iter()
+        .take(100)
+        .map(|line| sanitize(line.trim(), &mut scrubbed))
+        .filter(|line| !line.is_empty())
+        .collect();
 
     let freeze_recipe_recommended = matches!(req.severity, IncidentSeverity::P0);
     let never_relock_bootloader_rule =
@@ -475,7 +535,13 @@ pub fn build_incident_triage_report(
         failing_step
     );
 
-    let mut md = String::with_capacity(512);
+    let unlocked_display = req
+        .bootloader_unlocked
+        .map_or_else(|| "unknown".to_string(), |b| b.to_string());
+    let prev_fw_display = previous_firmware_version.as_deref().unwrap_or("unknown");
+    let device_state_display = device_state.as_deref().unwrap_or("unknown");
+
+    let mut md = String::with_capacity(1024);
     let _ = writeln!(
         md,
         "# RomPilot Incident Playbook Report (`{}`)",
@@ -493,22 +559,51 @@ pub fn build_incident_triage_report(
     let _ = writeln!(md, "- host_os: `{host_os}`");
     let _ = writeln!(md, "- device_family: `{device_family}`");
     let _ = writeln!(md, "- codename: `{codename}`");
-    let _ = writeln!(
-        md,
-        "- bootloader_unlocked: {}",
-        req.bootloader_unlocked
-            .map_or_else(|| "unknown".to_string(), |b| b.to_string())
-    );
+    let _ = writeln!(md, "- previous_firmware_version: `{prev_fw_display}`");
+    let _ = writeln!(md, "- bootloader_unlocked: {unlocked_display}");
+    let _ = writeln!(md, "- device_state: `{device_state_display}`");
     let _ = writeln!(md, "- failing_step: `{failing_step}`");
     let _ = writeln!(md, "- symptom: {symptom}");
     let _ = writeln!(md, "- scrubbed: {scrubbed}");
+    let _ = writeln!(md);
+    let _ = writeln!(
+        md,
+        "## Flash Failure Bundle (`.github/ISSUE_TEMPLATE/flash_failure.yml`)"
+    );
+    let _ = writeln!(md, "- **App version:** `{app_version}`");
+    let _ = writeln!(md, "- **OS:** `{host_os}`");
+    let _ = writeln!(
+        md,
+        "- **Device family & codename:** `{device_family}` / `{codename}`"
+    );
+    let _ = writeln!(
+        md,
+        "- **Previous firmware/ROM version:** `{prev_fw_display}`"
+    );
+    let _ = writeln!(md, "- **Bootloader unlocked state:** {unlocked_display}");
+    let _ = writeln!(md, "- **Connection state:** `{device_state_display}`");
+    let _ = writeln!(md, "- **Step stopped at:** `{failing_step}`");
+    let _ = writeln!(md, "- **Symptom:** {symptom}");
+    let _ = writeln!(
+        md,
+        "- **Emergency S7 rule:** {never_relock_bootloader_rule}"
+    );
+    let _ = writeln!(md);
+    let _ = writeln!(md, "### Redacted Execution Journal");
+    if journal_entries_redacted.is_empty() {
+        let _ = writeln!(md, "- (none recorded)");
+    } else {
+        for entry in &journal_entries_redacted {
+            let _ = writeln!(md, "- {entry}");
+        }
+    }
     let _ = writeln!(md);
     let _ = writeln!(md, "## Immediate Safe Playbook Actions");
     for step in &safe_recovery_steps {
         let _ = writeln!(md, "- {step}");
     }
 
-    let mut json = String::with_capacity(512);
+    let mut json = String::with_capacity(1024);
     json.push_str("{\n");
     write_json_str_field(
         &mut json,
@@ -545,6 +640,26 @@ pub fn build_incident_triage_report(
     write_json_str_field(&mut json, 2, "host_os", &host_os, true);
     write_json_str_field(&mut json, 2, "device_family", &device_family, true);
     write_json_str_field(&mut json, 2, "codename", &codename, true);
+    write_json_opt_bool_line(
+        &mut json,
+        "bootloader_unlocked",
+        req.bootloader_unlocked,
+        true,
+    );
+    write_json_opt_str_line(
+        &mut json,
+        "previous_firmware_version",
+        previous_firmware_version.as_deref(),
+        true,
+    );
+    write_json_opt_str_line(&mut json, "device_state", device_state.as_deref(), true);
+    write_json_str_array_field(
+        &mut json,
+        2,
+        "journal_entries_redacted",
+        &journal_entries_redacted,
+        true,
+    );
     write_json_str_field(&mut json, 2, "failing_step", &failing_step, true);
     write_json_str_field(&mut json, 2, "symptom", &symptom, true);
     write_json_bool_field(&mut json, 2, "scrubbed", scrubbed, false);
@@ -563,6 +678,9 @@ pub fn build_incident_triage_report(
         device_family,
         codename,
         bootloader_unlocked: req.bootloader_unlocked,
+        previous_firmware_version,
+        device_state,
+        journal_entries_redacted,
         failing_step,
         symptom,
         scrubbed,
@@ -870,6 +988,14 @@ mod tests {
             symptom: "Boot loop on /home/bob/imgs/MOTOSERIAL99.img from [2001:db8::9]:5555"
                 .to_string(),
             sensitive_tokens: vec!["MOTOSERIAL99".to_string()],
+            previous_firmware_version: Some(
+                "STOCK-14.0 (/home/bob/stock/MOTOSERIAL99.zip)".to_string(),
+            ),
+            device_state: Some("Fastboot / bootloader via 192.168.1.50:5555".to_string()),
+            journal_entries_redacted: vec![
+                "first-flight-sideload [Failed]: error from /Users/bob/rom.zip with MOTOSERIAL99"
+                    .to_string(),
+            ],
         };
         assert!(matches!(
             build_incident_triage_report(&req),
@@ -881,10 +1007,38 @@ mod tests {
         assert!(report.freeze_recipe_recommended);
         assert!(report.scrubbed);
         assert!(report.never_relock_bootloader_rule.contains("S7"));
-        for leaked in ["bob", "MOTOSERIAL99", "2001:db8::9"] {
+        assert!(report.markdown.contains("Flash Failure Bundle"));
+        assert!(report.markdown.contains("Redacted Execution Journal"));
+        assert!(report.markdown.contains("STOCK-14.0"));
+        assert!(report.json.contains("\"previous_firmware_version\""));
+        assert!(report.json.contains("\"device_state\""));
+        assert!(report.json.contains("\"journal_entries_redacted\""));
+        for leaked in ["bob", "MOTOSERIAL99", "2001:db8::9", "192.168.1.50"] {
             assert!(!report.json.contains(leaked));
             assert!(!report.markdown.contains(leaked));
         }
+
+        // Backward-compatible deserialization omitting the new #[serde(default)] fields.
+        let legacy_json = r#"{
+            "opt_in_consented": true,
+            "severity": "P1",
+            "app_version": "0.0.1",
+            "host_os": "linux",
+            "device_family": "xiaomi",
+            "codename": "cupid",
+            "bootloader_unlocked": false,
+            "failing_step": "preflight",
+            "symptom": "Stopped cleanly"
+        }"#;
+        let parsed: IncidentTriageRequest =
+            serde_json::from_str(legacy_json).expect("legacy JSON deserializes with defaults");
+        assert_eq!(parsed.previous_firmware_version, None);
+        assert_eq!(parsed.device_state, None);
+        assert!(parsed.journal_entries_redacted.is_empty());
+        let legacy_report =
+            build_incident_triage_report(&parsed).expect("legacy triage request builds");
+        assert!(!legacy_report.freeze_recipe_recommended);
+        assert!(legacy_report.markdown.contains("xiaomi"));
     }
 
     #[test]

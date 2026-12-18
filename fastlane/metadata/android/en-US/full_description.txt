@@ -1,0 +1,13 @@
+CanIFlash (RomPilot Android Scout) inspects your phone locally to report custom ROM readiness before you touch a cable or flash anything.
+
+What it does:
+- Strictly read-only, 100% offline, and requests zero Android permissions.
+- Reads public Android device identity (codename, model, OS version, security patch), Project Treble, A/B slot, dynamic partition, and battery state.
+- Checks bootloader lock state via hardware key attestation when available (certificate chain is not verified; a rooted phone can spoof this).
+- Looks up your phone in a bundled device compatibility list and reports NeedsPrerequisite, UnlockBlocked, NoVerifiedRom, or UnknownDevice. Never answers "Supported" because no signed RomPilot recipe is shipped on-device.
+- Lets you copy or share a redacted report (rompilot.scout.v1 JSON without serial numbers, IMEI, MAC addresses, or accounts) for desktop RomPilot import or troubleshooting, with an optional Hindi summary toggle.
+- Cannot flash, unlock, or modify the phone (flashing still requires a PC over USB).
+
+Data and licensing:
+- App source code is licensed under GPL-3.0-only.
+- Bundled device table (assets/devices.tsv) is derived from the LineageOS wiki (https://github.com/LineageOS/lineage_wiki) and licensed under CC BY-SA 3.0.

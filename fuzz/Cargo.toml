@@ -1,0 +1,67 @@
+[package]
+name = "rompilot-fuzz"
+version = "0.0.1"
+publish = false
+edition = "2021"
+license = "GPL-3.0-only"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+inspect = { path = "../crates/inspect" }
+probe = { path = "../crates/probe" }
+registry = { path = "../crates/registry" }
+serde_json = "1"
+sources = { path = "../crates/sources" }
+vault = { path = "../crates/vault" }
+
+[[bin]]
+name = "inspect_zip"
+path = "fuzz_targets/inspect_zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inspect_ota"
+path = "fuzz_targets/inspect_ota.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inspect_payload_props"
+path = "fuzz_targets/inspect_payload_props.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inspect_android_info"
+path = "fuzz_targets/inspect_android_info.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vault_archive"
+path = "fuzz_targets/vault_archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sources_json"
+path = "fuzz_targets/sources_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "registry_bundle"
+path = "fuzz_targets/registry_bundle.rs"
+test = false
+doc = false
+bench = false

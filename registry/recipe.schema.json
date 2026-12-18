@@ -241,14 +241,17 @@
       "enum": [
         "pixel",
         "motorola",
-        "one_plus_global"
+        "one_plus_global",
+        "xiaomi"
       ]
     },
     "unlock_method": {
       "type": "string",
       "enum": [
         "fastboot_flashing_unlock",
-        "motorola_oem_unlock_key"
+        "fastboot_oem_unlock",
+        "motorola_oem_unlock_key",
+        "xiaomi_community_approval"
       ]
     },
     "variant_constraints": {

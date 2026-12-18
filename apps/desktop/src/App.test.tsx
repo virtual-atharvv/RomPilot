@@ -4,7 +4,10 @@ import App, {
   type AggregatedSearchReport,
   type ArtifactVerifyDto,
   type DropCheckResultDto,
+  type FetchedUpdateManifestDto,
   type IncidentTriageReport,
+  type LatestStep5IncidentContextDto,
+  type LaunchedUpdateDto,
   type LocalCheckMetrics,
   type OptInDiagnosticsDto,
   type OracleEvaluationDto,
@@ -16,6 +19,7 @@ import App, {
   type RuntimeModeDto,
   type ScoutDiscoveryResponse,
   type ScoutScanResultDto,
+  type StagedUpdateInstallDto,
   type Step5DryRunResponseDto,
   type Step5ProgressDto,
   type Step5WriteExecutionDto,
@@ -40,6 +44,7 @@ function baseRuntimeMode(overrides: Partial<RuntimeModeDto> = {}): RuntimeModeDt
     real_flash_enabled: false,
     release_keys_provisioned: false,
     update_keys_provisioned: false,
+    active_flash_in_progress: false,
     ...overrides,
   };
 }
@@ -584,16 +589,16 @@ describe('App (Step 1 Stabilize UI)', () => {
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /5\. सहायता व लॉग/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Opt-In Diagnostics Bundle' }));
+    fireEvent.click(screen.getByRole('button', { name: 'ऑप्ट-इन डायग्नोस्टिक्स बंडल देखें' }));
     expect(
-      await screen.findByText(/Opt-in consent is OFF by default/i),
+      await screen.findByText(/ऑप्ट-इन सहमति डिफ़ॉल्ट रूप से बंद है/i),
     ).toBeInTheDocument();
 
     fireEvent.click(
-      screen.getByRole('checkbox', { name: /opt in to generate an offline redacted diagnostics/i }),
+      screen.getByRole('checkbox', { name: /ऑफ़लाइन गोपनीयता-शोधित डायग्नोस्टिक्स बंडल/i }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Opt-In Diagnostics Bundle' }));
-    expect(await screen.findByText('offline_only: Yes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ऑप्ट-इन डायग्नोस्टिक्स बंडल देखें' }));
+    expect(await screen.findByText('offline_only: हाँ')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(document.documentElement.lang).toBe('en');
@@ -1325,6 +1330,7 @@ describe('App (Step 1 Stabilize UI)', () => {
                 destructive: true,
                 program: 'fastboot',
                 redacted_args: ['-s', '[REDACTED_TARGET]', 'flash', 'boot', '<REDACTED_FILE>'],
+                reason: 'Writes the verified stock boot image for Lifeline recovery.',
               },
             ],
             zero_writes_executed: true,
@@ -1389,6 +1395,9 @@ describe('App (Step 1 Stabilize UI)', () => {
     expect(await screen.findByText(/All 8 Checks Passed/i)).toBeInTheDocument();
     expect(screen.getByText(/Zero Writes Executed: Yes/i)).toBeInTheDocument();
     expect(screen.getByText(/lifeline-flash-boot/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Writes the verified stock boot image for Lifeline recovery\./i),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Execute Stock Recovery \(Lifeline\)/i }));
     expect(await screen.findByText('Stock Restores: 5/5')).toBeInTheDocument();
@@ -1893,5 +1902,304 @@ describe('App (Step 1 Stabilize UI)', () => {
       'true',
     );
     expect(screen.getByText(/Privacy & Full-Access Warning \(L1\): An unverified custom ROM has full access/i)).toBeInTheDocument();
+  });
+
+  it('tracks First-Run Guided Wizard progression, allows collapse/restore, and supports 4-Family Xiaomi options', async () => {
+    enableMockTauriRuntime({
+      get_platform_tools_status: () => ({
+        installed: true,
+        revision: '37.0.3',
+        platform: 'linux',
+        install_dir: '/home/user/.local/share/rompilot/platform-tools',
+        adb_path: '/usr/bin/adb',
+        fastboot_path: '/usr/bin/fastboot',
+        adb_sha256: 'e'.repeat(64),
+        license_accepted: true,
+        license_terms_url: 'https://developer.android.com/studio/terms',
+        license_notice: 'Official Google Android SDK Platform-Tools',
+      }),
+      discover_scout_devices: () =>
+        ({
+          devices: [
+            {
+              target: 'usb-1',
+              display_target: 'Pixel USB',
+              state: 'Device',
+              product: 'bluejay',
+              model: 'Pixel 6a',
+              device: 'bluejay',
+              transport_mode: 'UsbAdb',
+              is_wireless: false,
+            },
+          ],
+          mdns_services: [],
+          m_dns_error_or_note: null,
+          merged_duplicates_count: 0,
+        }) satisfies ScoutDiscoveryResponse,
+      run_scout_scan: () =>
+        ({
+          report: {
+            schema_version: 'rompilot.scout.v1',
+            generated_by: 'RomPilot',
+            hardware_verified: true,
+            read_only_verified: true,
+            commands_executed: 4,
+            pairing_method: null,
+            target_display: '[REDACTED]',
+            profile: {
+              codename: 'bluejay',
+              model: 'Pixel 6a',
+              sku: null,
+              android_version: '15',
+              security_patch: '2026-05-01',
+              bootloader_unlocked: false,
+              battery_percent: 88,
+              ab_slots: true,
+              anti_rollback_index: 1,
+              transport_mode: 'UsbAdb',
+              properties: {},
+            },
+            warnings: [],
+            redacted: true,
+            verdict_kind: 'UnknownDevice',
+            verdict_reason: 'No signed registry loaded.',
+            evidence: [],
+          },
+          json_export: '{}',
+          markdown_export: '# OK',
+          share_markdown_export: '# OK',
+        }) satisfies ScoutScanResultDto,
+      evaluate_oracle_verdict: () =>
+        ({
+          assessment: {
+            verdict_kind: 'UnknownDevice',
+            headline: 'Unknown',
+            why_summary: 'No bundle matched.',
+            prerequisites: [],
+            next_steps: [],
+            safety_notes: [],
+            registry_verified: false,
+            registry_key_id: null,
+            matched_recipe: null,
+            verdict: { kind: 'UnknownDevice' },
+          },
+          signature_error: null,
+          loaded_recipes_count: 0,
+        }) satisfies OracleEvaluationDto,
+    });
+
+    render(<App />);
+
+    // Platform tools installed + USB phone discovered => 2 of 4 completed
+    expect(await screen.findByText('Step 2 of 4 completed')).toBeInTheDocument();
+
+    // Scan selected device completes Step 3 => 3 of 4 completed
+    await screen.findByRole('button', { name: 'Selected' });
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Selected Device' }));
+    expect(await screen.findByText('Step 3 of 4 completed')).toBeInTheDocument();
+
+    // "Jump to Next Step" navigates cleanly to Step 4 (Verdict)
+    fireEvent.click(screen.getByRole('button', { name: /Jump to Next Step/i }));
+    expect(screen.getByRole('tab', { name: /4\. Trust & Verify/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    fireEvent.change(screen.getByLabelText('Signed Registry Bundle JSON'), {
+      target: { value: '{"schema_version":"rompilot.registry.v1"}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate Scanned Device' }));
+    expect(await screen.findByText('Step 4 of 4 completed')).toBeInTheDocument();
+    expect(screen.getByText(/All 4 first-run readiness checks passed/i)).toBeInTheDocument();
+
+    // Collapse & restore guided strip without hiding workspace tabs
+    fireEvent.click(screen.getByRole('button', { name: /Hide Guided Strip/i }));
+    expect(screen.queryByRole('heading', { name: /First-Run Guided Check/i })).not.toBeInTheDocument();
+    const showBtn = screen.getByRole('button', { name: /Show Guided Setup \(4\/4\)/i });
+    fireEvent.click(showBtn);
+    expect(screen.getByRole('heading', { name: /First-Run Guided Check/i })).toBeInTheDocument();
+
+    // Verify Xiaomi unlock methods on Step 5 and 4-Family Fleet button in Developer Mode
+    fireEvent.click(screen.getByRole('tab', { name: /6\. Device Flash/i }));
+    expect(screen.getByRole('option', { name: /Legacy \/ Global OEM/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Xiaomi Community Approval/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Developer Mode \(Simulator Only/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Simulator \(Dev\)/i }));
+    expect(screen.getByRole('option', { name: 'Xiaomi (Global)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Run Full 4-Family Fleet Suite/i })).toBeInTheDocument();
+  });
+
+  it('prefills Flash Failure Bundle from local Step 5 context and executes guarded Phase G updater with flash-lock block', async () => {
+    let stagedArgsSeen: Record<string, unknown> | undefined;
+    let launchedArgsSeen: Record<string, unknown> | undefined;
+    let activeFlashBlocked = false;
+
+    const samplePlan: VerifiedUpdatePlan = {
+      schema_version: 'rompilot.update.v1',
+      key_id: 'pinned-prod-key',
+      trust_tier: 'PinnedProductionKey',
+      channel: 'stable',
+      app_version: '1.2.0',
+      manifest_version: 5,
+      issued_at: '2026-12-15T00:00:00Z',
+      expires_at: '2099-01-01T00:00:00Z',
+      release_notes_url: 'https://github.com/virtual-atharvv/RomPilot/releases/tag/v1.2.0',
+      summary: 'Guarded release 1.2.0',
+      artifact: {
+        platform: 'linux',
+        filename: 'RomPilot_1.2.0_amd64.AppImage',
+        url: 'https://github.com/virtual-atharvv/RomPilot/releases/download/v1.2.0/RomPilot_1.2.0_amd64.AppImage',
+        sha256: 'c'.repeat(64),
+        bytes: 4096,
+      },
+      needs_user_confirmation: true,
+    };
+
+    enableMockTauriRuntime({
+      get_runtime_mode: () =>
+        baseRuntimeMode({ active_flash_in_progress: activeFlashBlocked }),
+      get_latest_step5_incident_context: () =>
+        ({
+          found: true,
+          codename: 'mondrian',
+          model: 'POCO F5 Pro',
+          previous_firmware_version: 'OS1.0.5.0.UMNMIXM',
+          operation_kind: 'guided_install',
+          failing_step: 'flash_boot',
+          last_interrupt_safe: true,
+          journal_file_label: 'step5-guided.journal.json',
+          journal_entries_redacted: ['[flash_boot] (started) Timeout during fastboot'],
+        }) satisfies LatestStep5IncidentContextDto,
+      generate_incident_triage_report: (args) => {
+        const req = (args as { request: Record<string, unknown> }).request;
+        return {
+          schema_version: 'rompilot.incident_report.v1',
+          opt_in_consented: true,
+          offline_only: true,
+          severity: 'P0',
+          freeze_recipe_recommended: true,
+          never_relock_bootloader_rule: 'NEVER relock bootloader (S7).',
+          safe_recovery_steps: ['Use verified S4 stock restore'],
+          app_version: '0.0.1',
+          host_os: 'linux',
+          device_family: String(req.device_family),
+          codename: String(req.codename),
+          bootloader_unlocked: null,
+          failing_step: String(req.failing_step),
+          symptom: String(req.symptom),
+          previous_firmware_version: String(req.previous_firmware_version ?? ''),
+          device_state: String(req.device_state ?? ''),
+          journal_entries_redacted: (req.journal_entries_redacted as string[]) ?? [],
+          scrubbed: true,
+          summary: `Flash Failure Bundle ready for ${String(req.codename)} (${String(req.previous_firmware_version)})`,
+          markdown: '# Flash Failure Bundle\n- **Previous firmware/ROM version:** `OS1.0.5.0.UMNMIXM`',
+          json: '{}',
+        } satisfies IncidentTriageReport;
+      },
+      fetch_signed_update_manifest: () =>
+        ({
+          manifest_json: '{"schema_version":"rompilot.update.v1"}',
+          plan: samplePlan,
+        }) satisfies FetchedUpdateManifestDto,
+      stage_verified_app_update: (args) => {
+        stagedArgsSeen = args;
+        return {
+          app_version: '1.2.0',
+          manifest_version: 5,
+          key_id: 'pinned-prod-key',
+          trust_tier: 'PinnedProductionKey',
+          filename: 'RomPilot_1.2.0_amd64.AppImage',
+          bytes: 4096,
+          staged_sha256: 'c'.repeat(64),
+          resumed_from_bytes: 0,
+          needs_user_confirmation: true,
+          staged_ready: true,
+        } satisfies StagedUpdateInstallDto;
+      },
+      launch_staged_app_update: (args) => {
+        launchedArgsSeen = args;
+        return {
+          app_version: '1.2.0',
+          filename: 'RomPilot_1.2.0_amd64.AppImage',
+          staged_sha256: 'c'.repeat(64),
+          launched: true,
+          message: 'Launched verified OS installer handoff for RomPilot_1.2.0_amd64.AppImage.',
+        } satisfies LaunchedUpdateDto;
+      },
+    });
+
+    render(<App />);
+
+    // 1. Phase F: Report a problem prefill + Xiaomi family + journal checkpoints + Markdown bundle
+    fireEvent.click(screen.getByRole('tab', { name: /5\. Support & Logs/i }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /Report a problem \(Flash Failure Bundle\)/i }),
+    );
+    expect(
+      await screen.findByText(/Prefilled failure context from step5-guided\.journal\.json/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Device Codename/i)).toHaveValue('mondrian');
+    expect(screen.getByLabelText(/Previous Firmware \/ Stock Build Version/i)).toHaveValue(
+      'OS1.0.5.0.UMNMIXM',
+    );
+    expect(
+      screen.getByText('[flash_boot] (started) Timeout during fastboot'),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Device Family/i), { target: { value: 'xiaomi' } });
+    fireEvent.change(screen.getByLabelText(/Phone Connection State/i), {
+      target: { value: 'Fastboot / bootloader' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /opt in to build an offline, privacy-scrubbed incident/i }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Build Scrubbed Incident Report' }));
+    expect(
+      await screen.findByText(/Flash Failure Bundle ready for mondrian \(OS1\.0\.5\.0\.UMNMIXM\)/i),
+    ).toBeInTheDocument();
+
+    // 2. Phase G: Guarded Auto-Updater URL fetch -> download consent -> stage -> launch consent -> handoff
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.change(screen.getByLabelText(/Allowlisted HTTPS Update Manifest URL/i), {
+      target: {
+        value: 'https://github.com/virtual-atharvv/RomPilot/releases/download/v1.2.0/manifest.json',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Fetch & Verify Update URL/i }));
+    expect(await screen.findByText(/Verified Update Plan: v1\.2\.0/i)).toBeInTheDocument();
+
+    const stageBtn = screen.getByRole('button', { name: /Stage Verified Installer/i });
+    expect(stageBtn).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /I confirm downloading and SHA-256 verifying/i }),
+    );
+    expect(stageBtn).not.toBeDisabled();
+    fireEvent.click(stageBtn);
+    expect(await screen.findByText(/Staged Verified Installer: RomPilot_1\.2\.0_amd64\.AppImage/i)).toBeInTheDocument();
+    expect(stagedArgsSeen?.userConfirmedDownload).toBe(true);
+
+    const launchBtn = screen.getByRole('button', { name: /Launch Staged Installer/i });
+    expect(launchBtn).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /want to launch verified OS installer/i }),
+    );
+    expect(launchBtn).not.toBeDisabled();
+
+    // 1. Consented launch succeeds when no flash is active
+    fireEvent.click(launchBtn);
+    expect(
+      await screen.findByText(/Launched verified OS installer handoff for RomPilot_1\.2\.0_amd64\.AppImage\./i),
+    ).toBeInTheDocument();
+    expect(launchedArgsSeen?.userConfirmedInstall).toBe(true);
+
+    // 2. Active flash lock blocks subsequent updater actions fail-closed via live get_runtime_mode check
+    launchedArgsSeen = undefined;
+    activeFlashBlocked = true;
+    fireEvent.click(launchBtn);
+    expect(
+      await screen.findByText(/Updater blocked: a device flash or stock recovery operation/i),
+    ).toBeInTheDocument();
+    expect(launchedArgsSeen).toBeUndefined();
   });
 });

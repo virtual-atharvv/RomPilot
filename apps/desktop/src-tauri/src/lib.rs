@@ -48,9 +48,7 @@ use registry::{
     pinned_keys::{PRODUCTION_REGISTRY_PINNED_KEYS, PRODUCTION_UPDATE_PINNED_KEYS},
     Registry, RegistryCompatibilityReport, RegistryTrustPolicy, TrustTier,
 };
-#[cfg(feature = "test-flash")]
-use serde::Deserialize;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(any(test, feature = "dev-sim"))]
 use sim::{
     build_sim_rehearsal_plan as build_sim_rehearsal_core, evaluate_sim_oracle_scenario,
@@ -73,29 +71,84 @@ use sim::{
 };
 use sources::{
     current_epoch_secs, search_all_sources, AggregatedSearchReport, MetadataCache,
-    PublisherTrustPolicy, ReqwestSourceHttpClient, SignedPublisherManifest,
+    PublisherTrustPolicy, ReqwestSourceHttpClient, SignedPublisherManifest, SourceHttpClient,
     VerifiedPublisherManifest, DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES,
     MAX_SOURCE_REDIRECT_HOPS,
 };
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
 #[cfg(feature = "test-flash")]
 use transport::{
-    CommandOutput, CommandSpec, HostEnvironmentProvider, ProcessTransport, SystemHostEnvironment,
-    Transport, TransportError,
+    launch_verified_update_installer, CommandOutput, CommandSpec, HostEnvironmentProvider,
+    ProcessTransport, SystemHostEnvironment, Transport, TransportError,
 };
 #[cfg(not(feature = "test-flash"))]
-use transport::{CommandOutput, CommandSpec, ProcessTransport, Transport, TransportError};
+use transport::{
+    launch_verified_update_installer, CommandOutput, CommandSpec, ProcessTransport, Transport,
+    TransportError,
+};
 use vault::{
     check_platform_tools_status, install_platform_tools as install_platform_tools_core,
     open_verified_for_flash, resumable_download_and_verify, stage_file_for_inspection,
+    stage_verified_update_download,
     verify_signed_update_manifest as verify_signed_update_manifest_core, DownloadFetcher,
-    DownloadSpec, PlatformToolsStatus, ReqwestBlockingFetcher, UpdatePlatform, UpdateTrustPolicy,
-    VerifiedUpdatePlan, BACKUP_LIMITATION_NOTICE, PLATFORM_TOOLS_ALLOWED_HOSTS,
+    DownloadSpec, PlatformToolsStatus, ReqwestBlockingFetcher, StagedUpdateInstall, UpdatePlatform,
+    UpdateTrustPolicy, VerifiedUpdatePlan, BACKUP_LIMITATION_NOTICE, DEFAULT_ALLOWED_UPDATE_HOSTS,
+    PLATFORM_TOOLS_ALLOWED_HOSTS,
 };
 use verdict::{assess, OracleAssessment};
+
+/// Process-wide ADR 0013 mutual-exclusion flag guarding active flash / stock recovery vs updater.
+static ACTIVE_FLASH_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+static STAGED_UPDATE_STATE: OnceLock<Mutex<Option<StagedUpdateInstall>>> = OnceLock::new();
+
+const ACTIVE_FLASH_UPDATER_BLOCK_MSG: &str =
+    "Updater blocked: a device flash or stock recovery operation is currently in progress (ADR 0013 / D-013).";
+const MAX_UPDATE_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
+const MAX_STEP5_JOURNAL_BYTES: usize = 2 * 1024 * 1024;
+
+/// Returns `true` when any live Step 5 flash or stock-recovery command holds the ADR 0013 lock.
+pub fn is_active_flash_in_progress() -> bool {
+    ACTIVE_FLASH_IN_PROGRESS.load(Ordering::Acquire)
+}
+
+fn ensure_no_active_flash_for_updater() -> Result<(), String> {
+    if is_active_flash_in_progress() {
+        Err(ACTIVE_FLASH_UPDATER_BLOCK_MSG.to_string())
+    } else {
+        Ok(())
+    }
+}
+
+fn shared_staged_update_state() -> &'static Mutex<Option<StagedUpdateInstall>> {
+    STAGED_UPDATE_STATE.get_or_init(|| Mutex::new(None))
+}
+
+#[cfg(any(test, feature = "test-flash"))]
+struct ActiveFlashLockGuard;
+
+#[cfg(any(test, feature = "test-flash"))]
+impl ActiveFlashLockGuard {
+    fn try_acquire() -> Result<Self, String> {
+        ACTIVE_FLASH_IN_PROGRESS
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| Self)
+            .map_err(|_| {
+                "Another device flash or stock recovery operation is already in progress (ADR 0013 / D-013)."
+                    .to_string()
+            })
+    }
+}
+
+#[cfg(any(test, feature = "test-flash"))]
+impl Drop for ActiveFlashLockGuard {
+    fn drop(&mut self) {
+        ACTIVE_FLASH_IN_PROGRESS.store(false, Ordering::Release);
+    }
+}
 
 /// Compile-time capability flags & key provisioning posture surfaced read-only to the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -106,6 +159,49 @@ pub struct RuntimeModeDto {
     pub real_flash_enabled: bool,
     pub release_keys_provisioned: bool,
     pub update_keys_provisioned: bool,
+    pub active_flash_in_progress: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FetchedUpdateManifestDto {
+    pub manifest_json: String,
+    pub plan: VerifiedUpdatePlan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StagedUpdateInstallDto {
+    pub app_version: String,
+    pub manifest_version: u64,
+    pub key_id: String,
+    pub trust_tier: TrustTier,
+    pub filename: String,
+    pub bytes: u64,
+    pub staged_sha256: String,
+    pub resumed_from_bytes: u64,
+    pub needs_user_confirmation: bool,
+    pub staged_ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LaunchedUpdateDto {
+    pub app_version: String,
+    pub filename: String,
+    pub staged_sha256: String,
+    pub launched: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct LatestStep5IncidentContextDto {
+    pub found: bool,
+    pub codename: Option<String>,
+    pub model: Option<String>,
+    pub previous_firmware_version: Option<String>,
+    pub operation_kind: Option<String>,
+    pub failing_step: Option<String>,
+    pub last_interrupt_safe: bool,
+    pub journal_file_label: Option<String>,
+    pub journal_entries_redacted: Vec<String>,
 }
 
 /// Read-only Step 5 milestone counter & safe-resume state surfaced to the UI.
@@ -311,6 +407,7 @@ fn get_runtime_mode() -> RuntimeModeDto {
         real_flash_enabled: cfg!(feature = "test-flash"),
         release_keys_provisioned: !PRODUCTION_REGISTRY_PINNED_KEYS.is_empty(),
         update_keys_provisioned: !PRODUCTION_UPDATE_PINNED_KEYS.is_empty(),
+        active_flash_in_progress: is_active_flash_in_progress(),
     }
 }
 
@@ -1836,27 +1933,20 @@ fn check_registry_format_compatibility(
         .map_err(|err| err.to_string())
 }
 
-/// Verifies a signed auto-update manifest offline (Ed25519 verify-before-parse, SemVer monotonicity, HTTPS allowlist).
-///
-/// Enforces compiled `env!("CARGO_PKG_VERSION")` and `allow_prerelease = false` on the Rust side so callers
-/// cannot bypass downgrade or Stable-channel protections via IPC overrides.
-#[tauri::command]
-fn verify_signed_update_manifest(
-    manifest_json: String,
-    verifying_key_hex: Option<String>,
-    platform: Option<String>,
+fn verify_signed_update_manifest_core_checked(
+    manifest_json: &str,
+    verifying_key_hex: Option<&str>,
+    platform: Option<&str>,
 ) -> Result<VerifiedUpdatePlan, String> {
-    if manifest_json.len() > MAX_SIGNED_BUNDLE_BYTES + 1024 {
-        return Err("Signed update manifest exceeds maximum allowed size of 4 MiB.".to_string());
+    ensure_no_active_flash_for_updater()?;
+    if manifest_json.len() > MAX_UPDATE_MANIFEST_BYTES + 1024 {
+        return Err("Signed update manifest exceeds maximum allowed size of 2 MiB.".to_string());
     }
-    let trimmed_key = verifying_key_hex
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let trimmed_key = verifying_key_hex.map(str::trim).filter(|s| !s.is_empty());
     if trimmed_key.is_some_and(|k| k.len() > 256) {
         return Err("Verifying key hex exceeds maximum allowed length.".to_string());
     }
-    if platform.as_ref().is_some_and(|p| p.len() > 32) {
+    if platform.is_some_and(|p| p.len() > 32) {
         return Err("Platform identifier exceeds maximum allowed length.".to_string());
     }
 
@@ -1864,8 +1954,8 @@ fn verify_signed_update_manifest(
     if trimmed_manifest.is_empty() {
         return Err("Signed update manifest JSON is required.".to_string());
     }
-    if trimmed_manifest.len() > MAX_SIGNED_BUNDLE_BYTES {
-        return Err("Signed update manifest exceeds maximum allowed size of 4 MiB.".to_string());
+    if trimmed_manifest.len() > MAX_UPDATE_MANIFEST_BYTES {
+        return Err("Signed update manifest exceeds maximum allowed size of 2 MiB.".to_string());
     }
     if trimmed_key.is_some() && !cfg!(feature = "dev-key-override") {
         return Err(
@@ -1874,7 +1964,7 @@ fn verify_signed_update_manifest(
         );
     }
 
-    let target_platform = match platform.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let target_platform = match platform.map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => UpdatePlatform::parse(raw).map_err(|err| err.to_string())?,
         None => UpdatePlatform::current_host(),
     };
@@ -1892,6 +1982,547 @@ fn verify_signed_update_manifest(
     };
     verify_signed_update_manifest_core(trimmed_manifest, supplied, &policy)
         .map_err(|err| err.to_string())
+}
+
+/// Verifies a signed auto-update manifest offline (Ed25519 verify-before-parse, SemVer monotonicity, HTTPS allowlist).
+///
+/// Enforces compiled `env!("CARGO_PKG_VERSION")`, `allow_prerelease = false`, and the ADR 0013 active-flash lock.
+#[tauri::command]
+fn verify_signed_update_manifest(
+    manifest_json: String,
+    verifying_key_hex: Option<String>,
+    platform: Option<String>,
+) -> Result<VerifiedUpdatePlan, String> {
+    verify_signed_update_manifest_core_checked(
+        &manifest_json,
+        verifying_key_hex.as_deref(),
+        platform.as_deref(),
+    )
+}
+
+fn fetch_signed_update_manifest_with_client(
+    client: &dyn SourceHttpClient,
+    manifest_url: &str,
+    verifying_key_hex: Option<&str>,
+    platform: Option<&str>,
+) -> Result<FetchedUpdateManifestDto, String> {
+    ensure_no_active_flash_for_updater()?;
+    let trimmed_url = manifest_url.trim();
+    if trimmed_url.is_empty() {
+        return Err("Signed update manifest HTTPS URL is required.".to_string());
+    }
+    let response = client
+        .get_allowed(
+            trimmed_url,
+            DEFAULT_ALLOWED_UPDATE_HOSTS,
+            &[],
+            MAX_SOURCE_REDIRECT_HOPS,
+            MAX_UPDATE_MANIFEST_BYTES,
+        )
+        .map_err(|err| err.to_string())?;
+    if !(200..300).contains(&response.status) {
+        return Err(format!(
+            "Update manifest HTTPS request returned HTTP status {}.",
+            response.status
+        ));
+    }
+    let manifest_json = String::from_utf8(response.body)
+        .map_err(|_| "Fetched update manifest is not valid UTF-8 JSON.".to_string())?;
+    let plan =
+        verify_signed_update_manifest_core_checked(&manifest_json, verifying_key_hex, platform)?;
+    Ok(FetchedUpdateManifestDto {
+        manifest_json,
+        plan,
+    })
+}
+
+/// Fetches a bounded (`<= 2 MiB`) signed update manifest from an allowlisted HTTPS origin and verifies it fail-closed.
+#[tauri::command]
+async fn fetch_signed_update_manifest(
+    manifest_url: String,
+    verifying_key_hex: Option<String>,
+    platform: Option<String>,
+) -> Result<FetchedUpdateManifestDto, String> {
+    ensure_no_active_flash_for_updater()?;
+    run_blocking(move || {
+        let client = ReqwestSourceHttpClient::new().map_err(|err| err.to_string())?;
+        fetch_signed_update_manifest_with_client(
+            &client,
+            &manifest_url,
+            verifying_key_hex.as_deref(),
+            platform.as_deref(),
+        )
+    })
+    .await
+}
+
+fn ensure_private_updates_dir(data_root: &Path) -> Result<PathBuf, String> {
+    if let Ok(meta) = std::fs::symlink_metadata(data_root) {
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            return Err("App data directory must be a real non-symlink directory.".to_string());
+        }
+    }
+    std::fs::create_dir_all(data_root)
+        .map_err(|err| format!("Failed creating app data directory: {err}"))?;
+
+    let updates_dir = data_root.join("updates");
+    if let Ok(meta) = std::fs::symlink_metadata(&updates_dir) {
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            return Err("App updates directory must be a real non-symlink directory.".to_string());
+        }
+    }
+    std::fs::create_dir_all(&updates_dir)
+        .map_err(|err| format!("Failed creating updates directory: {err}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(&updates_dir, perms)
+            .map_err(|err| format!("Failed setting updates directory permissions: {err}"))?;
+    }
+    std::fs::canonicalize(&updates_dir)
+        .map_err(|err| format!("Failed resolving updates directory: {err}"))
+}
+
+fn stage_plan_with_fetcher(
+    data_root: &Path,
+    fetcher: &dyn DownloadFetcher,
+    plan: &VerifiedUpdatePlan,
+) -> Result<StagedUpdateInstallDto, String> {
+    let updates_dir = ensure_private_updates_dir(data_root)?;
+    let staged =
+        stage_verified_update_download(fetcher, plan, DEFAULT_ALLOWED_UPDATE_HOSTS, &updates_dir)
+            .map_err(|err| redact_local_path_in_error(&err.to_string(), &updates_dir))?;
+    ensure_no_active_flash_for_updater()?;
+
+    let dto = StagedUpdateInstallDto {
+        app_version: staged.app_version.clone(),
+        manifest_version: staged.manifest_version,
+        key_id: staged.key_id.clone(),
+        trust_tier: staged.trust_tier,
+        filename: plan.artifact.filename.clone(),
+        bytes: staged.stage.bytes(),
+        staged_sha256: staged.stage.sha256().to_string(),
+        resumed_from_bytes: staged.resumed_from_bytes,
+        needs_user_confirmation: staged.needs_user_confirmation,
+        staged_ready: true,
+    };
+    let mut guard = shared_staged_update_state()
+        .lock()
+        .map_err(|_| "Staged update state lock poisoned".to_string())?;
+    *guard = Some(staged);
+    Ok(dto)
+}
+
+fn stage_verified_app_update_with_fetcher(
+    data_root: &Path,
+    fetcher: &dyn DownloadFetcher,
+    manifest_json: &str,
+    verifying_key_hex: Option<&str>,
+    platform: Option<&str>,
+    user_confirmed_download: bool,
+) -> Result<StagedUpdateInstallDto, String> {
+    ensure_no_active_flash_for_updater()?;
+    if !user_confirmed_download {
+        return Err(
+            "Explicit user download confirmation is required before staging an update installer."
+                .to_string(),
+        );
+    }
+    let plan =
+        verify_signed_update_manifest_core_checked(manifest_json, verifying_key_hex, platform)?;
+    stage_plan_with_fetcher(data_root, fetcher, &plan)
+}
+
+/// Re-verifies a signed update manifest, streams the OS installer into `<app_local_data>/updates`,
+/// verifies SHA-256 + read-only staging, and retains the staged descriptor server-side.
+#[tauri::command]
+async fn stage_verified_app_update(
+    app: tauri::AppHandle,
+    manifest_json: String,
+    verifying_key_hex: Option<String>,
+    platform: Option<String>,
+    user_confirmed_download: bool,
+) -> Result<StagedUpdateInstallDto, String> {
+    ensure_no_active_flash_for_updater()?;
+    if !user_confirmed_download {
+        return Err(
+            "Explicit user download confirmation is required before staging an update installer."
+                .to_string(),
+        );
+    }
+    let data_root = resolve_app_data_root(&app)?;
+    run_blocking(move || {
+        let fetcher = ReqwestBlockingFetcher::new_with_redirects(
+            DEFAULT_ALLOWED_UPDATE_HOSTS,
+            &[],
+            MAX_SOURCE_REDIRECT_HOPS,
+            8 * 1024 * 1024,
+            true,
+        )
+        .map_err(|err| err.to_string())?;
+        stage_verified_app_update_with_fetcher(
+            &data_root,
+            &fetcher,
+            &manifest_json,
+            verifying_key_hex.as_deref(),
+            platform.as_deref(),
+            user_confirmed_download,
+        )
+    })
+    .await
+}
+
+fn launch_staged_app_update_with_launcher<F>(
+    user_confirmed_install: bool,
+    launcher: F,
+) -> Result<LaunchedUpdateDto, String>
+where
+    F: FnOnce(&Path, bool) -> Result<(), TransportError>,
+{
+    ensure_no_active_flash_for_updater()?;
+    if !user_confirmed_install {
+        return Err(
+            "Explicit user confirmation is required before launching a staged update installer."
+                .to_string(),
+        );
+    }
+
+    let guard = shared_staged_update_state()
+        .lock()
+        .map_err(|_| "Staged update state lock poisoned".to_string())?;
+    let staged = guard.as_ref().ok_or_else(|| {
+        "No verified staged update installer is currently held in memory. Stage an update first."
+            .to_string()
+    })?;
+    let expected_sha = staged.stage.sha256();
+    let expected_bytes = staged.stage.bytes();
+    open_verified_for_flash(staged.stage.path(), expected_sha, Some(expected_bytes))
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), staged.stage.path()))?;
+    open_verified_for_flash(&staged.downloaded_path, expected_sha, Some(expected_bytes))
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), &staged.downloaded_path))?;
+
+    ensure_no_active_flash_for_updater()?;
+    launcher(&staged.downloaded_path, true)
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), &staged.downloaded_path))?;
+
+    let filename = staged
+        .downloaded_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("installer")
+        .to_string();
+    Ok(LaunchedUpdateDto {
+        app_version: staged.app_version.clone(),
+        filename: filename.clone(),
+        staged_sha256: expected_sha.to_string(),
+        launched: true,
+        message: format!("Launched verified OS installer handoff for {filename}."),
+    })
+}
+
+/// Verifies integrity again and hands off the server-held staged installer to the OS opener after explicit consent.
+#[tauri::command]
+fn launch_staged_app_update(user_confirmed_install: bool) -> Result<LaunchedUpdateDto, String> {
+    launch_staged_app_update_with_launcher(user_confirmed_install, launch_verified_update_installer)
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawStep5Progress {
+    #[serde(default)]
+    last_operation: Option<String>,
+    #[serde(default)]
+    last_journal_file: Option<String>,
+    #[serde(default)]
+    last_interrupted_step: Option<String>,
+    #[serde(default)]
+    last_interrupt_safe: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawJournalContext {
+    #[serde(default)]
+    operation_kind: String,
+    #[serde(default)]
+    codename: String,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    stock_version: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawJournalEntry {
+    #[serde(default)]
+    step_id: String,
+    #[serde(default)]
+    phase: String,
+    #[serde(default)]
+    detail: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawExecutionJournal {
+    #[serde(default)]
+    context: Option<RawJournalContext>,
+    #[serde(default)]
+    entries: Vec<RawJournalEntry>,
+}
+
+fn read_bounded_non_symlink_text(path: &Path, max_bytes: usize) -> Result<Option<String>, String> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(redact_local_path_in_error(
+                &format!("Failed inspecting incident context file: {err}"),
+                path,
+            ));
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(redact_local_path_in_error(
+            "Incident context file must be a regular non-symlink file.",
+            path,
+        ));
+    }
+    if meta.len() > max_bytes as u64 {
+        return Err(redact_local_path_in_error(
+            "Incident context file exceeds bounded 2 MiB size limit.",
+            path,
+        ));
+    }
+
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc_o_nofollow());
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|err| redact_local_path_in_error(&format!("Failed opening file: {err}"), path))?;
+    let mut buf = Vec::with_capacity(meta.len().min(max_bytes as u64) as usize);
+    (&mut file)
+        .take((max_bytes + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|err| redact_local_path_in_error(&format!("Failed reading file: {err}"), path))?;
+    if buf.len() > max_bytes {
+        return Err(redact_local_path_in_error(
+            "Incident context file exceeds bounded 2 MiB size limit.",
+            path,
+        ));
+    }
+    String::from_utf8(buf)
+        .map(Some)
+        .map_err(|_| redact_local_path_in_error("Incident context file is not UTF-8.", path))
+}
+
+#[cfg(unix)]
+fn libc_o_nofollow() -> i32 {
+    0o400000
+}
+
+fn is_safe_single_json_filename(name: &str) -> bool {
+    let trimmed = name.trim();
+    !trimmed.is_empty()
+        && !trimmed.contains('/')
+        && !trimmed.contains('\\')
+        && !trimmed.contains("..")
+        && trimmed.ends_with(".json")
+}
+
+fn find_latest_step5_progress_path(data_root: &Path) -> Option<PathBuf> {
+    let candidates = [
+        data_root.join("step5-progress.json"),
+        data_root.join("journals").join("step5-progress.json"),
+        data_root.join("journals").join("step5_ledger.json"),
+    ];
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for candidate in candidates {
+        let Ok(meta) = std::fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            continue;
+        }
+        let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        let replace = best
+            .as_ref()
+            .is_none_or(|(best_time, _)| mtime > *best_time);
+        if replace {
+            best = Some((mtime, candidate));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+fn find_latest_step5_journal_path(
+    data_root: &Path,
+    preferred_name: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(name) = preferred_name.filter(|n| is_safe_single_json_filename(n)) {
+        for dir in [data_root.join("journals"), data_root.to_path_buf()] {
+            let candidate = dir.join(name.trim());
+            if let Ok(meta) = std::fs::symlink_metadata(&candidate) {
+                if !meta.file_type().is_symlink() && meta.file_type().is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for dir in [data_root.join("journals"), data_root.to_path_buf()] {
+        let Ok(dir_meta) = std::fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !(file_name.starts_with("step5-") || file_name.starts_with("step5_"))
+                || !file_name.ends_with(".journal.json")
+            {
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                continue;
+            }
+            let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+            let replace = best.as_ref().is_none_or(|(best_time, best_path)| {
+                mtime > *best_time || (mtime == *best_time && path < *best_path)
+            });
+            if replace {
+                best = Some((mtime, path));
+            }
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+fn scrub_opt_field(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| scrub_diagnostic_text(s, &[]))
+}
+
+fn load_latest_step5_incident_context_in_dir(
+    data_root: &Path,
+) -> Result<LatestStep5IncidentContextDto, String> {
+    let progress = match find_latest_step5_progress_path(data_root) {
+        Some(path) => match read_bounded_non_symlink_text(&path, MAX_STEP5_JOURNAL_BYTES)? {
+            Some(raw) => serde_json::from_str::<RawStep5Progress>(&raw).ok(),
+            None => None,
+        },
+        None => None,
+    };
+
+    let preferred_journal = progress
+        .as_ref()
+        .and_then(|p| p.last_journal_file.as_deref());
+    let journal_path = find_latest_step5_journal_path(data_root, preferred_journal);
+    let (journal_file_label, journal) = match journal_path {
+        Some(path) => {
+            let label = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| scrub_diagnostic_text(n, &[]));
+            let parsed = match read_bounded_non_symlink_text(&path, MAX_STEP5_JOURNAL_BYTES)? {
+                Some(raw) => serde_json::from_str::<RawExecutionJournal>(&raw).ok(),
+                None => None,
+            };
+            (label, parsed)
+        }
+        None => (None, None),
+    };
+
+    if progress.is_none() && journal.is_none() {
+        return Ok(LatestStep5IncidentContextDto::default());
+    }
+
+    let ctx = journal.as_ref().and_then(|j| j.context.as_ref());
+    let codename = scrub_opt_field(ctx.map(|c| c.codename.as_str()));
+    let model = scrub_opt_field(ctx.map(|c| c.model.as_str()));
+    let previous_firmware_version = scrub_opt_field(ctx.and_then(|c| c.stock_version.as_deref()));
+    let operation_kind = scrub_opt_field(
+        ctx.map(|c| c.operation_kind.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| progress.as_ref().and_then(|p| p.last_operation.as_deref())),
+    );
+
+    let entries_slice = journal
+        .as_ref()
+        .map(|j| {
+            let total = j.entries.len();
+            &j.entries[total.saturating_sub(40)..]
+        })
+        .unwrap_or(&[]);
+
+    let journal_entries_redacted = entries_slice
+        .iter()
+        .map(|entry| {
+            let step = scrub_diagnostic_text(entry.step_id.trim(), &[]);
+            let phase = scrub_diagnostic_text(entry.phase.trim(), &[]);
+            let detail = scrub_diagnostic_text(entry.detail.trim(), &[]);
+            if detail.is_empty() {
+                format!("[{step}] ({phase})")
+            } else {
+                format!("[{step}] ({phase}) {detail}")
+            }
+        })
+        .collect::<Vec<_>>();
+
+    let inferred_failing_step = entries_slice
+        .iter()
+        .rev()
+        .find(|entry| {
+            !entry.phase.eq_ignore_ascii_case("completed") && !entry.step_id.trim().is_empty()
+        })
+        .or_else(|| entries_slice.last())
+        .map(|entry| entry.step_id.as_str());
+
+    let failing_step = scrub_opt_field(
+        progress
+            .as_ref()
+            .and_then(|p| p.last_interrupted_step.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .or(inferred_failing_step),
+    );
+
+    Ok(LatestStep5IncidentContextDto {
+        found: true,
+        codename,
+        model,
+        previous_firmware_version,
+        operation_kind,
+        failing_step,
+        last_interrupt_safe: progress.as_ref().is_some_and(|p| p.last_interrupt_safe),
+        journal_file_label,
+        journal_entries_redacted,
+    })
+}
+
+/// Reads and scrubs the latest local Step 5 progress ledger and execution journal for incident reporting.
+#[tauri::command]
+fn get_latest_step5_incident_context(
+    app: tauri::AppHandle,
+) -> Result<LatestStep5IncidentContextDto, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    load_latest_step5_incident_context_in_dir(&data_root)
 }
 
 /// Runs the `v1.0 GA` simulator suite (registry 1.0.0 compat, signed updater, zero-brick beta gate) off the UI thread.
@@ -2053,7 +2684,7 @@ fn run_sim_fleet_family(
     run_sim_fleet_family_core(family, dry_run, test_carrier_block, inject_fault)
 }
 
-/// Runs the full v0.7 Fleet simulator gate suite across Pixel, Motorola, and OnePlus Global.
+/// Runs the full v0.7/Phase D Fleet simulator gate suite across Pixel, Motorola, OnePlus Global, and Xiaomi.
 #[cfg(any(test, feature = "dev-sim"))]
 #[tauri::command]
 fn run_sim_fleet_suite() -> Result<SimFleetSuiteReport, String> {
@@ -2681,7 +3312,9 @@ async fn run_step5_stock_recovery(
     request: Step5ExecutionRequest,
 ) -> Result<Step5WriteExecutionDto, String> {
     let data_root = resolve_app_data_root(&app)?;
+    let flash_lock = ActiveFlashLockGuard::try_acquire()?;
     run_blocking(move || {
+        let _flash_lock = flash_lock;
         let registry = resolve_step5_registry(&request, true)?;
         let transport = step5_write_transport_for_data_root(Some(&data_root))?;
         let host_env = SystemHostEnvironment;
@@ -2700,7 +3333,9 @@ async fn run_step5_guided_execution(
     request: Step5ExecutionRequest,
 ) -> Result<Step5WriteExecutionDto, String> {
     let data_root = resolve_app_data_root(&app)?;
+    let flash_lock = ActiveFlashLockGuard::try_acquire()?;
     run_blocking(move || {
+        let _flash_lock = flash_lock;
         let registry = resolve_step5_registry(&request, true)?;
         let transport = step5_write_transport_for_data_root(Some(&data_root))?;
         let host_env = SystemHostEnvironment;
@@ -2717,7 +3352,9 @@ async fn run_step5_expert_execution(
     request: Step5ExecutionRequest,
 ) -> Result<Step5WriteExecutionDto, String> {
     let data_root = resolve_app_data_root(&app)?;
+    let flash_lock = ActiveFlashLockGuard::try_acquire()?;
     run_blocking(move || {
+        let _flash_lock = flash_lock;
         let registry = resolve_step5_registry(&request, true)?;
         let transport = step5_write_transport_for_data_root(Some(&data_root))?;
         let host_env = SystemHostEnvironment;
@@ -2731,6 +3368,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
     builder.invoke_handler(tauri::generate_handler![
         get_runtime_mode,
         get_step5_progress,
+        get_latest_step5_incident_context,
         get_platform_tools_status,
         install_platform_tools,
         run_sim_scan,
@@ -2768,6 +3406,9 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         generate_incident_triage_report,
         check_registry_format_compatibility,
         verify_signed_update_manifest,
+        fetch_signed_update_manifest,
+        stage_verified_app_update,
+        launch_staged_app_update,
         run_sim_ga_readiness_suite,
     ])
 }
@@ -2777,6 +3418,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
     builder.invoke_handler(tauri::generate_handler![
         get_runtime_mode,
         get_step5_progress,
+        get_latest_step5_incident_context,
         get_platform_tools_status,
         install_platform_tools,
         run_sim_scan,
@@ -2814,6 +3456,9 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         generate_incident_triage_report,
         check_registry_format_compatibility,
         verify_signed_update_manifest,
+        fetch_signed_update_manifest,
+        stage_verified_app_update,
+        launch_staged_app_update,
         run_sim_ga_readiness_suite,
         run_step5_dry_run_preflight,
         run_step5_stock_recovery,
@@ -2827,6 +3472,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
     builder.invoke_handler(tauri::generate_handler![
         get_runtime_mode,
         get_step5_progress,
+        get_latest_step5_incident_context,
         get_platform_tools_status,
         install_platform_tools,
         generate_pairing_qr,
@@ -2850,6 +3496,9 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         generate_incident_triage_report,
         check_registry_format_compatibility,
         verify_signed_update_manifest,
+        fetch_signed_update_manifest,
+        stage_verified_app_update,
+        launch_staged_app_update,
         run_step5_dry_run_preflight,
         run_step5_stock_recovery,
         run_step5_guided_execution,
@@ -2862,6 +3511,7 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
     builder.invoke_handler(tauri::generate_handler![
         get_runtime_mode,
         get_step5_progress,
+        get_latest_step5_incident_context,
         get_platform_tools_status,
         install_platform_tools,
         generate_pairing_qr,
@@ -2885,6 +3535,9 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         generate_incident_triage_report,
         check_registry_format_compatibility,
         verify_signed_update_manifest,
+        fetch_signed_update_manifest,
+        stage_verified_app_update,
+        launch_staged_app_update,
     ])
 }
 
@@ -3412,14 +4065,23 @@ mod tests {
     }
 
     #[test]
-    fn fleet_commands_run_all_three_families_and_per_family_gates_without_hardware_attestation() {
+    fn fleet_commands_run_all_four_families_and_per_family_gates_without_hardware_attestation() {
         let suite = run_sim_fleet_suite().expect("fleet simulator suite should succeed");
-        assert_eq!(suite.families.len(), 3);
+        assert_eq!(suite.families.len(), 4);
         assert!(suite.all_families_passed);
         assert!(!suite.physical_attestation_complete);
         assert_eq!(suite.families[0].family, DeviceFamily::Pixel);
         assert_eq!(suite.families[1].family, DeviceFamily::Motorola);
         assert_eq!(suite.families[2].family, DeviceFamily::OnePlusGlobal);
+        assert_eq!(
+            suite.families[2].unlock_method,
+            BootloaderUnlockMethod::FastbootOemUnlock
+        );
+        assert_eq!(suite.families[3].family, DeviceFamily::Xiaomi);
+        assert_eq!(
+            suite.families[3].unlock_method,
+            BootloaderUnlockMethod::XiaomiCommunityApproval
+        );
         for res in &suite.families {
             assert!(res.all_gates_passed);
             assert!(res.experimental);
@@ -3466,7 +4128,7 @@ mod tests {
         assert_eq!(op_full.family, DeviceFamily::OnePlusGlobal);
         assert_eq!(
             op_full.unlock_method,
-            BootloaderUnlockMethod::FastbootFlashingUnlock
+            BootloaderUnlockMethod::FastbootOemUnlock
         );
         assert_eq!(op_full.lifeline_consecutive_restores, 5);
         assert!(op_full.first_flight_clean_install_verified);
@@ -3486,6 +4148,26 @@ mod tests {
         assert!(op_carrier.carrier_refusal_verified);
         assert!(op_carrier.anti_rollback_refusal_verified);
         assert!(op_carrier.all_gates_passed);
+
+        let xi_full = run_sim_fleet_family(
+            DeviceFamily::Xiaomi,
+            false,
+            false,
+            SimFirstFlightFault::None,
+        )
+        .expect("xiaomi full family gate should succeed");
+        assert_eq!(xi_full.family, DeviceFamily::Xiaomi);
+        assert_eq!(
+            xi_full.unlock_method,
+            BootloaderUnlockMethod::XiaomiCommunityApproval
+        );
+        assert!(xi_full.unlock_guidance_verified);
+        assert!(xi_full.first_flight_clean_install_verified);
+        assert!(xi_full.first_flight_rollback_verified);
+        assert_eq!(xi_full.unrecovered_failures, 0);
+        assert!(xi_full.all_gates_passed);
+        assert!(!xi_full.hardware_attested);
+        assert!(xi_full.experimental);
     }
 
     #[test]
@@ -3634,6 +4316,7 @@ mod tests {
             failing_step: "verify_boot".to_string(),
             symptom: "Loop on /home/qa/IMG_999.img via 192.168.1.99:5555".to_string(),
             sensitive_tokens: vec!["IMG_999".to_string()],
+            ..Default::default()
         };
         assert!(super::generate_incident_triage_report(triage_req.clone()).is_err());
 
@@ -3647,8 +4330,14 @@ mod tests {
         assert!(!triage.json.contains("192.168.1.99"));
     }
 
+    fn updater_test_mutex() -> &'static std::sync::Mutex<()> {
+        static TEST_MUTEX: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        TEST_MUTEX.get_or_init(|| std::sync::Mutex::new(()))
+    }
+
     #[test]
     fn ga_readiness_and_signed_updater_and_registry_compat_commands_fail_closed() {
+        let _guard = updater_test_mutex().lock().expect("updater test mutex");
         let report = tauri::async_runtime::block_on(super::run_sim_ga_readiness_suite())
             .expect("GA readiness simulator passes");
         assert!(report.simulator_ga_passed);
@@ -3806,6 +4495,43 @@ mod tests {
         assert_eq!(status.revision, vault::PLATFORM_TOOLS_REVISION);
         assert_eq!(status.license_terms_url, vault::ANDROID_SDK_TERMS_URL);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(feature = "test-flash"))]
+    #[test]
+    fn default_build_disables_all_writes_and_omits_step5_commands() {
+        let mode = get_runtime_mode();
+        assert!(
+            !mode.real_flash_enabled,
+            "default/nightly desktop builds must report real_flash_enabled == false"
+        );
+
+        let cargo_toml = include_str!("../Cargo.toml");
+        assert!(cargo_toml.contains("default = []"));
+        assert!(cargo_toml.contains("executor = { workspace = true, optional = true }"));
+        assert!(cargo_toml.contains("test-flash = [\"dep:executor\"]"));
+
+        let desktop_lib = include_str!("lib.rs");
+        let marker = "#[cfg(all(not(any(test, feature = \"dev-sim\")), not(feature = \"test-flash\")))]\nfn configure_invoke_handler";
+        let start = desktop_lib
+            .find(marker)
+            .expect("default configure_invoke_handler block must exist");
+        let after_start = &desktop_lib[start..];
+        let end = after_start
+            .find("\n/// Launches")
+            .expect("configure_invoke_handler block terminates before run()");
+        let default_handler_block = &after_start[..end];
+        for forbidden_cmd in [
+            "run_step5_dry_run_preflight",
+            "run_step5_stock_recovery",
+            "run_step5_guided_execution",
+            "run_step5_expert_execution",
+        ] {
+            assert!(
+                !default_handler_block.contains(forbidden_cmd),
+                "default invoke_handler must omit {forbidden_cmd}"
+            );
+        }
     }
 
     struct UsbDiscoveryAndScanMock {
@@ -4283,6 +5009,7 @@ mod tests {
             Fastboot,
             RecoverySideload,
             Booted,
+            BootedStock,
         }
 
         struct ScriptedStep5Transport {
@@ -4297,7 +5024,7 @@ mod tests {
                     TransportAction::AdbDevices => {
                         let line = match cur {
                             MockDevState::RecoverySideload => "STEP5DEV\tsideload usb:1\n",
-                            MockDevState::Booted => {
+                            MockDevState::Booted | MockDevState::BootedStock => {
                                 "STEP5DEV\tdevice usb:1 product:bluejay model:Pixel_6a device:bluejay\n"
                             }
                             MockDevState::Fastboot => "",
@@ -4355,7 +5082,7 @@ mod tests {
                         })
                     }
                     TransportAction::FastbootReboot => {
-                        *self.mode.borrow_mut() = MockDevState::Booted;
+                        *self.mode.borrow_mut() = MockDevState::BootedStock;
                         Ok(CommandOutput {
                             status_code: 0,
                             stdout: String::new(),
@@ -4384,6 +5111,13 @@ mod tests {
                             "ro.product.model" => "Pixel 6a",
                             "ro.boot.hardware.sku" => "GX7AS",
                             "ro.boot.flash.locked" => "0",
+                            "sys.boot_completed" => {
+                                if cur == MockDevState::Booted && self.adb_fail_boot {
+                                    "0"
+                                } else {
+                                    "1"
+                                }
+                            }
                             _ => "",
                         };
                         Ok(CommandOutput {
@@ -4588,6 +5322,11 @@ mod tests {
         assert!(dry.plan.preflight.all_passed);
         assert_eq!(dry.plan.preflight.checks.len(), 8);
         assert!(!dry.plan.commands_planned.is_empty());
+        assert!(dry
+            .plan
+            .commands_planned
+            .iter()
+            .all(|c| !c.reason.trim().is_empty()));
 
         // 2. Expert Lane refuses when 0/5 stock restores & 0 guided installs completed.
         let transport_ok = ScriptedStep5Transport {
@@ -4765,5 +5504,359 @@ mod tests {
 
         assert!(import_raw_getprop_dump_core("").is_err());
         assert!(import_raw_getprop_dump_core("invalid lines").is_err());
+    }
+
+    struct MockManifestHttpClient {
+        response: sources::HttpResponse,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl sources::SourceHttpClient for MockManifestHttpClient {
+        fn get_allowed(
+            &self,
+            url: &str,
+            allowed_hosts: &[&str],
+            allowed_host_suffixes: &[&str],
+            _max_redirects: usize,
+            max_bytes: usize,
+        ) -> Result<sources::HttpResponse, sources::SourceError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vault::validate_https_allowlisted_url_with_suffixes(
+                url,
+                allowed_hosts,
+                allowed_host_suffixes,
+            )
+            .map_err(|err| sources::SourceError::Http(err.to_string()))?;
+            if self.response.body.len() > max_bytes {
+                return Err(sources::SourceError::Http(format!(
+                    "response exceeds {max_bytes} bytes"
+                )));
+            }
+            Ok(self.response.clone())
+        }
+    }
+
+    struct MockInstallerFetcher {
+        bytes: Vec<u8>,
+    }
+
+    impl vault::DownloadFetcher for MockInstallerFetcher {
+        fn fetch_range(
+            &self,
+            _url: &str,
+            offset: u64,
+        ) -> Result<vault::DownloadChunk, vault::VaultError> {
+            let start = offset as usize;
+            if start >= self.bytes.len() {
+                return Ok(vault::DownloadChunk {
+                    bytes: Vec::new(),
+                    eof: true,
+                });
+            }
+            Ok(vault::DownloadChunk {
+                bytes: self.bytes[start..].to_vec(),
+                eof: true,
+            })
+        }
+    }
+
+    #[test]
+    fn active_flash_lock_blocks_updater_and_unconsented_or_tampered_launch_fails_closed() {
+        let _test_guard = updater_test_mutex().lock().expect("updater test mutex");
+        {
+            let mut staged = super::shared_staged_update_state().lock().expect("lock");
+            *staged = None;
+        }
+
+        let installer_bytes = b"VERIFIED_APPIMAGE_TEST_PAYLOAD";
+        let digest = vault::Sha256::digest_hex(installer_bytes);
+        let signer = registry::EphemeralSigningKey::from_seed([0x4du8; 32]);
+        let key_hex = signer.verifying_key().to_hex();
+        let payload = vault::UpdatePayload {
+            release_notes_url: Some(
+                "https://github.com/virtual-atharvv/RomPilot/releases/tag/v1.2.0".to_string(),
+            ),
+            summary: "Guarded update test".to_string(),
+            artifacts: vec![vault::UpdateArtifactEntry {
+                platform: vault::UpdatePlatform::current_host(),
+                filename: "RomPilot_1.2.0_amd64.AppImage".to_string(),
+                url: "https://github.com/virtual-atharvv/RomPilot/releases/download/v1.2.0/RomPilot_1.2.0_amd64.AppImage".to_string(),
+                sha256: digest.clone(),
+                bytes: installer_bytes.len() as u64,
+            }],
+        };
+        let manifest_json = vault::SignedUpdateManifest::sign_with(
+            "updater-lock-test-key",
+            "2026-12-15T00:00:00Z",
+            Some("2099-01-01T00:00:00Z".to_string()),
+            10,
+            vault::UpdateChannel::Stable,
+            "1.2.0",
+            &payload,
+            vault::DEFAULT_ALLOWED_UPDATE_HOSTS,
+            &signer,
+        )
+        .expect("manifest signs")
+        .to_pretty_json()
+        .expect("serialize");
+
+        let root = std::env::temp_dir().join(format!("rp-updater-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create root");
+
+        let mock_http = MockManifestHttpClient {
+            response: sources::HttpResponse {
+                status: 200,
+                headers: Default::default(),
+                body: manifest_json.as_bytes().to_vec(),
+            },
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        };
+        let fetcher = MockInstallerFetcher {
+            bytes: installer_bytes.to_vec(),
+        };
+
+        // Non-allowlisted URL is rejected fail-closed even without active flash.
+        assert!(super::fetch_signed_update_manifest_with_client(
+            &mock_http,
+            "https://evil.example/update.json",
+            None,
+            None,
+        )
+        .is_err());
+
+        // Unconsented download staging must refuse immediately.
+        assert!(super::stage_verified_app_update_with_fetcher(
+            &root,
+            &fetcher,
+            &manifest_json,
+            None,
+            None,
+            false,
+        )
+        .is_err());
+
+        // Acquire active-flash lock cleanly and confirm ALL updater phases fail closed!
+        {
+            let _flash_lock =
+                super::ActiveFlashLockGuard::try_acquire().expect("acquire flash lock");
+            assert!(super::is_active_flash_in_progress());
+            assert!(get_runtime_mode().active_flash_in_progress);
+            // Concurrent lock attempt fails closed cleanly.
+            assert!(super::ActiveFlashLockGuard::try_acquire().is_err());
+
+            let verify_err = super::verify_signed_update_manifest(
+                manifest_json.clone(),
+                Some(key_hex.clone()),
+                None,
+            )
+            .expect_err("verify blocked during active flash");
+            assert!(verify_err.contains("ADR 0013"));
+
+            let before_calls = mock_http.calls.load(std::sync::atomic::Ordering::SeqCst);
+            let fetch_err = super::fetch_signed_update_manifest_with_client(
+                &mock_http,
+                "https://github.com/virtual-atharvv/RomPilot/releases/download/v1.2.0/manifest.json",
+                None,
+                None,
+            )
+            .expect_err("fetch blocked during active flash");
+            assert!(fetch_err.contains("ADR 0013"));
+            assert_eq!(
+                mock_http.calls.load(std::sync::atomic::Ordering::SeqCst),
+                before_calls
+            );
+
+            let stage_err = super::stage_verified_app_update_with_fetcher(
+                &root,
+                &fetcher,
+                &manifest_json,
+                Some(&key_hex),
+                None,
+                true,
+            )
+            .expect_err("stage blocked during active flash");
+            assert!(stage_err.contains("ADR 0013"));
+
+            let launch_err = super::launch_staged_app_update_with_launcher(true, |_, _| Ok(()))
+                .expect_err("launch blocked during active flash");
+            assert!(launch_err.contains("ADR 0013"));
+        }
+        assert!(!super::is_active_flash_in_progress());
+        assert!(!get_runtime_mode().active_flash_in_progress);
+
+        // Construct verified update plan to test server-held staging, consent enforcement, flash lock,
+        // tamper detection, and OS installer handoff in all feature configurations; additionally exercise
+        // full signature -> fetch -> stage when dev-key-override is enabled.
+        let plan = vault::VerifiedUpdatePlan {
+            schema_version: vault::UPDATE_MANIFEST_SCHEMA_VERSION.to_string(),
+            key_id: "updater-lock-test-key".to_string(),
+            trust_tier: registry::TrustTier::CustomKeyUnpinned,
+            channel: vault::UpdateChannel::Stable,
+            app_version: "1.2.0".to_string(),
+            manifest_version: 10,
+            issued_at: "2026-12-15T00:00:00Z".to_string(),
+            expires_at: Some("2099-01-01T00:00:00Z".to_string()),
+            release_notes_url: payload.release_notes_url.clone(),
+            summary: payload.summary.clone(),
+            artifact: payload.artifacts[0].clone(),
+            needs_user_confirmation: true,
+        };
+        #[cfg(feature = "dev-key-override")]
+        {
+            let fetched = super::fetch_signed_update_manifest_with_client(
+                &mock_http,
+                "https://github.com/virtual-atharvv/RomPilot/releases/download/v1.2.0/manifest.json",
+                Some(&key_hex),
+                None,
+            )
+            .expect("dev-key-override fetch & verify succeeds");
+            assert_eq!(fetched.plan.app_version, "1.2.0");
+            let staged_via_manifest = super::stage_verified_app_update_with_fetcher(
+                &root,
+                &fetcher,
+                &manifest_json,
+                Some(&key_hex),
+                None,
+                true,
+            )
+            .expect("dev-key-override stage succeeds");
+            assert!(staged_via_manifest.staged_ready);
+        }
+        let staged_dto =
+            super::stage_plan_with_fetcher(&root, &fetcher, &plan).expect("stage update succeeds");
+        assert!(staged_dto.staged_ready);
+        assert!(staged_dto.needs_user_confirmation);
+        assert_eq!(staged_dto.staged_sha256, digest);
+
+        // 1. Unconsented launch fails closed and never calls launcher.
+        let launcher_called = std::sync::atomic::AtomicBool::new(false);
+        assert!(
+            super::launch_staged_app_update_with_launcher(false, |_, _| {
+                launcher_called.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(!launcher_called.load(std::sync::atomic::Ordering::SeqCst));
+
+        // 2. Active flash lock blocks even consented launch of staged update.
+        {
+            let _flash_lock =
+                super::ActiveFlashLockGuard::try_acquire().expect("reacquire flash lock");
+            let err = super::launch_staged_app_update_with_launcher(true, |_, _| {
+                launcher_called.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            })
+            .expect_err("staged launch blocked while flashing");
+            assert!(err.contains("ADR 0013"));
+            assert!(!launcher_called.load(std::sync::atomic::Ordering::SeqCst));
+        }
+
+        // 3. Consented launch when idle invokes launcher with exact path and consent=true.
+        let launched = super::launch_staged_app_update_with_launcher(true, |path, consent| {
+            launcher_called.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert!(consent);
+            assert_eq!(
+                path.file_name().and_then(|n| n.to_str()),
+                Some("RomPilot_1.2.0_amd64.AppImage")
+            );
+            Ok(())
+        })
+        .expect("consented launch succeeds");
+        assert!(launcher_called.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(launched.launched);
+        assert_eq!(launched.staged_sha256, digest);
+
+        // 4. Tampering with downloaded artifact on disk before launch fails closed via SHA-256 recheck.
+        let downloaded_copy = root.join("updates").join("RomPilot_1.2.0_amd64.AppImage");
+        std::fs::write(&downloaded_copy, b"TAMPERED_PAYLOAD").expect("tamper copy");
+        assert!(super::launch_staged_app_update_with_launcher(true, |_, _| Ok(())).is_err());
+
+        {
+            let mut staged = super::shared_staged_update_state().lock().expect("lock");
+            *staged = None;
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn load_latest_step5_incident_context_scrubs_and_rejects_symlinks() {
+        let root = std::env::temp_dir().join(format!("rp-incident-ctx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let journals_dir = root.join("journals");
+        std::fs::create_dir_all(&journals_dir).expect("create journals");
+
+        // Empty directory returns found=false cleanly.
+        let empty = super::load_latest_step5_incident_context_in_dir(&root).expect("empty ok");
+        assert!(!empty.found);
+
+        std::fs::write(
+            root.join("step5-progress.json"),
+            r#"{
+              "last_operation": "guided_install",
+              "last_journal_file": "step5-guided.journal.json",
+              "last_interrupted_step": "flash_boot",
+              "last_interrupt_safe": true
+            }"#,
+        )
+        .expect("write progress");
+        std::fs::write(
+            journals_dir.join("step5-guided.journal.json"),
+            r#"{
+              "context": {
+                "operation_kind": "guided_install",
+                "codename": "bluejay",
+                "model": "Pixel 6a",
+                "stock_version": "TQ3A.230901.001"
+              },
+              "entries": [
+                {
+                  "step_id": "preflight",
+                  "phase": "completed",
+                  "detail": "Verified /home/elliot/secret/boot.img"
+                },
+                {
+                  "step_id": "flash_boot",
+                  "phase": "started",
+                  "detail": "Timeout talking to 192.168.1.44:5555"
+                }
+              ]
+            }"#,
+        )
+        .expect("write journal");
+
+        let loaded = super::load_latest_step5_incident_context_in_dir(&root).expect("load context");
+        assert!(loaded.found);
+        assert_eq!(loaded.codename.as_deref(), Some("bluejay"));
+        assert_eq!(loaded.model.as_deref(), Some("Pixel 6a"));
+        assert_eq!(
+            loaded.previous_firmware_version.as_deref(),
+            Some("TQ3A.230901.001")
+        );
+        assert_eq!(loaded.failing_step.as_deref(), Some("flash_boot"));
+        assert!(loaded.last_interrupt_safe);
+        assert_eq!(
+            loaded.journal_file_label.as_deref(),
+            Some("step5-guided.journal.json")
+        );
+        assert_eq!(loaded.journal_entries_redacted.len(), 2);
+        assert!(!loaded.journal_entries_redacted[0].contains("elliot"));
+        assert!(!loaded.journal_entries_redacted[1].contains("192.168.1.44"));
+
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(journals_dir.join("step5-guided.journal.json")).expect("rm");
+            std::os::unix::fs::symlink(
+                root.join("step5-progress.json"),
+                journals_dir.join("step5-guided.journal.json"),
+            )
+            .expect("create symlink");
+            let sym_loaded =
+                super::load_latest_step5_incident_context_in_dir(&root).expect("symlink skipped");
+            assert!(sym_loaded.journal_entries_redacted.is_empty());
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

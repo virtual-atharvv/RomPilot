@@ -1,0 +1,8 @@
+pre-device=oriole,raven
+post-build=old/oriole:12
+post-security-patch-level=2020-01-01
+ota-type=BLOCK
+---
+FILE_HASH=
+=malformed
+POWERWASH=1

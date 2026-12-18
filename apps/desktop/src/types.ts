@@ -5,6 +5,7 @@ export interface RuntimeModeDto {
   real_flash_enabled: boolean;
   release_keys_provisioned: boolean;
   update_keys_provisioned: boolean;
+  active_flash_in_progress?: boolean;
 }
 
 export interface PlatformToolsStatus {
@@ -135,9 +136,13 @@ export type UnlockPolicy =
   | { kind: 'requires_vendor_approval'; reason: string }
   | { kind: 'blocked'; reason: string };
 
-export type DeviceFamily = 'pixel' | 'motorola' | 'one_plus_global';
+export type DeviceFamily = 'pixel' | 'motorola' | 'one_plus_global' | 'xiaomi';
 
-export type BootloaderUnlockMethod = 'fastboot_flashing_unlock' | 'motorola_oem_unlock_key';
+export type BootloaderUnlockMethod =
+  | 'fastboot_flashing_unlock'
+  | 'fastboot_oem_unlock'
+  | 'motorola_oem_unlock_key'
+  | 'xiaomi_community_approval';
 
 export interface RomEntry {
   project: string;
@@ -524,6 +529,9 @@ export interface IncidentTriageRequest {
   failing_step: string;
   symptom: string;
   sensitive_tokens: string[];
+  previous_firmware_version?: string | null;
+  device_state?: string | null;
+  journal_entries_redacted?: string[];
 }
 
 export interface IncidentTriageReport {
@@ -541,10 +549,25 @@ export interface IncidentTriageReport {
   bootloader_unlocked: boolean | null;
   failing_step: string;
   symptom: string;
+  previous_firmware_version?: string | null;
+  device_state?: string | null;
+  journal_entries_redacted?: string[];
   scrubbed: boolean;
   summary: string;
   markdown: string;
   json: string;
+}
+
+export interface LatestStep5IncidentContextDto {
+  found: boolean;
+  codename: string | null;
+  model: string | null;
+  previous_firmware_version: string | null;
+  operation_kind: string | null;
+  failing_step: string | null;
+  last_interrupt_safe: boolean;
+  journal_file_label: string | null;
+  journal_entries_redacted: string[];
 }
 
 export interface RegistryCompatibilityReport {
@@ -839,12 +862,39 @@ export interface Step5PreflightReport {
   safe_interrupt_steps: string[];
 }
 
+export interface FetchedUpdateManifestDto {
+  manifest_json: string;
+  plan: VerifiedUpdatePlan;
+}
+
+export interface StagedUpdateInstallDto {
+  app_version: string;
+  manifest_version: number;
+  key_id: string;
+  trust_tier: string;
+  filename: string;
+  bytes: number;
+  staged_sha256: string;
+  resumed_from_bytes: number;
+  needs_user_confirmation: boolean;
+  staged_ready: boolean;
+}
+
+export interface LaunchedUpdateDto {
+  app_version: string;
+  filename: string;
+  staged_sha256: string;
+  launched: boolean;
+  message: string;
+}
+
 export interface Step5DryRunCommandPreview {
   step_id: string;
   interrupt_safe: boolean;
   destructive: boolean;
   program: string;
   redacted_args: string[];
+  reason?: string;
 }
 
 export interface Step5DryRunPlanReport {

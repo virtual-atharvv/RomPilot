@@ -1,0 +1,19 @@
+{
+  "response": [
+    {
+      "date": "2026-12-12",
+      "datetime": 1765500000,
+      "version": "24.0",
+      "files": [
+        {
+          "filename": "lineage-24.0-20261212-nightly-bluejay-signed.zip",
+          "url": "https://mirrorbits.lineageos.org/full/bluejay/20261212/lineage-24.0-20261212-nightly-bluejay-signed.zip",
+          "sha256": "d28a6cd6a02ea1816ca6b7a80e9fafdb2b0bb914db4ccba77b96f201039d433f",
+          "size": 1442246519,
+          "os_sdk_level": 36,
+          "type": "nightly"
+        }
+      ]
+    }
+  ]
+}

@@ -479,6 +479,79 @@ pub fn execute_lifeline_restore(
         )?;
     }
 
+    let verify_boot_step = "lifeline-verify-boot";
+    if journal.latest_phase(verify_boot_step) != Some(StepPhase::PostVerified) {
+        if let Ok(devs) = discover_devices(transport) {
+            let usb_adb: Vec<_> = devs
+                .into_iter()
+                .filter(|d| !d.is_wireless && d.state == DeviceConnectionState::Device)
+                .collect();
+            let booted = if let Some(target_serial) = &config.target {
+                usb_adb.into_iter().find(|d| &d.target == target_serial)
+            } else if usb_adb.len() == 1 {
+                usb_adb.into_iter().next()
+            } else {
+                None
+            };
+            if let Some(dev) = booted {
+                let prop_spec =
+                    CommandSpec::adb_getprop_for(Some(&dev.target), "sys.boot_completed").map_err(
+                        |err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()),
+                    )?;
+                match transport.execute(&prop_spec) {
+                    Ok(out) if out.stdout.trim() == "1" => {
+                        record_phase(
+                            &mut journal,
+                            verify_boot_step,
+                            StepPhase::PostVerified,
+                            "Verified sys.boot_completed=1 over read-only USB ADB".to_string(),
+                            journal_path,
+                        )?;
+                    }
+                    Ok(out) => {
+                        return fail_with_journal(
+                            &mut journal,
+                            verify_boot_step,
+                            format!(
+                                "Post-restore device over USB ADB reported sys.boot_completed='{}' (expected '1')",
+                                out.stdout.trim()
+                            ),
+                            journal_path,
+                        );
+                    }
+                    Err(err) => {
+                        return fail_with_journal(
+                            &mut journal,
+                            verify_boot_step,
+                            format!(
+                                "Failed reading sys.boot_completed over read-only USB ADB: {err}"
+                            ),
+                            journal_path,
+                        );
+                    }
+                }
+            } else {
+                record_phase(
+                    &mut journal,
+                    verify_boot_step,
+                    StepPhase::PostVerified,
+                    "Stock restore rebooted; USB ADB debugging inactive after factory reset"
+                        .to_string(),
+                    journal_path,
+                )?;
+            }
+        } else {
+            record_phase(
+                &mut journal,
+                verify_boot_step,
+                StepPhase::PostVerified,
+                "Stock restore rebooted; USB ADB scan unavailable in fastboot-only mode"
+                    .to_string(),
+                journal_path,
+            )?;
+        }
+    }
+
     Ok(LifelineOutcome::RestoredToStock {
         codename: recipe.codename.clone(),
         stock_version: stock_spec.version.clone(),
@@ -1328,6 +1401,171 @@ mod tests {
         )
         .expect("mismatched journal context returns Refused");
         assert!(matches!(mismatched, LifelineOutcome::Refused { .. }));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lifeline_verifies_target_slot_order_and_post_boot_sys_boot_completed_when_adb_active() {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum PostBootState {
+            Fastboot,
+            Booted,
+        }
+
+        struct AdbPostBootTransport {
+            state: RefCell<PostBootState>,
+            boot_completed_val: &'static str,
+            commands: RefCell<Vec<CommandSpec>>,
+        }
+
+        impl Transport for AdbPostBootTransport {
+            fn execute(&self, spec: &CommandSpec) -> Result<CommandOutput, TransportError> {
+                self.commands.borrow_mut().push(spec.clone());
+                let cur = *self.state.borrow();
+                match spec.action_kind() {
+                    TransportAction::FastbootDevices => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: if cur == PostBootState::Fastboot {
+                            "BLUEJAYUSB01\tfastboot\n".to_string()
+                        } else {
+                            String::new()
+                        },
+                        stderr: String::new(),
+                    }),
+                    TransportAction::FastbootGetvar => {
+                        let var = spec.fastboot_var_name().unwrap_or("");
+                        let val = match var {
+                            "product" => Some("bluejay"),
+                            "unlocked" => Some("yes"),
+                            "current-slot" => Some("a"),
+                            "anti" => Some("2"),
+                            "is-userspace" => Some("no"),
+                            "hw-revision" => Some("GX7AS"),
+                            _ => None,
+                        };
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: val.map(|v| format!("{var}: {v}\n")).unwrap_or_default(),
+                        })
+                    }
+                    TransportAction::FastbootFlashPartition
+                    | TransportAction::FastbootSetActive => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: String::new(),
+                        stderr: "OKAY\n".to_string(),
+                    }),
+                    TransportAction::FastbootReboot => {
+                        *self.state.borrow_mut() = PostBootState::Booted;
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: "Rebooting\n".to_string(),
+                        })
+                    }
+                    TransportAction::AdbDevices => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: if cur == PostBootState::Booted {
+                            "List of devices attached\nBLUEJAYUSB01\tdevice usb:1\n".to_string()
+                        } else {
+                            "List of devices attached\n".to_string()
+                        },
+                        stderr: String::new(),
+                    }),
+                    TransportAction::AdbGetprop => {
+                        let key = spec.args().last().map(String::as_str).unwrap_or("");
+                        let val = if key == "sys.boot_completed" {
+                            self.boot_completed_val
+                        } else {
+                            ""
+                        };
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: format!("{val}\n"),
+                            stderr: String::new(),
+                        })
+                    }
+                    _ => Err(TransportError::NonZeroExit {
+                        program: spec.program().binary_name().to_string(),
+                        code: 1,
+                        stderr: "unexpected".to_string(),
+                    }),
+                }
+            }
+        }
+
+        let dir = temp_dir("postboot-check");
+        let registry = setup_stock_fixture(&dir);
+        let cfg = LifelineRestoreConfig {
+            erasure_consent_granted: true,
+            dry_run: false,
+            target: None,
+            allow_adb_reboot_to_bootloader: false,
+        };
+
+        let ok_transport = AdbPostBootTransport {
+            state: RefCell::new(PostBootState::Fastboot),
+            boot_completed_val: "1",
+            commands: RefCell::new(Vec::new()),
+        };
+        let ok_out = execute_lifeline_restore(
+            &ok_transport,
+            &registry,
+            "bluejay",
+            "Pixel 6a",
+            Some("GX7AS"),
+            &dir,
+            &cfg,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("lifeline post-boot verify passes");
+        assert!(matches!(
+            ok_out,
+            LifelineOutcome::RestoredToStock {
+                ref active_slot,
+                ..
+            } if active_slot.as_deref() == Some("b")
+        ));
+        let cmds = ok_transport.commands.borrow();
+        let set_active_idx = cmds
+            .iter()
+            .position(|c| c.action_kind() == TransportAction::FastbootSetActive)
+            .expect("set_active executed");
+        let reboot_idx = cmds
+            .iter()
+            .position(|c| c.action_kind() == TransportAction::FastbootReboot)
+            .expect("reboot executed");
+        let boot_prop_idx = cmds
+            .iter()
+            .position(|c| {
+                c.action_kind() == TransportAction::AdbGetprop
+                    && c.args().last().map(String::as_str) == Some("sys.boot_completed")
+            })
+            .expect("sys.boot_completed checked");
+        assert!(set_active_idx < reboot_idx);
+        assert!(reboot_idx < boot_prop_idx);
+
+        // If ADB returns sys.boot_completed=0, Lifeline reports Refused on boot verify.
+        let bad_transport = AdbPostBootTransport {
+            state: RefCell::new(PostBootState::Fastboot),
+            boot_completed_val: "0",
+            commands: RefCell::new(Vec::new()),
+        };
+        let bad_out = execute_lifeline_restore(
+            &bad_transport,
+            &registry,
+            "bluejay",
+            "Pixel 6a",
+            Some("GX7AS"),
+            &dir,
+            &cfg,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("bad boot_completed returns Refused");
+        assert!(matches!(bad_out, LifelineOutcome::Refused { .. }));
 
         let _ = fs::remove_dir_all(&dir);
     }

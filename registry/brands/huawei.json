@@ -1,0 +1,25 @@
+{
+  "format_version": "1.0.0",
+  "brand": "huawei",
+  "display_name": "Huawei",
+  "aliases": [],
+  "status": "discontinued",
+  "unlock_method": "vendor_tool_discontinued",
+  "summary": "Huawei permanently discontinued official bootloader unlock code generation on May 24, 2018 and closed the legacy portal in July 2018 (UnlockBlocked under S10; no paid or exploit workarounds).",
+  "os_scope": "New device launches from 2018-05-24 onward (legacy portal closed July 2018)",
+  "carrier_restrictions": [],
+  "prerequisites": [],
+  "notes": "Under safety invariant S10, RomPilot refuses paid or exploit unlock workarounds.",
+  "provenance": [
+    {
+      "fact": "Huawei halted official bootloader unlock code generation for new device launches on May 24, 2018 and shut down the legacy unlock code portal in July 2018.",
+      "source_url": "https://consumer.huawei.com/en/community/details/Unlock-HUAWEI-bootloader/topicId-153194/",
+      "retrieved_at": "2026-12-18"
+    },
+    {
+      "fact": "Huawei consumer community announcement confirming permanent bootloader unlock service discontinuation.",
+      "source_url": "https://consumer.huawei.com/en/community/details/topicId-144381/",
+      "retrieved_at": "2026-12-18"
+    }
+  ]
+}

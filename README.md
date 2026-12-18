@@ -101,7 +101,9 @@ Unlockability is decided by the phone maker, model, region and carrier, and **ev
 | Samsung (One UI 8 and later) | No | Option removed, according to press reports |
 | Huawei, Honor, ASUS, vivo, iQOO | No | No public unlock programme |
 
-An unlockable phone still needs a maintained ROM. This table describes the market, **not** RomPilot's production-trusted devices: none are signed yet (`registry/recipes/` holds `3` unsigned `experimental: true` drafts awaiting the owner's offline key ceremony and hardware attestation).
+An unlockable phone still needs a maintained ROM. This table describes the market, **not** RomPilot's production-trusted devices: none are signed yet (`registry/recipes/` holds `4` unsigned `experimental: true` drafts — `bluejay`, `dubai`, `kebab`, `cupid` — plus `5` brand unlock-policy records in `registry/brands/` awaiting the owner's offline key ceremony and hardware attestation).
+
+**Download & builds:** Check [GitHub Releases](https://github.com/virtual-atharvv/RomPilot/releases) and the unsigned [`nightly` pre-release](https://github.com/virtual-atharvv/RomPilot/releases/tag/nightly) (both default/`Nightly` desktop builds compile with `real_flash_enabled: false` and attach **CanIFlash** [`apps/android-scout`](apps/android-scout/README.md); [`test-flash`](.github/workflows/test-flash-build.yml) test builds are strictly manual prereleases). See [`docs/guides/user-guide-en.md`](docs/guides/user-guide-en.md) and [`docs/guides/user-guide-hi.md`](docs/guides/user-guide-hi.md).
 
 ## Safety promises
 
@@ -119,7 +121,7 @@ The full set (S1 to S12) is in [`roadmap.md`](roadmap.md#2-safety-invariants-nev
 
 ## Roadmap
 
-**Current focus (Step 5 Test-Build Software Ready; Physical Hardware & Owner Gates Pending):** Software for stabilization (`docs/next/01_STABILIZE.md`), wired USB debugging (`02A_WIRED_DEBUGGING.md`), local ROM inspection (`03_DROP_AND_CHECK.md`), official HTTPS ROM sources + Telegram Path B verification (`04_ROM_SOURCES.md`), and the opt-in `test-flash` Step 5 preflight/dry-run/execution gating (`05_REAL_FLASH.md`) is built on desktop/Rust (`default`/`Nightly` builds keep flashing disabled), with `2/10` real devices read-only scanned (`RMX5030` & `SM-T225`/`gta7lite` on Linux). Physical Step 5 flash trials (`5/5` stock restores + `20/20` installs) and owner exit gates remain **not verified** until offline keys (`Task 3`), clean Windows verification (`Task 4`), `Protect main` ruleset (`Task 6`), `< Android 11` / dual USB+Wi-Fi hardware checks, and the `10`-phone + reference-phone hardware gates pass. **First useful release:** read-only USB/Wi-Fi Scout, `platform-tools` setup, and offline Drop & Check / ROM source verification that cannot brick anything.
+**Current focus (Phases B–G Software & CI Build-Complete on `pvt`; Hardware Testing Parked):** All buildable software, bilingual end-user/developer flows, security hardening (`fuzz/`, `deny.toml`, SBOMs, SHA-pinned workflows, tightened Tauri capabilities/CSP), custom active-flash-locked updater, package manifest generators, and `4` unsigned primary-source recipe drafts (`bluejay`, `dubai`, `kebab`, `cupid`) from [`docs/next/BUILD_README.md`](docs/next/BUILD_README.md) are built on `pvt` (`default` and `Nightly` builds keep device writes disabled with `real_flash_enabled: false`). All physical hardware, live-network, Windows clean-PC, external audit (`V1`–`V17`), and owner items (`O1`–`O10`) remain open and parked (`2/10` real devices scanned: `RMX5030` & `SM-T225`/`gta7lite` on Linux; `0` real phones flashed).
 
 | Version / Step | Name | Delivers | Actual Verified State (`0` Real Phones Flashed) |
 |---|---|---|---|
@@ -168,8 +170,11 @@ Code, device testing, documentation and Hindi translation all help. Start with [
 | [`docs/security/repo-settings.md`](docs/security/repo-settings.md) | Import guide & verification command for `.github/rulesets/protect-main.json` |
 | [`docs/publishers/README.md`](docs/publishers/README.md) | Maintainer onboarding, `rompilot.json` signing, & key revocation guide |
 | [`docs/validation/interview-script.md`](docs/validation/interview-script.md) | `06_STARTUP_PLAN.md` validation sprint kit (15 interviews, 30-file tracker, outreach copy) |
-| [`docs/security/threat-model.md`](docs/security/threat-model.md) | Trust boundaries & STRIDE threat model (`v0.8 Armor`) |
+| [`docs/security/threat-model.md`](docs/security/threat-model.md) | Trust boundaries (`T1`–`T10`) & STRIDE threat model (`v0.8 Armor`) |
 | [`docs/security/signing-and-notarisation.md`](docs/security/signing-and-notarisation.md) | Installer signing, notarisation & build provenance guide |
+| [`docs/guides/user-guide-en.md`](docs/guides/user-guide-en.md) / [`hi`](docs/guides/user-guide-hi.md) | End-user setup, cables/drivers, erasure scope & backup guide (EN & हिन्दी) |
+| [`docs/guides/write-engine-coverage.md`](docs/guides/write-engine-coverage.md) | Typed write-engine action coverage, `interrupt_safe` matrix & isolation model |
+| [`docs/guides/release-checklist-and-rollback.md`](docs/guides/release-checklist-and-rollback.md) | Release checklist, immutable-tag fix-forward rollback & packaging manifests guide |
 | [`docs/guides/v0.9-public-beta.md`](docs/guides/v0.9-public-beta.md) | Public beta bilingual UI & opt-in success-rate guide (`v0.9`) |
 | [`docs/guides/v0.9-incident-playbook.md`](docs/guides/v0.9-incident-playbook.md) | P0–P2 incident response & stock recovery playbook (`v0.9`) |
 | [`docs/guides/v1.0-ga-readiness.md`](docs/guides/v1.0-ga-readiness.md) | Frozen `1.0.0` registry contract, signed auto-updater & GA readiness gate (`v1.0`) |

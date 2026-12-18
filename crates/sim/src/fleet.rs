@@ -57,7 +57,7 @@ pub struct SimFleetFamilyGateResult {
     pub summary: String,
 }
 
-/// Multi-family verification report covering Pixel, Motorola, and OnePlus Global in `crates/sim`.
+/// Multi-family verification report covering Pixel, Motorola, OnePlus Global, and Xiaomi in `crates/sim`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SimFleetSuiteReport {
     pub families: Vec<SimFleetFamilyGateResult>,
@@ -131,7 +131,7 @@ pub(crate) fn family_spec(family: DeviceFamily) -> FamilySpec {
             codename: "sim-op-global",
             model: "RomPilot Sim OnePlus Global",
             sku: "SIM-OP-GLOBAL",
-            unlock_method: BootloaderUnlockMethod::FastbootFlashingUnlock,
+            unlock_method: BootloaderUnlockMethod::FastbootOemUnlock,
             blocked_carriers: &["tmo"],
             allowed_regions: &["GLOBAL", "IN", "EU"],
             blocked_project_ids: &["SIM_OP_TMO", "SIM_OP_CN"],
@@ -144,6 +144,25 @@ pub(crate) fn family_spec(family: DeviceFamily) -> FamilySpec {
             project_ok: "SIM_OP_GLOBAL",
             project_blocked: "SIM_OP_TMO",
             serial: "SIMFLEETOP01",
+        },
+        DeviceFamily::Xiaomi => FamilySpec {
+            family,
+            codename: "sim-xiaomi-fleet",
+            model: "RomPilot Sim Xiaomi",
+            sku: "SIM-XI-GLOBAL",
+            unlock_method: BootloaderUnlockMethod::XiaomiCommunityApproval,
+            blocked_carriers: &["vzw"],
+            allowed_regions: &["GLOBAL", "EEA", "IN"],
+            blocked_project_ids: &["SIM_XI_CN"],
+            rom_boot_partitions: &["boot", "vendor_boot", "dtbo"],
+            stock_partitions: &["boot", "vendor_boot", "dtbo"],
+            carrier_ok: "",
+            carrier_blocked: "vzw",
+            region_ok: "GLOBAL",
+            region_bad: "CN",
+            project_ok: "SIM_XI_GLOBAL",
+            project_blocked: "SIM_XI_CN",
+            serial: "SIMFLEETXI01",
         },
     }
 }
@@ -310,6 +329,13 @@ impl Transport for SimFleetTransport {
                     "ro.boot.project_name" => self.project_name.clone(),
                     "ro.boot.hwc" => self.region.clone(),
                     "ro.serialno" | "ro.boot.serialno" => self.spec.serial.to_string(),
+                    "sys.boot_completed" => {
+                        if stage == FleetStage::BootedCustomRom && self.fail_boot_after_write {
+                            "0".to_string()
+                        } else {
+                            "1".to_string()
+                        }
+                    }
                     _ => String::new(),
                 };
                 Ok(CommandOutput {
@@ -408,20 +434,36 @@ impl Transport for SimFleetTransport {
             TransportAction::FastbootOemUnlock => {
                 if stage != FleetStage::Fastboot
                     || !self.oem_unlock_allowed
-                    || self.spec.unlock_method != BootloaderUnlockMethod::MotorolaOemUnlockKey
+                    || !matches!(
+                        self.spec.unlock_method,
+                        BootloaderUnlockMethod::MotorolaOemUnlockKey
+                            | BootloaderUnlockMethod::FastbootOemUnlock
+                    )
                 {
                     return Err(TransportError::NonZeroExit {
                         program: "fastboot".to_string(),
                         code: 1,
-                        stderr: "oem unlock not permitted".to_string(),
+                        stderr: "vendor unlock not permitted".to_string(),
                     });
                 }
-                let supplied_key = cmd.args().last().map(String::as_str).unwrap_or("");
-                if supplied_key != SYNTHETIC_MOTO_UNLOCK_KEY {
+                let has_key = cmd
+                    .redacted_display_args()
+                    .iter()
+                    .any(|arg| arg == "[REDACTED_KEY]");
+                if self.spec.unlock_method == BootloaderUnlockMethod::MotorolaOemUnlockKey {
+                    let supplied_key = cmd.args().last().map(String::as_str).unwrap_or("");
+                    if !has_key || supplied_key != SYNTHETIC_MOTO_UNLOCK_KEY {
+                        return Err(TransportError::NonZeroExit {
+                            program: "fastboot".to_string(),
+                            code: 1,
+                            stderr: "Unlock key invalid".to_string(),
+                        });
+                    }
+                } else if has_key {
                     return Err(TransportError::NonZeroExit {
                         program: "fastboot".to_string(),
                         code: 1,
-                        stderr: "Unlock key invalid".to_string(),
+                        stderr: "Flagless unlock does not accept a key argument".to_string(),
                     });
                 }
                 guard.unlocked = true;
@@ -431,7 +473,7 @@ impl Transport for SimFleetTransport {
                     stderr: "OKAY\n".to_string(),
                 })
             }
-            TransportAction::FastbootFlashPartition => {
+            TransportAction::FastbootFlashPartition | TransportAction::FastbootFlashVbmeta => {
                 if stage != FleetStage::Fastboot || !guard.unlocked {
                     return Err(TransportError::Disconnected);
                 }
@@ -562,7 +604,14 @@ pub(crate) fn setup_family_fixtures(
             RecipeActionKind::RebootBootloader,
             RecipeActionKind::VerifyBoot,
         ],
-        unlock_policy: UnlockPolicy::Allowed,
+        unlock_policy: match spec.unlock_method {
+            BootloaderUnlockMethod::XiaomiCommunityApproval => {
+                UnlockPolicy::RequiresVendorApproval {
+                    reason: "Xiaomi HyperOS requires Xiaomi Community (Global) approval under daily GMT+8 quotas, a >= 30-day Mi Account, mobile-data binding, and official Mi Unlock Tool.".to_string(),
+                }
+            }
+            _ => UnlockPolicy::Allowed,
+        },
         stock_restore: Some(StockRestoreSpec {
             version: format!("{}-stock-sim", spec.codename),
             min_anti_rollback: Some(2),
@@ -726,7 +775,9 @@ pub(crate) fn base_ff_config(
 ) -> FirstFlightConfig {
     let moto_key = match spec.unlock_method {
         BootloaderUnlockMethod::MotorolaOemUnlockKey => Some(SYNTHETIC_MOTO_UNLOCK_KEY.to_string()),
-        BootloaderUnlockMethod::FastbootFlashingUnlock => None,
+        BootloaderUnlockMethod::FastbootFlashingUnlock
+        | BootloaderUnlockMethod::FastbootOemUnlock
+        | BootloaderUnlockMethod::XiaomiCommunityApproval => None,
     };
     FirstFlightConfig {
         project: "SimOS-Fleet".to_string(),
@@ -913,7 +964,25 @@ fn verify_unlock_guidance_gate(
                     .any(|c| c.action_kind() == TransportAction::FastbootOemGetUnlockData)
                     && instructions
                         .iter()
-                        .any(|line| line.contains("Motorola") && line.contains("redacted")))
+                        .any(|line| line.contains("Motorola") && line.contains("redacted"))
+                    && instructions
+                        .iter()
+                        .any(|line| line.contains("unlock-your-device-a")))
+            } else if spec.unlock_method == BootloaderUnlockMethod::XiaomiCommunityApproval {
+                Ok(t.commands().iter().all(|c| c.is_read_only())
+                    && instructions
+                        .iter()
+                        .any(|line| line.contains("Xiaomi Community"))
+                    && instructions
+                        .iter()
+                        .any(|line| line.contains("https://en.miui.com/unlock/")))
+            } else if spec.unlock_method == BootloaderUnlockMethod::FastbootOemUnlock {
+                Ok(instructions
+                    .iter()
+                    .any(|line| line.contains("Unlock the bootloader"))
+                    && instructions
+                        .iter()
+                        .any(|line| line.contains("copy-partitions")))
             } else {
                 Ok(instructions
                     .iter()
@@ -1086,10 +1155,14 @@ fn run_sim_fleet_family_in_dir(
         let oem_ok = inject_fault != SimFirstFlightFault::OemUnlockDisabled;
         let drop_side = inject_fault == SimFirstFlightFault::UsbDropDuringSideload;
         let fail_boot = inject_fault == SimFirstFlightFault::BootVerifyFailsRecoverToStock;
+        let requires_external_unlock =
+            spec.unlock_method == BootloaderUnlockMethod::XiaomiCommunityApproval;
+        let start_locked =
+            inject_fault == SimFirstFlightFault::OemUnlockDisabled || !requires_external_unlock;
         let t = SimFleetTransport::new(
             family_spec(family),
             FleetTransportOpts {
-                start_locked: true,
+                start_locked,
                 oem_unlock_allowed: oem_ok,
                 drop_next_sideload: drop_side,
                 fail_boot_after_write: fail_boot,
@@ -1223,10 +1296,12 @@ fn run_sim_fleet_family_in_dir(
         Err(ExecutorError::ConsentRequired)
     );
 
+    let requires_external_unlock =
+        spec.unlock_method == BootloaderUnlockMethod::XiaomiCommunityApproval;
     let clean_t = SimFleetTransport::new(
         family_spec(family),
         FleetTransportOpts {
-            start_locked: true,
+            start_locked: !requires_external_unlock,
             ..Default::default()
         },
     );
@@ -1247,16 +1322,17 @@ fn run_sim_fleet_family_in_dir(
         clean_out,
         FirstFlightOutcome::Installed {
             ref boot_partitions_written,
-            unlocked_during_run: true,
+            unlocked_during_run,
             ..
         } if boot_partitions_written.len() == spec.rom_boot_partitions.len()
+            && unlocked_during_run == !requires_external_unlock
     );
 
     let j_ff_drop = temp_dir.join(format!("ff-drop-{}.json", spec.codename));
     let drop_t = SimFleetTransport::new(
         family_spec(family),
         FleetTransportOpts {
-            start_locked: true,
+            start_locked: !requires_external_unlock,
             drop_next_sideload: true,
             ..Default::default()
         },
@@ -1300,7 +1376,7 @@ fn run_sim_fleet_family_in_dir(
     let rb_t = SimFleetTransport::new(
         family_spec(family),
         FleetTransportOpts {
-            start_locked: true,
+            start_locked: !requires_external_unlock,
             fail_boot_after_write: true,
             ..Default::default()
         },
@@ -1366,7 +1442,7 @@ fn run_sim_fleet_family_in_dir(
     })
 }
 
-/// Runs the full v0.7 Fleet multi-family simulator suite across Pixel, Motorola, and OnePlus Global.
+/// Runs the full v0.7/Phase D Fleet multi-family simulator suite across Pixel, Motorola, OnePlus Global, and Xiaomi.
 pub fn run_sim_fleet_suite() -> Result<SimFleetSuiteReport, String> {
     let families = vec![
         run_sim_fleet_family(DeviceFamily::Pixel, false, false, SimFirstFlightFault::None)?,
@@ -1382,6 +1458,12 @@ pub fn run_sim_fleet_suite() -> Result<SimFleetSuiteReport, String> {
             false,
             SimFirstFlightFault::None,
         )?,
+        run_sim_fleet_family(
+            DeviceFamily::Xiaomi,
+            false,
+            false,
+            SimFirstFlightFault::None,
+        )?,
     ];
 
     let all_families_passed = families.iter().all(|f| f.all_gates_passed);
@@ -1392,7 +1474,7 @@ pub fn run_sim_fleet_suite() -> Result<SimFleetSuiteReport, String> {
         all_families_passed,
         physical_attestation_complete,
         attestation_note:
-            "Simulator gates passed across Pixel, Motorola, and OnePlus Global (0 physical units attested per family; hardware_attested=false, experimental=true)."
+            "Simulator gates passed across Pixel, Motorola, OnePlus Global, and Xiaomi (0 physical units attested per family; hardware_attested=false, experimental=true)."
                 .to_string(),
     })
 }
@@ -1406,7 +1488,7 @@ mod tests {
     #[test]
     fn fleet_suite_passes_all_per_family_gates_and_marks_physical_attestation_incomplete() {
         let report = run_sim_fleet_suite().expect("fleet simulator suite should succeed");
-        assert_eq!(report.families.len(), 3);
+        assert_eq!(report.families.len(), 4);
         assert!(report.all_families_passed);
         assert!(!report.physical_attestation_complete);
 
@@ -1438,6 +1520,16 @@ mod tests {
             BootloaderUnlockMethod::MotorolaOemUnlockKey
         );
         assert_eq!(report.families[2].family, DeviceFamily::OnePlusGlobal);
+        assert_eq!(
+            report.families[2].unlock_method,
+            BootloaderUnlockMethod::FastbootOemUnlock
+        );
+        assert_eq!(report.families[3].family, DeviceFamily::Xiaomi);
+        assert_eq!(report.families[3].codename, "sim-xiaomi-fleet");
+        assert_eq!(
+            report.families[3].unlock_method,
+            BootloaderUnlockMethod::XiaomiCommunityApproval
+        );
     }
 
     #[test]
@@ -1446,6 +1538,7 @@ mod tests {
             DeviceFamily::Pixel,
             DeviceFamily::Motorola,
             DeviceFamily::OnePlusGlobal,
+            DeviceFamily::Xiaomi,
         ] {
             let dry = run_sim_fleet_family(family, true, false, SimFirstFlightFault::None)
                 .expect("family dry run succeeds");
@@ -1458,6 +1551,12 @@ mod tests {
             assert!(blocked.all_gates_passed);
             assert!(blocked.carrier_refusal_verified);
             assert!(blocked.anti_rollback_refusal_verified);
+
+            let oem_guide =
+                run_sim_fleet_family(family, false, false, SimFirstFlightFault::OemUnlockDisabled)
+                    .expect("family locked/oem-disabled guidance succeeds");
+            assert!(oem_guide.all_gates_passed);
+            assert!(oem_guide.unlock_guidance_verified);
 
             let rollback = run_sim_fleet_family(
                 family,

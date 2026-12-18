@@ -1,0 +1,4 @@
+# Valid fastboot bundle requirements
+require board=bluejay|bluejay-proto
+require version-bootloader=bluejay-1.2
+require version-baseband=g5123b-10

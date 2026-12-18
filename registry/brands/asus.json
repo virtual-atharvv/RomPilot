@@ -1,0 +1,21 @@
+{
+  "format_version": "1.0.0",
+  "brand": "asus",
+  "display_name": "ASUS",
+  "aliases": [],
+  "status": "discontinued",
+  "unlock_method": "vendor_tool_discontinued",
+  "summary": "ASUS officially discontinued its bootloader Unlock Device Tool for EOL products and provides no unlock tools on 2024+ Zenfone and ROG Phone models (UnlockBlocked under S10).",
+  "os_scope": "EOL Zenfone & ROG Phone products and all 2024+ models",
+  "carrier_restrictions": [],
+  "prerequisites": [],
+  "notes": "Official ASUS Zentalk announcement confirms Unlock Device Tool discontinuation for EOL products and absence of unlock tools on 2024+ models.",
+  "provenance": [
+    {
+      "fact": "Official ASUS Zentalk announcement confirms bootloader Unlock Device Tool discontinuation for EOL products and absence of unlock tools on 2024+ models.",
+      "source_url": "https://zentalk.asus.com/t5/zenfone-10/release-bootloader-unlock-tool-discontinuation-products-eol/td-p/500937",
+      "retrieved_at": "2026-12-18",
+      "retrieval_note": "zentalk.asus.com returned HTTP 403 to non-browser HTTP on 2026-12-18; canonical Zentalk announcement URL resolved from search index per ADR 0012."
+    }
+  ]
+}

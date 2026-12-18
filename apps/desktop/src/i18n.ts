@@ -168,6 +168,117 @@ export interface TranslationDictionary {
   step5ExpertPrivacyWarning: string;
   platformToolsShowDetailsButton: string;
   platformToolsHideDetailsButton: string;
+  topbarPreAlphaBadge: string;
+  topbarProbeBadge: string;
+  topbarFlashDisabledBadge: string;
+  topbarFlashTestBadge: string;
+  workspaceNavLabel: string;
+  wizardTitle: string;
+  wizardSubtitle: string;
+  wizardProgressCount: string;
+  wizardStep1Title: string;
+  wizardStep1Hint: string;
+  wizardStep2Title: string;
+  wizardStep2Hint: string;
+  wizardStep3Title: string;
+  wizardStep3Hint: string;
+  wizardStep4Title: string;
+  wizardStep4Hint: string;
+  wizardStatusDone: string;
+  wizardStatusPending: string;
+  wizardJumpNextButton: string;
+  wizardOpenStepButton: string;
+  wizardHideButton: string;
+  wizardShowButton: string;
+  wizardAllDoneNotice: string;
+  platformToolsInstalledBadge: string;
+  platformToolsNotInstalledBadge: string;
+  platformToolsTestFlashBadge: string;
+  platformToolsReleaseKeysLabel: string;
+  platformToolsKeysPinned: string;
+  platformToolsKeysUnprovisioned: string;
+  platformToolsRecheckButton: string;
+  platformToolsRefreshStatusButton: string;
+  platformToolsTermsLinkPrefix: string;
+  platformToolsUnprovisionedSummary: string;
+  connectAutoPollPill: string;
+  connectScanButton: string;
+  connectScanningButton: string;
+  connectUsbFastbootButton: string;
+  connectInspectingUsbButton: string;
+  connectSimScanButton: string;
+  connectAdbDevicesHeading: string;
+  connectMdnsServicesHeading: string;
+  connectEvidenceHeading: string;
+  connectWarningsHeading: string;
+  connectExportReportHeading: string;
+  connectPairQrHeading: string;
+  connectGenerateQrButton: string;
+  connectPairQrButton: string;
+  connectPairCodeHeading: string;
+  connectPairCodeButton: string;
+  connectFillSimButton: string;
+  sourcesFeedsHeading: string;
+  dropCheckGuidedAllowed: string;
+  dropCheckExpertOnly: string;
+  dropCheckRefused: string;
+  oracleSectionSubheading: string;
+  oracleBundleJsonLabel: string;
+  oracleVerifyButton: string;
+  oracleVerifyingButton: string;
+  vaultVerifySectionHeading: string;
+  vaultFilePathLabel: string;
+  vaultExpectedShaLabel: string;
+  vaultVerifyButton: string;
+  updaterHttpsUrlLabel: string;
+  updaterFetchUrlButton: string;
+  updaterFetchingUrlButton: string;
+  updaterPlanVerifiedNotice: string;
+  updaterConfirmDownloadLabel: string;
+  updaterStageButton: string;
+  updaterStagingButton: string;
+  updaterStagedReadyNotice: string;
+  updaterConfirmInstallLabel: string;
+  updaterLaunchButton: string;
+  updaterLaunchingButton: string;
+  updaterActiveFlashBlockedNotice: string;
+  diagBundleHeading: string;
+  diagBundleDescription: string;
+  diagOptInLabel: string;
+  diagOptInConsentRequired: string;
+  diagPreviewButton: string;
+  diagBuildingButton: string;
+  diagDownloadJsonButton: string;
+  diagDownloadMarkdownButton: string;
+  diagCopyButton: string;
+  diagTabJson: string;
+  diagTabMarkdown: string;
+  diagOfflineOnlyPill: string;
+  incidentPrefillButton: string;
+  incidentPrefillingButton: string;
+  incidentPrefilledStatus: string;
+  incidentPrefillNoneStatus: string;
+  incidentPrevFirmwareLabel: string;
+  incidentPrevFirmwarePlaceholder: string;
+  incidentDeviceStateLabel: string;
+  incidentJournalPreviewHeading: string;
+  incidentJournalEmpty: string;
+  step5LaneContextHeading: string;
+  step5IdentityConfigHeading: string;
+  step5TargetConsentHeading: string;
+  step5PreflightVerdictHeading: string;
+  step5DryRunPlanHeading: string;
+  step5CommandReasonLabel: string;
+  step5JournalHeading: string;
+  step5DownloadJournalButton: string;
+  step5CopyGuideButton: string;
+  step5DownloadGuideButton: string;
+  step5UnlockMethodLabel: string;
+  step5UnlockMethodStandard: string;
+  step5UnlockMethodOem: string;
+  step5UnlockMethodMotorola: string;
+  step5UnlockMethodXiaomi: string;
+  fleetSuiteFourButton: string;
 }
 
 export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
@@ -372,6 +483,130 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'Privacy & Full-Access Warning (L1): An unverified custom ROM has full access to everything on this phone (photos, messages, accounts, and keys). Proceed in Expert Lane ONLY with an already-unlocked bootloader, verified S4 stock restore on disk, and typed confirmation.',
     platformToolsShowDetailsButton: 'Show Paths & SHA-256',
     platformToolsHideDetailsButton: 'Hide Paths',
+    topbarPreAlphaBadge: 'v0.0.1 Pre-Alpha',
+    topbarProbeBadge: 'Read-Only USB / Wi-Fi ADB & Fastboot Probe',
+    topbarFlashDisabledBadge: 'Flashing Not Implemented Yet',
+    topbarFlashTestBadge: 'Test Flash Build (test-flash)',
+    workspaceNavLabel: 'RomPilot Workspace Navigation',
+    wizardTitle: 'First-Run Guided Check',
+    wizardSubtitle:
+      'Follow these 4 safe read-only checkpoints in order, or jump straight to any tab below.',
+    wizardProgressCount: 'Step {done} of {total} completed',
+    wizardStep1Title: '1. Platform-Tools Licence',
+    wizardStep1Hint: 'Accept Android SDK Terms to stage verified adb and fastboot.',
+    wizardStep2Title: '2. Connect Phone',
+    wizardStep2Hint: 'Attach via USB cable, Wi-Fi ADB pairing, or CanIFlash report.',
+    wizardStep3Title: '3. Read-Only Scan',
+    wizardStep3Hint: 'Capture redacted codename, patch, and bootloader state.',
+    wizardStep4Title: '4. Compatibility Verdict',
+    wizardStep4Hint: 'Verify signed registry bundle and inspect your ROM SHA-256.',
+    wizardStatusDone: 'Done',
+    wizardStatusPending: 'Next',
+    wizardJumpNextButton: 'Jump to Next Step',
+    wizardOpenStepButton: 'Go to Step {step}',
+    wizardHideButton: 'Hide Guided Strip',
+    wizardShowButton: 'Show Guided Setup ({done}/{total})',
+    wizardAllDoneNotice:
+      'All 4 first-run readiness checks passed. Proceed safely to Drop & Check or Step 5 Preflight.',
+    platformToolsInstalledBadge: 'Platform-Tools ({revision}): Installed & Verified',
+    platformToolsNotInstalledBadge: 'Platform-Tools ({revision}): Not Installed',
+    platformToolsTestFlashBadge: 'Test Build (test-flash Active)',
+    platformToolsReleaseKeysLabel: 'Release Keys:',
+    platformToolsKeysPinned: 'Pinned',
+    platformToolsKeysUnprovisioned: 'Unprovisioned (Fail-Closed)',
+    platformToolsRecheckButton: 'Re-check Local Platform-Tools',
+    platformToolsRefreshStatusButton: 'Refresh Status',
+    platformToolsTermsLinkPrefix: 'Review Google Android SDK Terms',
+    platformToolsUnprovisionedSummary:
+      'Production signing keys not yet provisioned (bundle evaluation stays fail-closed)',
+    connectAutoPollPill: '2s Auto-Poll',
+    connectScanButton: 'Scan Selected Device',
+    connectScanningButton: 'Scanning…',
+    connectUsbFastbootButton: 'Inspect USB Bootloader (Read-Only)',
+    connectInspectingUsbButton: 'Inspecting USB…',
+    connectSimScanButton: 'Run Simulator Scout Scan',
+    connectAdbDevicesHeading: 'ADB Devices ({count})',
+    connectMdnsServicesHeading: 'mDNS Services ({count})',
+    connectEvidenceHeading: 'Verdict Evidence ({count})',
+    connectWarningsHeading: 'Warnings ({count})',
+    connectExportReportHeading: 'Export Report',
+    connectPairQrHeading: 'Pair by QR Code',
+    connectGenerateQrButton: 'Generate Pairing QR',
+    connectPairQrButton: 'Find & Pair QR Phone',
+    connectPairCodeHeading: 'Pair with 6-Digit Code',
+    connectPairCodeButton: 'Pair with Code',
+    connectFillSimButton: 'Fill Simulator Defaults',
+    sourcesFeedsHeading: 'Official Discovery Feeds (1–4)',
+    dropCheckGuidedAllowed: 'Guided Lane Allowed (Step 5+)',
+    dropCheckExpertOnly: 'Expert Lane Only (Unlocked + Stock Required)',
+    dropCheckRefused: 'Refused — No Override',
+    oracleSectionSubheading: 'Signed Registry Bundle Compatibility Check',
+    oracleBundleJsonLabel: 'Signed Registry Bundle JSON',
+    oracleVerifyButton: 'Evaluate Scanned Device',
+    oracleVerifyingButton: 'Verifying…',
+    vaultVerifySectionHeading: 'Verify Local ROM / Stock Restore SHA-256',
+    vaultFilePathLabel: 'Local Artifact Path',
+    vaultExpectedShaLabel: 'Expected Signed SHA-256 (64-char hex)',
+    vaultVerifyButton: 'Verify Artifact SHA-256',
+    updaterHttpsUrlLabel:
+      'Allowlisted HTTPS Update Manifest URL (github.com / objects.githubusercontent.com)',
+    updaterFetchUrlButton: 'Fetch & Verify Update URL',
+    updaterFetchingUrlButton: 'Fetching HTTPS Manifest...',
+    updaterPlanVerifiedNotice:
+      'Verified Update Plan: v{version} ({channel}, key {keyId}, trust tier {trustTier}) — artifact {filename} ({size}), explicit confirmation {confirmState}.',
+    updaterConfirmDownloadLabel:
+      'I confirm downloading and SHA-256 verifying {filename} (v{version}) into private app storage.',
+    updaterStageButton: 'Stage Verified Installer',
+    updaterStagingButton: 'Downloading & Verifying Installer...',
+    updaterStagedReadyNotice:
+      'Staged Verified Installer: {filename} (v{version}, {size}, SHA-256 {sha256}, resumed {resumed} bytes). Ready for consented launch.',
+    updaterConfirmInstallLabel:
+      'I have closed any phone tasks and want to launch verified OS installer {filename}.',
+    updaterLaunchButton: 'Launch Staged Installer',
+    updaterLaunchingButton: 'Handing Off to OS Installer...',
+    updaterActiveFlashBlockedNotice:
+      'Updater blocked: a device flash or stock recovery operation is currently in progress (ADR 0013 / D-013). Wait until Step 5 finishes before checking, staging, or launching app updates.',
+    diagBundleHeading: 'Offline Opt-In Diagnostics Bundle (OFF by Default)',
+    diagBundleDescription:
+      'Disabled by default and strictly offline (never uploaded automatically). Scrubs serials, IMEIs, MACs, IPs, unlock keys, passcodes, and OS user paths before preview or manual export.',
+    diagOptInLabel: 'I opt in to generate an offline redacted diagnostics bundle (no auto-upload)',
+    diagOptInConsentRequired:
+      'Opt-in consent is OFF by default. Enable explicit consent above before generating an offline diagnostics bundle.',
+    diagPreviewButton: 'Preview Opt-In Diagnostics Bundle',
+    diagBuildingButton: 'Building Bundle...',
+    diagDownloadJsonButton: 'Download Diagnostics JSON',
+    diagDownloadMarkdownButton: 'Download Diagnostics Markdown',
+    diagCopyButton: 'Copy Diagnostics',
+    diagTabJson: 'Diagnostics JSON',
+    diagTabMarkdown: 'Diagnostics Markdown',
+    diagOfflineOnlyPill: 'offline_only: {value}',
+    incidentPrefillButton: 'Report a problem (Flash Failure Bundle)',
+    incidentPrefillingButton: 'Reading Local Step 5 Context...',
+    incidentPrefilledStatus:
+      'Prefilled failure context from {source} (privacy-scrubbed, zero PII).',
+    incidentPrefillNoneStatus:
+      'No local Step 5 journal found; prefilled from active scanned phone context.',
+    incidentPrevFirmwareLabel: 'Previous Firmware / Stock Build Version',
+    incidentPrevFirmwarePlaceholder: 'e.g., TQ3A.230901.001 or HyperOS 1.0.5',
+    incidentDeviceStateLabel: 'Phone Connection State',
+    incidentJournalPreviewHeading: 'Attached Redacted Step 5 Journal Checkpoints ({count})',
+    incidentJournalEmpty: 'No local Step 5 journal checkpoints attached yet.',
+    step5LaneContextHeading: 'Operation Lane & Live Preflight Context',
+    step5IdentityConfigHeading: 'Device Identity, Stock S4 & Unlock Configuration',
+    step5TargetConsentHeading: 'Custom ROM Target, Consent & Expert L1 Guards',
+    step5PreflightVerdictHeading: 'Step 5 Eight-Item Preflight Verdict',
+    step5DryRunPlanHeading: 'Dry-Run Ordered Command Plan',
+    step5CommandReasonLabel: 'Why:',
+    step5JournalHeading: 'Redacted Step 5 Execution Journal',
+    step5DownloadJournalButton: 'Download Journal (.json)',
+    step5CopyGuideButton: 'Copy Recovery Guide',
+    step5DownloadGuideButton: 'Download Recovery Guide (.md)',
+    step5UnlockMethodLabel: 'Unlock Method',
+    step5UnlockMethodStandard: 'Standard (fastboot flashing unlock)',
+    step5UnlockMethodOem: 'Legacy / Global OEM (fastboot oem unlock)',
+    step5UnlockMethodMotorola: 'Motorola OEM Unlock Key',
+    step5UnlockMethodXiaomi: 'Xiaomi Community Approval + Mi Unlock',
+    fleetSuiteFourButton: 'Run Full 4-Family Fleet Suite',
   },
   hi: {
     appSubtitle:
@@ -573,9 +808,146 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'गोपनीयता चेतावनी (L1): असत्यापित कस्टम ROM के पास पूरे फ़ोन की पहुँच होती है और वह फ़ोन का सारा डेटा (फ़ोटो, संदेश, खाते, कुंजियाँ) पढ़ सकता है। केवल पहले से अनलॉक बूटलोडर, सत्यापित स्टॉक बैकअप (S4) और टाइप पुष्टि के बाद ही आगे बढ़ें।',
     platformToolsShowDetailsButton: 'पथ और SHA-256 दिखाएँ',
     platformToolsHideDetailsButton: 'पथ छिपाएँ',
+    topbarPreAlphaBadge: 'v0.0.1 प्री-अल्फ़ा',
+    topbarProbeBadge: 'रीड-ऑनली USB / Wi-Fi ADB व फ़ास्टबूट जांच',
+    topbarFlashDisabledBadge: 'फ़्लैशिंग अभी बंद है',
+    topbarFlashTestBadge: 'टेस्ट फ़्लैश बिल्ड (test-flash)',
+    workspaceNavLabel: 'RomPilot कार्यक्षेत्र नेविगेशन',
+    wizardTitle: 'प्रथम-उपयोग गाइडेड जांच',
+    wizardSubtitle:
+      'नीचे दिए गए 4 सुरक्षित रीड-ऑनली चरण क्रम से पूरे करें, या सीधे किसी भी टैब पर जाएँ।',
+    wizardProgressCount: '{total} में से {done} चरण पूर्ण',
+    wizardStep1Title: '1. Platform-Tools लाइसेंस',
+    wizardStep1Hint: 'सत्यापित adb व fastboot पाने के लिए Android SDK शर्तें स्वीकार करें।',
+    wizardStep2Title: '2. फ़ोन जोड़ें',
+    wizardStep2Hint: 'USB केबल, Wi-Fi ADB पेयरिंग या CanIFlash रिपोर्ट से जोड़ें।',
+    wizardStep3Title: '3. रीड-ऑनली स्कैन',
+    wizardStep3Hint: 'गोपनीयता-शोधित कोडनेम, सुरक्षा पैच व बूटलोडर स्थिति प्राप्त करें।',
+    wizardStep4Title: '4. संगतता निर्णय (Verdict)',
+    wizardStep4Hint: 'हस्ताक्षरित रजिस्ट्री बंडल और अपनी ROM फ़ाइल का SHA-256 जांचें।',
+    wizardStatusDone: 'पूर्ण',
+    wizardStatusPending: 'अगला',
+    wizardJumpNextButton: 'अगले चरण पर जाएँ',
+    wizardOpenStepButton: 'चरण {step} खोलें',
+    wizardHideButton: 'गाइड पट्टी छिपाएँ',
+    wizardShowButton: 'प्रथम-उपयोग गाइड दिखाएँ ({done}/{total})',
+    wizardAllDoneNotice:
+      'सभी 4 प्रारंभिक जांचें पूर्ण हैं। अब सुरक्षित रूप से Drop & Check या चरण 5 प्रीफ़्लाइट खोलें।',
+    platformToolsInstalledBadge: 'Platform-Tools ({revision}): इंस्टॉल व सत्यापित',
+    platformToolsNotInstalledBadge: 'Platform-Tools ({revision}): इंस्टॉल नहीं है',
+    platformToolsTestFlashBadge: 'टेस्ट बिल्ड (test-flash सक्रिय)',
+    platformToolsReleaseKeysLabel: 'रिलीज़ कुंजियाँ:',
+    platformToolsKeysPinned: 'पिन की गई (Pinned)',
+    platformToolsKeysUnprovisioned: 'अप्रावधानित (बंद / Fail-Closed)',
+    platformToolsRecheckButton: 'स्थानीय Platform-Tools पुनः जांचें',
+    platformToolsRefreshStatusButton: 'स्थिति ताज़ा करें',
+    platformToolsTermsLinkPrefix: 'Google Android SDK शर्तें देखें',
+    platformToolsUnprovisionedSummary:
+      'उत्पादन हस्ताक्षर कुंजियाँ अभी संकलित नहीं हैं (बंडल जांच Fail-Closed रहती है)',
+    connectAutoPollPill: 'हर 2 सेकंड जांच',
+    connectScanButton: 'चयनित डिवाइस स्कैन करें',
+    connectScanningButton: 'स्कैन हो रहा है…',
+    connectUsbFastbootButton: 'USB बूटलोडर जांचें (रीड-ऑनली)',
+    connectInspectingUsbButton: 'USB जांच जारी…',
+    connectSimScanButton: 'सिम्युलेटर स्काउट स्कैन चलाएँ',
+    connectAdbDevicesHeading: 'ADB डिवाइस ({count})',
+    connectMdnsServicesHeading: 'mDNS सेवाएँ ({count})',
+    connectEvidenceHeading: 'निर्णय साक्ष्य ({count})',
+    connectWarningsHeading: 'चेतावनियाँ ({count})',
+    connectExportReportHeading: 'रिपोर्ट निर्यात करें',
+    connectPairQrHeading: 'QR कोड से पेयर करें',
+    connectGenerateQrButton: 'पेयरिंग QR बनाएँ',
+    connectPairQrButton: 'QR फ़ोन खोजें व पेयर करें',
+    connectPairCodeHeading: '6-अंकीय कोड से पेयर करें',
+    connectPairCodeButton: 'कोड से पेयर करें',
+    connectFillSimButton: 'सिम्युलेटर मान भरें',
+    sourcesFeedsHeading: 'आधिकारिक खोज फ़ीड (1–4)',
+    dropCheckGuidedAllowed: 'गाइडेड लेन मान्य (चरण 5+)',
+    dropCheckExpertOnly: 'केवल एक्सपर्ट लेन (अनलॉक + स्टॉक आवश्यक)',
+    dropCheckRefused: 'अस्वीकृत — कोई छूट नहीं',
+    oracleSectionSubheading: 'हस्ताक्षरित रजिस्ट्री बंडल संगतता जांच',
+    oracleBundleJsonLabel: 'हस्ताक्षरित रजिस्ट्री बंडल JSON',
+    oracleVerifyButton: 'स्कैन किए गए फ़ोन का मूल्यांकन करें',
+    oracleVerifyingButton: 'सत्यापन जारी…',
+    vaultVerifySectionHeading: 'स्थानीय ROM / स्टॉक रिस्टोर SHA-256 सत्यापन',
+    vaultFilePathLabel: 'स्थानीय फ़ाइल पथ',
+    vaultExpectedShaLabel: 'अपेक्षित हस्ताक्षरित SHA-256 (64-अक्षर हेक्स)',
+    vaultVerifyButton: 'फ़ाइल SHA-256 सत्यापित करें',
+    updaterHttpsUrlLabel:
+      'अनुमत HTTPS अपडेट मेनिफ़ेस्ट URL (github.com / objects.githubusercontent.com)',
+    updaterFetchUrlButton: 'अपडेट URL लाएँ व सत्यापित करें',
+    updaterFetchingUrlButton: 'HTTPS मेनिफ़ेस्ट प्राप्त हो रहा है...',
+    updaterPlanVerifiedNotice:
+      'सत्यापित अपडेट योजना: v{version} ({channel}, कुंजी {keyId}, ट्रस्ट स्तर {trustTier}) — फ़ाइल {filename} ({size}), स्पष्ट पुष्टि {confirmState}।',
+    updaterConfirmDownloadLabel:
+      'मैं {filename} (v{version}) को निजी ऐप भंडारण में डाउनलोड व SHA-256 सत्यापित करने की पुष्टि करता/करती हूँ।',
+    updaterStageButton: 'सत्यापित इंस्टॉलर डाउनलोड व स्टेज करें',
+    updaterStagingButton: 'इंस्टॉलर डाउनलोड व सत्यापन जारी...',
+    updaterStagedReadyNotice:
+      'स्टेज किया गया सत्यापित इंस्टॉलर: {filename} (v{version}, {size}, SHA-256 {sha256}, पुनः प्रारंभ {resumed} बाइट्स)। सहमति के बाद चलाने के लिए तैयार।',
+    updaterConfirmInstallLabel:
+      'मैंने सभी फ़ोन कार्य बंद कर दिए हैं और सत्यापित OS इंस्टॉलर {filename} चलाना चाहता/चाहती हूँ।',
+    updaterLaunchButton: 'स्टेज किया गया इंस्टॉलर चलाएँ',
+    updaterLaunchingButton: 'OS इंस्टॉलर शुरू किया जा रहा है...',
+    updaterActiveFlashBlockedNotice:
+      'अपडेटर अवरुद्ध: अभी डिवाइस फ़्लैश या स्टॉक रिकवरी चल रही है (ADR 0013 / D-013)। ऐप अपडेट जांचने, डाउनलोड या चलाने से पहले चरण 5 पूरा होने की प्रतीक्षा करें।',
+    diagBundleHeading: 'ऑफ़लाइन ऑप्ट-इन डायग्नोस्टिक्स बंडल (डिफ़ॉल्ट बंद)',
+    diagBundleDescription:
+      'डिफ़ॉल्ट रूप से बंद और पूर्णतः ऑफ़लाइन (स्वतः अपलोड नहीं)। पूर्वावलोकन या निर्यात से पहले सीरियल, IMEI, MAC, IP, अनलॉक कुंजी व उपयोगकर्ता पथ हटाए जाते हैं।',
+    diagOptInLabel:
+      'मैं ऑफ़लाइन गोपनीयता-शोधित डायग्नोस्टिक्स बंडल बनाने हेतु सहमति देता/देती हूँ (स्वतः अपलोड नहीं)',
+    diagOptInConsentRequired:
+      'ऑप्ट-इन सहमति डिफ़ॉल्ट रूप से बंद है। ऑफ़लाइन डायग्नोस्टिक्स बंडल बनाने से पहले ऊपर सहमति चुनें।',
+    diagPreviewButton: 'ऑप्ट-इन डायग्नोस्टिक्स बंडल देखें',
+    diagBuildingButton: 'बंडल तैयार हो रहा है...',
+    diagDownloadJsonButton: 'डायग्नोस्टिक्स JSON डाउनलोड करें',
+    diagDownloadMarkdownButton: 'डायग्नोस्टिक्स Markdown डाउनलोड करें',
+    diagCopyButton: 'डायग्नोस्टिक्स कॉपी करें',
+    diagTabJson: 'डायग्नोस्टिक्स JSON',
+    diagTabMarkdown: 'डायग्नोस्टिक्स Markdown',
+    diagOfflineOnlyPill: 'offline_only: {value}',
+    incidentPrefillButton: 'समस्या रिपोर्ट करें (फ़्लैश विफलता बंडल)',
+    incidentPrefillingButton: 'स्थानीय चरण 5 लॉग पढ़ा जा रहा है...',
+    incidentPrefilledStatus:
+      '{source} से विफलता विवरण स्वतः भरा गया (गोपनीयता-शोधित, शून्य PII)।',
+    incidentPrefillNoneStatus:
+      'कोई स्थानीय चरण 5 जर्नल नहीं मिला; वर्तमान स्कैन किए गए फ़ोन से विवरण भरा गया।',
+    incidentPrevFirmwareLabel: 'पिछला फ़र्मवेयर / स्टॉक ROM संस्करण',
+    incidentPrevFirmwarePlaceholder: 'जैसे TQ3A.230901.001 या HyperOS 1.0.5',
+    incidentDeviceStateLabel: 'फ़ोन कनेक्शन स्थिति',
+    incidentJournalPreviewHeading: 'संलग्न शोधित चरण 5 जर्नल बिंदु ({count})',
+    incidentJournalEmpty: 'अभी कोई स्थानीय चरण 5 जर्नल बिंदु संलग्न नहीं है।',
+    step5LaneContextHeading: 'ऑपरेशन लेन और लाइव प्रीफ़्लाइट संदर्भ',
+    step5IdentityConfigHeading: 'डिवाइस पहचान, स्टॉक S4 और अनलॉक सेटिंग्स',
+    step5TargetConsentHeading: 'कस्टम ROM लक्ष्य, सहमति व एक्सपर्ट L1 सुरक्षा',
+    step5PreflightVerdictHeading: 'चरण 5 आठ-बिंदु प्रीफ़्लाइट निर्णय',
+    step5DryRunPlanHeading: 'ड्राई-रन क्रमबद्ध कमांड योजना',
+    step5CommandReasonLabel: 'कारण:',
+    step5JournalHeading: 'शोधित चरण 5 निष्पादन जर्नल',
+    step5DownloadJournalButton: 'जर्नल डाउनलोड करें (.json)',
+    step5CopyGuideButton: 'रिकवरी गाइड कॉपी करें',
+    step5DownloadGuideButton: 'रिकवरी गाइड डाउनलोड करें (.md)',
+    step5UnlockMethodLabel: 'अनलॉक विधि',
+    step5UnlockMethodStandard: 'मानक (fastboot flashing unlock)',
+    step5UnlockMethodOem: 'लीगेसी / ग्लोबल OEM (fastboot oem unlock)',
+    step5UnlockMethodMotorola: 'Motorola OEM अनलॉक कुंजी',
+    step5UnlockMethodXiaomi: 'Xiaomi कम्युनिटी अनुमति + Mi Unlock',
+    fleetSuiteFourButton: 'पूर्ण 4-परिवार फ़्लीट सूट चलाएँ',
   },
 };
 
 export function t(locale: UiLocale, key: keyof TranslationDictionary): string {
   return TRANSLATIONS[locale][key];
+}
+
+export function formatI18n(
+  locale: UiLocale,
+  key: keyof TranslationDictionary,
+  vars: Record<string, string | number>,
+): string {
+  let result = TRANSLATIONS[locale][key];
+  for (const [varKey, value] of Object.entries(vars)) {
+    result = result.replaceAll(`{${varKey}}`, String(value));
+  }
+  return result;
 }

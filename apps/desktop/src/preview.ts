@@ -84,6 +84,7 @@ export function defaultPreviewRuntimeMode(): RuntimeModeDto {
     real_flash_enabled: false,
     release_keys_provisioned: false,
     update_keys_provisioned: false,
+    active_flash_in_progress: false,
   };
 }
 
@@ -334,6 +335,8 @@ export function formatFleetFamilyLabel(family: DeviceFamily): string {
       return 'Motorola';
     case 'one_plus_global':
       return 'OnePlus Global';
+    case 'xiaomi':
+      return 'Xiaomi (Global)';
   }
 }
 
@@ -361,6 +364,11 @@ export function buildOfflinePreviewFleetFamily(
       codename: 'sim-op-global',
       model: 'RomPilot Sim OnePlus Global',
       unlock_method: 'fastboot_flashing_unlock',
+    },
+    xiaomi: {
+      codename: 'sim-xiaomi-fleet',
+      model: 'RomPilot Sim Xiaomi',
+      unlock_method: 'xiaomi_community_approval',
     },
   };
   const info = meta[family];
@@ -482,11 +490,12 @@ export function buildOfflinePreviewFleetSuite(): SimFleetSuiteReport {
       buildOfflinePreviewFleetFamily('pixel', false, false, 'none'),
       buildOfflinePreviewFleetFamily('motorola', false, false, 'none'),
       buildOfflinePreviewFleetFamily('one_plus_global', false, false, 'none'),
+      buildOfflinePreviewFleetFamily('xiaomi', false, false, 'none'),
     ],
     all_families_passed: true,
     physical_attestation_complete: false,
     attestation_note:
-      'Offline Simulator Preview: Simulator gates passed across Pixel, Motorola, and OnePlus Global (0 physical units attested per family; hardware_attested=false, experimental=true).',
+      'Offline Simulator Preview: Simulator gates passed across Pixel, Motorola, OnePlus Global, and Xiaomi (0 physical units attested per family; hardware_attested=false, experimental=true).',
   };
 }
 
@@ -1209,13 +1218,25 @@ export function buildOfflinePreviewIncidentTriage(req: IncidentTriageRequest): I
   const cleanCodename = scrubPreviewDiagnosticText(req.codename, req.sensitive_tokens);
   const cleanStep = scrubPreviewDiagnosticText(req.failing_step, req.sensitive_tokens);
   const cleanSymptom = scrubPreviewDiagnosticText(req.symptom, req.sensitive_tokens);
+  const rawPrevFw = req.previous_firmware_version?.trim() || '';
+  const cleanPrevFw = rawPrevFw ? scrubPreviewDiagnosticText(rawPrevFw, req.sensitive_tokens) : null;
+  const rawState = req.device_state?.trim() || '';
+  const cleanState = rawState ? scrubPreviewDiagnosticText(rawState, req.sensitive_tokens) : null;
+  const journalClean = (req.journal_entries_redacted ?? [])
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => scrubPreviewDiagnosticText(line, req.sensitive_tokens));
+
   const scrubbed =
     cleanAppVersion.changed ||
     cleanHostOs.changed ||
     cleanFamily.changed ||
     cleanCodename.changed ||
     cleanStep.changed ||
-    cleanSymptom.changed;
+    cleanSymptom.changed ||
+    Boolean(cleanPrevFw?.changed) ||
+    Boolean(cleanState?.changed) ||
+    journalClean.some((entry) => entry.changed);
   const freeze_recipe_recommended = req.severity === 'P0';
   const never_relock_bootloader_rule =
     'NEVER relock the bootloader while firmware or boot state is unhealthy (Safety Invariant S7).';
@@ -1231,6 +1252,12 @@ export function buildOfflinePreviewIncidentTriage(req: IncidentTriageRequest): I
     'Recover using your verified stock image on disk (Invariant S4) or official vendor rescue guide.',
   );
 
+  const unlockedDisplay =
+    req.bootloader_unlocked === null ? 'unknown' : req.bootloader_unlocked ? 'true' : 'false';
+  const prevFwDisplay = cleanPrevFw?.text ?? 'unknown';
+  const deviceStateDisplay = cleanState?.text ?? 'unknown';
+  const journalEntriesClean = journalClean.map((entry) => entry.text);
+
   const markdown = [
     `# RomPilot Incident Playbook Report (\`${req.severity}\`)`,
     '',
@@ -1238,11 +1265,32 @@ export function buildOfflinePreviewIncidentTriage(req: IncidentTriageRequest): I
     '- offline_only: true',
     `- severity: ${req.severity}`,
     `- freeze_recipe_recommended: ${freeze_recipe_recommended}`,
+    `- app_version: \`${cleanAppVersion.text}\``,
+    `- host_os: \`${cleanHostOs.text}\``,
     `- device_family: \`${cleanFamily.text}\``,
     `- codename: \`${cleanCodename.text}\``,
+    `- previous_firmware_version: \`${prevFwDisplay}\``,
+    `- bootloader_unlocked: ${unlockedDisplay}`,
+    `- device_state: \`${deviceStateDisplay}\``,
     `- failing_step: \`${cleanStep.text}\``,
     `- symptom: ${cleanSymptom.text}`,
     `- scrubbed: ${scrubbed}`,
+    '',
+    '## Flash Failure Bundle (`.github/ISSUE_TEMPLATE/flash_failure.yml`)',
+    `- **App version:** \`${cleanAppVersion.text}\``,
+    `- **OS:** \`${cleanHostOs.text}\``,
+    `- **Device family & codename:** \`${cleanFamily.text}\` / \`${cleanCodename.text}\``,
+    `- **Previous firmware/ROM version:** \`${prevFwDisplay}\``,
+    `- **Bootloader unlocked state:** ${unlockedDisplay}`,
+    `- **Connection state:** \`${deviceStateDisplay}\``,
+    `- **Step stopped at:** \`${cleanStep.text}\``,
+    `- **Symptom:** ${cleanSymptom.text}`,
+    `- **Emergency S7 rule:** ${never_relock_bootloader_rule}`,
+    '',
+    '### Redacted Execution Journal',
+    ...(journalEntriesClean.length > 0
+      ? journalEntriesClean.map((entry) => `- ${entry}`)
+      : ['- (none recorded)']),
     '',
     '## Immediate Safe Playbook Actions',
     ...safe_recovery_steps.map((s) => `- ${s}`),
@@ -1260,9 +1308,12 @@ export function buildOfflinePreviewIncidentTriage(req: IncidentTriageRequest): I
     host_os: cleanHostOs.text,
     device_family: cleanFamily.text,
     codename: cleanCodename.text,
+    previous_firmware_version: cleanPrevFw?.text ?? null,
     bootloader_unlocked: req.bootloader_unlocked,
+    device_state: cleanState?.text ?? null,
     failing_step: cleanStep.text,
     symptom: cleanSymptom.text,
+    journal_entries_redacted: journalEntriesClean,
     scrubbed,
   };
 

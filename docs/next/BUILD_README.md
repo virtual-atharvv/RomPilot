@@ -1,0 +1,210 @@
+# RomPilot: complete build plan
+
+Single source of truth, based on `main` at `eef3eb3` (2026-12-18). Once Prompt 1 is merged, this file replaces `docs/next/`; move that folder to `docs/archive/next/`.
+
+**Contents:** [How to use](#1-how-to-use-this-file) | [Where we are](#2-where-the-project-stands) | [Rules](#3-rules-that-never-change) | [Phases](#5-phases) | [Parked testing](#6-parked-testing-ledger) | [Owner actions](#7-owner-actions) | [Workflow](#8-repository-and-release-workflow) | [Contributor tasks](#9-tasks-for-outside-contributors) | [Decisions](#10-decisions-to-record) | [Done](#11-definition-of-done)
+
+## 1. How to use this file
+- One phase per agent run. Use `gravitas`; add `gravitas-highstakes` for keys, trust data, releases and the write path.
+- The agent reads `mind.md`, this file and `docs/adr/`, writes a task contract from the phase's **Build tasks**, and stops at the phase's **Build exit**.
+- Testing is **parked** (section 6). Never mark a `V` item done without real evidence.
+- **Owner** items need a human. The agent lists them and never fakes them.
+- Update `mind.md` after every phase.
+
+## 2. Where the project stands
+| Area | State (checked on `main`) |
+|---|---|
+| Branches | `main` and `dev` have identical content; `pvt` is the working branch; flow is `pvt` then `dev` then `main` |
+| Code | 11 Rust crates (about 36k lines), desktop app (about 16k lines), Android Scout app (Java, no Gradle) |
+| Real devices | 2 of 10 scanned, read-only over USB on Linux: Realme `RMX5030`, Samsung `SM-T225` (per `mind.md`) |
+| Write path | Built behind `--features test-flash`. Default and nightly builds keep writes off |
+| Keys | Production pinned-key tables are empty, so production builds verify nothing yet |
+| Registry | Schema and README only. **No recipes** |
+| Updates | Manifest verifier only. No updater plugin is configured |
+| Packaging | Installers on GitHub only. No winget, Homebrew, Flatpak or AUR |
+| Landing page | `rompilot.vercel.app`; its source is not in this repository |
+| Community | First outside pull request (#45) merged |
+
+Tests were not re-run for this file. On `dev` earlier they passed (107 Rust, 9 web).
+
+**Where old steps went**
+| Old step | Now |
+|---|---|
+| 01 Stabilize | Prompt 1, then O1 and O2; V1 and V17 |
+| 02A Wired debugging | V2 to V4 |
+| 02 First real phone | V5; Phase B |
+| 03 Drop and Check | V6 |
+| 04 ROM sources | V7; Phase H |
+| 05 Real flash | Phase C; V9 to V11 |
+| 06 Startup plan | V14 |
+
+## 3. Rules that never change
+| ID | Rule |
+|---|---|
+| S1 | Unknown device, state or response means refuse |
+| S2 | Codename and model match in Android **and** fastboot |
+| S3 | Guided installs need trust level L2 or L3; L1 only in the expert lane; L0 never (ADR 0011) |
+| S4 | A verified stock restore image is on disk before the first destructive step |
+| S5 | Battery at least 60 %, disk space, stable USB |
+| S6 | Never downgrade past anti-rollback |
+| S7 | Never relock the bootloader automatically |
+| S8 | No bootloader, modem, EFS, persist or partition-table writes unless a reviewed recipe requires it |
+| S9 | Journal every destructive step; resume or recover |
+| S10 | No FRP, screen-lock or carrier-lock bypass; no exploits |
+| S11 | Data selects typed actions, never shell commands; never run vendor scripts |
+| S12 | Erasing data needs one explicit, plain consent |
+
+## 4. Vocabulary
+**Built** software merged. **Verified** proven on real hardware. **Parked** testing postponed. **Owner** only you can do it. **External** needs another party.
+
+## 5. Phases
+```mermaid
+flowchart LR
+  A[A Close-out] --> B[B Registry data] --> C[C Write engine] --> D[D Fleet] --> E[E Armor] --> F[F Public beta] --> G[G GA build] --> H[H Expansion]
+```
+
+### Phase A: close-out (now)
+Run [`PROMPT_1_FINISH_DOCS_NEXT.md`](PROMPT_1_FINISH_DOCS_NEXT.md).
+**Build exit:** every open item is tagged and has a closing instruction.
+
+### Phase B: real data and the registry pipeline (v0.2)
+Without recipes every phone is `UnknownDevice`. This phase makes the verdict useful.
+**Build tasks**
+- [x] Brand and model unlock-policy records, so a known-blocked family gets a reasoned `UnlockBlocked` (ADR first if the schema needs a field) — **Built:** [ADR `0012`](../adr/0012-brand-unlock-policy-and-provenance-schema.md), [`registry/brand-policy.schema.json`](../../registry/brand-policy.schema.json), [`registry/brands/*.json`](../../registry/brands/xiaomi.json), `crates/registry::BrandUnlockPolicy`, and `crates/verdict::assess_with_brands`
+- [x] `registry/recipes/` layout, naming and review checklist — **Built:** [`registry/recipes/README.md`](../../registry/recipes/README.md) & [`registry/recipes/REVIEW_CHECKLIST.md`](../../registry/recipes/REVIEW_CHECKLIST.md)
+- [x] Registry CLI (extend `crates/signer` or add a tool): lint, bundle, sign offline, verify — **Built:** `crates/signer` (`lint-registry`, `bundle-registry`, `sign-registry`, `verify`, `export-pages`)
+- [x] Lint rules: no shell strings, no S8 partitions unless flagged, a source URL on every fact, `experimental` by default — **Built:** `crates/registry::lint_recipe_value` & [`scripts/validate_registry.py`](../../scripts/validate_registry.py)
+- [x] CI validates `registry/**` on every pull request — **Built:** `check` & `registry-bundle` jobs in [`.github/workflows/build_pull_request.yml`](../../.github/workflows/build_pull_request.yml)
+- [x] Device pages generated from the signed bundle, as JSON the landing page can read — **Built:** `rompilot-signer export-pages` (`devices.json` + `<codename>.json`, fail-closed on unpinned/tampered bundles)
+
+**Owner:** sign the first bundle (needs O1).
+**Build exit:** built and verified in CI with the ephemeral test key (`registry-bundle`), while production pinned keys remain empty fail-closed (`pinned_production_fail_closed`).
+
+### Phase C: write engine completeness (v0.5, v0.6)
+`test-flash` exists; its typed action coverage, planner guards, interrupt semantics, and release isolation are documented and implemented in software/simulator.
+**Build tasks**
+- [x] Coverage report listing each method against typed actions: fastboot factory-image flow, recovery plus `adb sideload` flow, A/B slots, vbmeta and AVB policy, fastbootd partitions, boot confirmation, restore to stock per family — **Built:** [`docs/guides/write-engine-coverage.md`](../guides/write-engine-coverage.md)
+- [x] Implement missing typed actions behind `test-flash`, with simulator parity and journal and resume behaviour — **Built:** `fastboot_reboot_fastboot`, `fastboot_flash_vbmeta`, `fastboot_logical_partition_op`, `fastboot_oem_unlock_flagless`, `sys.boot_completed == "1"` boot verify, `lifeline` slot order
+- [x] Per-step `interrupt_safe` flags documented and enforced — **Built:** `crates/planner::validate_plan_invariants`, `crates/executor::{is_first_flight_step_interrupt_safe, safe_interrupt_steps_for}`, and [`docs/guides/write-engine-coverage.md`](../guides/write-engine-coverage.md)
+- [x] Planner rejects vendor scripts, relocking and S8 partitions — **Built:** `crates/planner::{validate_no_vendor_scripts_or_shell, validate_no_bootloader_relock, validate_recipe_partition_s8}`
+- [x] Dry-run output a non-expert can read: each command with a plain reason — **Built:** `Step5DryRunCommandPreview.reason` (`crates/executor/src/step5.rs`)
+- [x] A test proving default and nightly builds cannot write — **Built:** `desktop_default_build_disables_all_write_features_and_step5_handlers` (`crates/transport/tests/no_write_commands_in_scout.rs`) & `default_build_disables_all_writes_and_omits_step5_commands` (`apps/desktop/src-tauri/src/lib.rs`)
+
+**Build exit:** built and verified in Rust crates + simulator parity; physical hardware verification remains parked (`V9`–`V11`).
+
+### Phase D: Fleet (v0.7)
+**Build tasks**
+- [x] Vendor prerequisites as guided steps linking to official pages: Motorola unlock code, global OnePlus unlock, Xiaomi approval wait (the app never bypasses them) — **Built:** `FamilyInstallAdapter` (`crates/executor/src/first_flight.rs`) & `crates/verdict::assess`
+- [x] An install-method adapter per family — **Built:** `Pixel`, `Motorola`, `OnePlusGlobal` (`FastbootOemUnlock`), and `Xiaomi` (`XiaomiCommunityApproval`) in `crates/executor/src/first_flight.rs` & `crates/sim/src/fleet.rs`
+- [x] Experimental draft recipe per family, one family per pull request — **Built (unsigned drafts in-repo on `pvt`):** [`bluejay.json`](../../registry/recipes/bluejay.json), [`dubai.json`](../../registry/recipes/dubai.json), [`kebab.json`](../../registry/recipes/kebab.json), [`cupid.json`](../../registry/recipes/cupid.json) (`experimental: true`, `0` hardware attested)
+
+**Build exit:** four families (`pixel`, `motorola`, `one_plus_global`, `xiaomi`) have primary-source drafts and 4-family simulator parity (`V13` hardware attestation parked).
+
+### Phase E: Armor (v0.8)
+**Build tasks**
+- [x] Fuzz targets with seed corpora from the Drop and Check cases: inspect (zip, OTA metadata, payload properties, `android-info`), vault archive, sources JSON, registry bundle; run on a schedule — **Built:** `fuzz/` (7 `libfuzzer-sys` targets + `fuzz/corpus/` seeds excluded cleanly from root workspace in `Cargo.toml`), deterministic offline regression in `crates/inspect/tests/corpus.rs`, & weekly [`.github/workflows/fuzz.yml`](../../.github/workflows/fuzz.yml)
+- [x] `cargo deny`, `cargo audit`, dependency review on pull requests, an SBOM attached to releases — **Built:** [`deny.toml`](../../deny.toml), `dependency-review` + `security-audit` (`cargo-deny-action`, `rustsec/audit-check`) in [`.github/workflows/build_pull_request.yml`](../../.github/workflows/build_pull_request.yml), CycloneDX & SPDX SBOM generation (`anchore/sbom-action`) in [`.github/workflows/release.yml`](../../.github/workflows/release.yml), and 40-char commit SHA pinning across all 13 workflows
+- [x] Threat model refresh: Android Scout, signer CLI, sources, Telegram path, updater — **Built:** [`docs/security/threat-model.md`](../security/threat-model.md) (`T1`–`T10`, STRIDE, opt-in privacy)
+- [x] Review Tauri capabilities and CSP for minimum permission — **Built:** [`apps/desktop/src-tauri/capabilities/default.json`](../../apps/desktop/src-tauri/capabilities/default.json) (`core:{app,event,window,webview}:default` only) and hardened CSP in [`tauri.conf.json`](../../apps/desktop/src-tauri/tauri.conf.json)
+
+**Owner:** secret scanning and push protection (O3). **External:** security review (V16).
+**Build exit:** built and locally verified via offline corpus tests (`3/3`) & CI YAML/TOML/JSON/SHA checks; live scheduled CI fuzzer & `cargo-deny`/`audit` runs verify on GitHub PR (`O3` & `V16` remain open).
+
+### Phase F: public beta build (v0.9)
+**Build tasks**
+- [x] First-run wizard: platform-tools licence, connect, scan, verdict in one flow — **Built:** [`FirstRunWizard.tsx`](../../apps/desktop/src/components/FirstRunWizard.tsx) wired into [`App.tsx`](../../apps/desktop/src/App.tsx) (tested in `App.test.tsx`)
+- [x] English and Hindi key parity check in CI — **Built:** [`scripts/check_i18n_parity.py`](../../scripts/check_i18n_parity.py) (`278` EN/HI keys verified) wired into `build_pull_request.yml`
+- [x] User guide in both languages: cable and driver troubleshooting, what erases data, what to back up — **Built:** [`docs/guides/user-guide-en.md`](../guides/user-guide-en.md) & [`docs/guides/user-guide-hi.md`](../guides/user-guide-hi.md)
+- [x] Android Scout release: scripted build in CI, APK attached to releases, privacy statement — **Built:** [`apps/android-scout/PRIVACY.md`](../../apps/android-scout/PRIVACY.md), keystore-isolated [`apps/android-scout/build.sh`](../../apps/android-scout/build.sh), `fastlane/metadata/android/en-US/`, & APK builds attached in `nightly.yml` + `release.yml` (`test.sh` 808 devices passes)
+- [x] Landing page claims audited against the README; links to nightly and releases; device pages from Phase B — **Built:** [`docs/guides/landing-page-audit.md`](../guides/landing-page-audit.md) & `rompilot-signer export-pages` JSON
+- [x] "Report a problem" flow that produces a redacted bundle for the Flash failure template — **Built:** `crates/probe::beta_ledger`, `get_latest_step5_incident_context` in `src-tauri`, & Flash Failure prefill in [`DiagnosticsIncidentScreen.tsx`](../../apps/desktop/src/screens/DiagnosticsIncidentScreen.tsx)
+- [x] At least 15 labelled contributor issues from section 9 — **Built (in-repo ready-to-file issue specs, avoiding GitHub spam):** [`docs/contributors/good-first-issues.md`](../contributors/good-first-issues.md) (15 issues across all 8 Section 9 categories)
+
+**Owner:** Android signing key (O9); landing page deploys (`O10`).
+**Build exit:** built and verified across desktop UI (`17/17` Vitest), i18n parity (`278` keys), Android Scout (`808` devices), and end-user guides (`O9`/`O10` remain open).
+
+### Phase G: GA build (v1.0)
+**Build tasks**
+- [x] ADR, then update flow: check, download, verify with the pinned updater key, anti-rollback, consent, never during a flash — **Built:** [ADR `0013`](../adr/0013-custom-updater-flow-and-flash-lock.md), `ActiveFlashLockGuard` + HTTPS manifest check + download/stage (`VerifiedFlashStage`) + consented launcher (`transport::launch_verified_update_installer`) in `src-tauri` & [`VerdictScreen.tsx`](../../apps/desktop/src/screens/VerdictScreen.tsx)
+- [x] Release automation per `automation-prompt.md` (release-please, App token, draft, one approval) — **Built (using standard `GITHUB_TOKEN` + `release-approval` environment per ADR/Decision A1 because `automation-prompt.md` does not exist in repo):** [`release-please.yml`](../../.github/workflows/release-please.yml), [`release-please-config.json`](../../release-please-config.json), [`.release-please-manifest.json`](../../.release-please-manifest.json), & `--draft` -> `environment: release-approval` flow in `release.yml`
+- [x] Package manifests generated by CI with checksums: winget, Homebrew cask, Flatpak, AUR — **Built:** [`scripts/generate_package_manifests.py`](../../scripts/generate_package_manifests.py) wired into `release.yml` (`build_pull_request.yml` runs `--self-test`)
+- [x] Windows signing and macOS notarisation wired to secrets; document SmartScreen behaviour until reputation builds — **Built:** [`docs/security/signing-and-notarisation.md`](../security/signing-and-notarisation.md) (Section 5 SmartScreen reputation notes) & `.github/workflows/release.yml`
+- [x] `test-flash` builds published only as clearly labelled test builds — **Built:** `workflow_dispatch`-only [`.github/workflows/test-flash-build.yml`](../../.github/workflows/test-flash-build.yml) publishing clearly labelled prereleases (`default`/`Nightly` keep `real_flash_enabled: false`)
+- [x] Release checklist and rollback policy: never move or delete a published tag; mark a bad release pre-release and fix forward — **Built:** [`docs/guides/release-checklist-and-rollback.md`](../guides/release-checklist-and-rollback.md)
+
+**Owner:** certificates (O6), Apple developer account (O7), Flathub submission (`O4` Environment setup).
+**Build exit:** software, package generator, and release workflows built and dry-run/self-test verified; live tagged release secrets, physical `V1`–`V17`, and `O1`–`O10` remain open before `v1.0.0`.
+
+### Phase H: expansion (v1.x)
+More ROM projects; publisher programme (Path B) with the first maintainers; a Telegram bot for opted-in channels (metadata only, since the Bot API file limit is 20 MB); community recipe attestation; experimental GSI behind a warning; more languages.
+
+## 6. Parked testing ledger
+| ID | Item | Needs |
+|---|---|---|
+| V1 | Platform-tools install, pair and scan on a clean Windows PC | Windows machine |
+| V2 | USB scan of a phone older than Android 11 | that phone |
+| V3 | One phone on USB and Wi-Fi shows one entry | Android 11+ phone |
+| V4 | USB check on Linux and Windows hosts | both hosts |
+| V5 | 8 more scans across at least 4 brands (2 of 10 done) | phones |
+| V6 | Drop and Check on real ROM zips, including wrong-device and edited ones | ROM files |
+| V7 | Live LineageOS match for the reference codename | reference phone |
+| V8 | Live HTTPS download and backup restore | network, phone |
+| V9 | 5 of 5 stock restores | reference phone |
+| V10 | 20 of 20 clean installs | reference phone |
+| V11 | Cable-drop trials at interrupt-safe steps | reference phone |
+| V12 | A second person completes recovery from the guide | helper |
+| V13 | Per-family attestations | devices |
+| V14 | 15 interviews, 30 hand-checked files, 1 maintainer yes | people |
+| V15 | 100 opt-in beta installs | testers |
+| V16 | External security review | reviewer |
+| V17 | A deliberately failing pull request is blocked | owner, after O2 |
+
+When you un-park: V17, V1 to V5, buy the reference phone, then V7, V9, V10, V11 and V12.
+
+## 7. Owner actions
+| ID | Action |
+|---|---|
+| O1 | Offline key ceremony; commit the registry and updater public keys |
+| O2 | Import `.github/rulesets/protect-main.json` |
+| O3 | Enable secret scanning, push protection and Dependabot alerts |
+| O4 | GitHub App and secrets for release automation |
+| O5 | Buy a spare, carrier-free, unlockable reference phone |
+| O6 | Windows code-signing route (check free open-source programmes first) |
+| O7 | Apple developer account for notarisation |
+| O8 | Telegram secrets for build notices |
+| O9 | Android Scout signing key |
+| O10 | Confirm the landing page says nothing the README does not |
+
+## 8. Repository and release workflow
+- Branches: `pvt` for work, `dev` for integration, `main` for releases.
+- Every pull request needs **Safety evidence** when it touches transport, planner, executor, registry or `registry/`.
+- Promote `dev` to `main` with a **merge commit**, never squash or cherry-pick, so histories stay aligned and the changelog stays correct.
+- `main` publishes the `nightly` pre-release (write-disabled). A `v*.*.*` tag publishes a release through a draft and one approval.
+- No step may bypass the rules in section 3.
+
+## 9. Tasks for outside contributors
+None of these needs a phone.
+| Task | Skill | Phase |
+|---|---|---|
+| Review Hindi strings | Hindi | F |
+| Draft recipe research for one family from primary sources | Android knowledge | B, D |
+| Write a fuzz target for one parser | Rust | E |
+| winget, Homebrew, Flatpak or AUR manifest | packaging | G |
+| Troubleshooting guide (cables, udev, drivers) | writing | F |
+| CI: registry schema check, i18n parity check | YAML | B, F |
+| Landing page claims audit | web | F |
+| Android Scout device list entries and tests | Java | F |
+
+## 10. Decisions to record
+1. **Update mechanism — Recorded ([ADR `0013`](../adr/0013-custom-updater-flow-and-flash-lock.md), `D-013`):** Keep RomPilot's audited custom `crates/vault::updater` (`ed25519-dalek` + `sha2` + `0700` `VerifiedFlashStage` + `ACTIVE_FLASH_IN_PROGRESS` mutual-exclusion lock) instead of `tauri-plugin-updater`.
+2. **Brand unlock-policy schema — Recorded ([ADR `0012`](../adr/0012-brand-unlock-policy-and-provenance-schema.md), `D-012`):** Separate `registry/brand-policy.schema.json` + `registry/brands/*.json` evaluated in `crates/registry::BrandUnlockPolicy` + `crates/verdict::assess_with_brands`, plus additive `1.0.0` `family` / `unlock_method` enums.
+3. **LineageOS wiki licence check — Recorded ([ADR `0014`](../adr/0014-lineage-wiki-licence-and-scout-distribution.md), `D-014`):** `LineageOS/lineage_wiki` is licensed **CC BY-SA 3.0**, so `apps/android-scout/assets/devices.tsv` stays separately attributed under `CC BY-SA 3.0` while app code stays `GPL-3.0-only`, and desktop recipes avoid bulk wiki text extraction.
+4. **Android Scout distribution — Recorded ([ADR `0014`](../adr/0014-lineage-wiki-licence-and-scout-distribution.md), `D-014`):** Distribute via GitHub Releases (`nightly.yml` + `release.yml` APK builds) with F-Droid Fastlane metadata (`fastlane/metadata/android/en-US/`) & `PRIVACY.md` ready.
+5. **Windows signing provider (`[OWNER]` `O6`):** Open pre-`v1.0.0` gate (evaluate open-source signing programmes / Azure Trusted Signing / EV cert and configure `WINDOWS_CERTIFICATE_*`).
+6. **Name and trademark check for "RomPilot" (`[OWNER]`):** Open pre-`v1.0.0` gate before tagging GA.
+
+## 11. Definition of done
+- **Build-complete (Phases A–G software & CI on `pvt`):** every Phase A to G build task is implemented and local checks + PR CI checks verify cleanly, default/Nightly builds keep writes disabled (`real_flash_enabled: false`), and the Section 6 parked ledger (`V1`–`V17`) & Section 7 owner ledger (`O1`–`O10`) remain accurately open.
+- **Release-ready:** build-complete merged through `dev` -> `main`, plus the `V` items (`V1`–`V17`) for the targeted version, the owner items (`O1`–`O10`), and an independent external review (`V16`).
+
+Do not tag `v1.0.0` before release-ready.

@@ -1,6 +1,11 @@
 {
   "identifier": "default",
-  "description": "Minimal default capability for RomPilot v0.0 Bedrock (no shell, filesystem, or network plugins)",
+  "description": "Minimal capability for RomPilot desktop shell (invoke + webview drag-drop only; no shell, filesystem, or network plugins)",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:app:default",
+    "core:event:default",
+    "core:window:default",
+    "core:webview:default"
+  ]
 }

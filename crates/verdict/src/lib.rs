@@ -2,8 +2,8 @@
 
 use probe::DeviceProfile;
 use registry::{
-    BootloaderUnlockMethod, DeviceFamily, DeviceRecipe, Registry, RomEntry, SignatureStatus,
-    TrustTier, UnlockPolicy,
+    BootloaderUnlockMethod, BrandPolicyStatus, BrandUnlockPolicy, DeviceFamily, DeviceRecipe,
+    Registry, RomEntry, SignatureStatus, TrustTier, UnlockPolicy,
 };
 use serde::{Deserialize, Serialize};
 
@@ -112,7 +112,17 @@ impl Verdict {
 
 /// Evaluates whether `profile` is supported by `registry` and returns a complete [`OracleAssessment`].
 pub fn assess(profile: &DeviceProfile, registry: &Registry) -> OracleAssessment {
-    let verdict = evaluate(profile, registry);
+    assess_with_brands(profile, registry, &[])
+}
+
+/// Evaluates whether `profile` is supported by `registry`, consulting `brand_policies` when no
+/// device recipe matches so known-blocked or approval-gated brands return an actionable verdict.
+pub fn assess_with_brands(
+    profile: &DeviceProfile,
+    registry: &Registry,
+    brand_policies: &[BrandUnlockPolicy],
+) -> OracleAssessment {
+    let verdict = evaluate_with_brands(profile, registry, brand_policies);
     let matched_recipe = if registry.signature_status() == SignatureStatus::Verified
         && fastboot_identity_mismatch(profile).is_none()
     {
@@ -236,6 +246,17 @@ pub fn assess(profile: &DeviceProfile, registry: &Registry) -> OracleAssessment 
 
 /// Evaluates whether `profile` is supported by `registry`, failing closed on any gap.
 pub fn evaluate(profile: &DeviceProfile, registry: &Registry) -> Verdict {
+    evaluate_with_brands(profile, registry, &[])
+}
+
+/// Evaluates whether `profile` is supported by `registry`, falling back to `brand_policies`
+/// (matched case-insensitively on `ro.product.brand` / `ro.product.manufacturer`) when no
+/// device recipe matches.
+pub fn evaluate_with_brands(
+    profile: &DeviceProfile,
+    registry: &Registry,
+    brand_policies: &[BrandUnlockPolicy],
+) -> Verdict {
     let mut evidence = collect_baseline_evidence(profile, registry);
 
     if let Some(key_id) = registry.key_id() {
@@ -247,6 +268,17 @@ pub fn evaluate(profile: &DeviceProfile, registry: &Registry) -> Verdict {
     }
 
     if registry.signature_status() != SignatureStatus::Verified {
+        if !brand_policies.is_empty()
+            && !profile.codename.trim().is_empty()
+            && !profile.model.trim().is_empty()
+            && fastboot_identity_mismatch(profile).is_none()
+        {
+            if let Some(brand_verdict) =
+                evaluate_brand_policy_fallback(profile, brand_policies, &mut evidence)
+            {
+                return brand_verdict;
+            }
+        }
         return Verdict::UnknownDevice {
             reason: "Device registry signature is unverified; failing closed.".to_string(),
             evidence,
@@ -291,7 +323,18 @@ pub fn evaluate(profile: &DeviceProfile, registry: &Registry) -> Verdict {
 
     let sku = profile.sku.as_deref();
     let Some(recipe) = registry.find_matching(&profile.codename, &profile.model, sku) else {
+        let codename_known = registry
+            .recipes()
+            .iter()
+            .any(|r| r.codename == profile.codename);
         let reason = describe_identity_refusal(profile, registry, &mut evidence);
+        if !codename_known && !brand_policies.is_empty() {
+            if let Some(brand_verdict) =
+                evaluate_brand_policy_fallback(profile, brand_policies, &mut evidence)
+            {
+                return brand_verdict;
+            }
+        }
         return Verdict::UnknownDevice { reason, evidence };
     };
 
@@ -306,10 +349,13 @@ pub fn evaluate(profile: &DeviceProfile, registry: &Registry) -> Verdict {
             DeviceFamily::Pixel => "pixel",
             DeviceFamily::Motorola => "motorola",
             DeviceFamily::OnePlusGlobal => "one_plus_global",
+            DeviceFamily::Xiaomi => "xiaomi",
         };
         let unlock_label = match recipe.unlock_method {
             BootloaderUnlockMethod::FastbootFlashingUnlock => "fastboot_flashing_unlock",
+            BootloaderUnlockMethod::FastbootOemUnlock => "fastboot_oem_unlock",
             BootloaderUnlockMethod::MotorolaOemUnlockKey => "motorola_oem_unlock_key",
+            BootloaderUnlockMethod::XiaomiCommunityApproval => "xiaomi_community_approval",
         };
         evidence.push(EvidenceItem {
             source: "registry".to_string(),
@@ -398,7 +444,7 @@ pub fn evaluate(profile: &DeviceProfile, registry: &Registry) -> Verdict {
     }
 
     check_anti_rollback(&recipe.roms, profile, &mut prerequisites, &mut evidence);
-    check_lock_and_battery(profile, &mut prerequisites);
+    check_lock_and_battery_for_recipe(recipe, profile, &mut prerequisites);
 
     if !prerequisites.is_empty() {
         return Verdict::NeedsPrerequisite {
@@ -605,6 +651,125 @@ fn describe_identity_refusal(
     "No verified recipe matches the reported device identity.".to_string()
 }
 
+fn find_matching_brand_policy<'a>(
+    profile: &DeviceProfile,
+    brand_policies: &'a [BrandUnlockPolicy],
+) -> Option<(&'static str, String, &'a BrandUnlockPolicy)> {
+    for prop_key in ["ro.product.brand", "ro.product.manufacturer"] {
+        if let Some(raw_val) = profile.properties.get(prop_key) {
+            let trimmed = raw_val.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(policy) = brand_policies.iter().find(|p| p.matches_brand(trimmed)) {
+                return Some((prop_key, trimmed.to_string(), policy));
+            }
+        }
+    }
+    None
+}
+
+fn evaluate_brand_policy_fallback(
+    profile: &DeviceProfile,
+    brand_policies: &[BrandUnlockPolicy],
+    evidence: &mut Vec<EvidenceItem>,
+) -> Option<Verdict> {
+    let (prop_key, prop_val, policy) = find_matching_brand_policy(profile, brand_policies)?;
+    evidence.push(EvidenceItem {
+        source: "probe".to_string(),
+        key: prop_key.to_string(),
+        value: prop_val,
+    });
+    evidence.push(EvidenceItem {
+        source: "brand_policy".to_string(),
+        key: "brand".to_string(),
+        value: policy.brand.clone(),
+    });
+    let status_label = match policy.status {
+        BrandPolicyStatus::Allowed => "allowed",
+        BrandPolicyStatus::RestrictedApproval => "restricted_approval",
+        BrandPolicyStatus::Discontinued => "discontinued",
+        BrandPolicyStatus::NeverSupported => "never_supported",
+    };
+    evidence.push(EvidenceItem {
+        source: "brand_policy".to_string(),
+        key: "status".to_string(),
+        value: status_label.to_string(),
+    });
+    evidence.push(EvidenceItem {
+        source: "brand_policy".to_string(),
+        key: "unlock_method".to_string(),
+        value: policy.unlock_method.clone(),
+    });
+    if let Some(scope) = &policy.os_scope {
+        evidence.push(EvidenceItem {
+            source: "brand_policy".to_string(),
+            key: "os_scope".to_string(),
+            value: scope.clone(),
+        });
+    }
+    for prov in &policy.provenance {
+        evidence.push(EvidenceItem {
+            source: "brand_policy".to_string(),
+            key: "provenance".to_string(),
+            value: format!("{} ({})", prov.source_url, prov.retrieved_at),
+        });
+    }
+
+    let scope_suffix = policy
+        .os_scope
+        .as_deref()
+        .map(|s| format!(" [Scope: {s}]"))
+        .unwrap_or_default();
+
+    match policy.status {
+        BrandPolicyStatus::Discontinued | BrandPolicyStatus::NeverSupported => {
+            let reason = format!(
+                "{} bootloader unlocking is {}{}: {}",
+                policy.display_name,
+                match policy.status {
+                    BrandPolicyStatus::Discontinued => "officially discontinued",
+                    BrandPolicyStatus::NeverSupported => "not supported by vendor policy",
+                    BrandPolicyStatus::Allowed | BrandPolicyStatus::RestrictedApproval => "",
+                },
+                scope_suffix,
+                policy.summary
+            );
+            Some(Verdict::UnlockBlocked {
+                reason,
+                evidence: evidence.clone(),
+            })
+        }
+        BrandPolicyStatus::RestrictedApproval => {
+            let mut prerequisites = if !policy.prerequisites.is_empty() {
+                policy.prerequisites.clone()
+            } else {
+                vec![policy.summary.clone()]
+            };
+            if !policy.carrier_restrictions.is_empty() {
+                prerequisites.push(format!(
+                    "Verify device is not excluded by carrier restrictions: {}.",
+                    policy.carrier_restrictions.join(", ")
+                ));
+            }
+            prerequisites.push(format!(
+                "A signed device recipe for '{}' ({}) is still required before RomPilot can authorize flashing (S1, S2).",
+                profile.codename, profile.model
+            ));
+            let reason = format!(
+                "{} bootloader unlocking requires vendor approval{}: {}",
+                policy.display_name, scope_suffix, policy.summary
+            );
+            Some(Verdict::NeedsPrerequisite {
+                reason,
+                prerequisites,
+                evidence: evidence.clone(),
+            })
+        }
+        BrandPolicyStatus::Allowed => None,
+    }
+}
+
 fn collect_baseline_evidence(profile: &DeviceProfile, registry: &Registry) -> Vec<EvidenceItem> {
     let status_label = match registry.signature_status() {
         SignatureStatus::Verified => "Verified",
@@ -697,10 +862,30 @@ fn check_anti_rollback(
     }
 }
 
-fn check_lock_and_battery(profile: &DeviceProfile, prerequisites: &mut Vec<String>) {
+fn check_lock_and_battery_for_recipe(
+    recipe: &DeviceRecipe,
+    profile: &DeviceProfile,
+    prerequisites: &mut Vec<String>,
+) {
     match profile.bootloader_unlocked {
         Some(true) => {}
-        Some(false) => prerequisites.push("Unlock bootloader with user confirmation.".into()),
+        Some(false) => {
+            let unlock_msg = match recipe.unlock_method {
+                BootloaderUnlockMethod::FastbootFlashingUnlock => {
+                    "Unlock bootloader with user confirmation.".to_string()
+                }
+                BootloaderUnlockMethod::FastbootOemUnlock => {
+                    "Unlock bootloader with user confirmation via `fastboot oem unlock` (verify stock firmware and copy-partitions prerequisites before flashing).".to_string()
+                }
+                BootloaderUnlockMethod::MotorolaOemUnlockKey => {
+                    "Obtain your official Motorola bootloader unlock key and unlock with user confirmation via `fastboot oem unlock <key>`.".to_string()
+                }
+                BootloaderUnlockMethod::XiaomiCommunityApproval => {
+                    "Complete Xiaomi Community (Global) approval (Mi Account >= 30 days, mobile-data binding, GMT+8 quota) and unlock via official Mi Unlock Tool (`https://en.miui.com/unlock/`).".to_string()
+                }
+            };
+            prerequisites.push(unlock_msg);
+        }
         None => prerequisites.push("Confirm bootloader unlock state in fastboot.".into()),
     }
 
@@ -1008,5 +1193,240 @@ mod tests {
                 super::Verdict::Unverified { .. }
             ));
         }
+    }
+
+    #[test]
+    fn brand_policy_fallback_emits_unlock_blocked_or_needs_prerequisite_while_empty_fails_closed() {
+        use registry::{BrandPolicyStatus, BrandProvenance, BrandUnlockPolicy};
+
+        let policies = vec![
+            BrandUnlockPolicy {
+                format_version: Some("1.0.0".to_string()),
+                brand: "huawei".to_string(),
+                display_name: "Huawei".to_string(),
+                aliases: Vec::new(),
+                status: BrandPolicyStatus::Discontinued,
+                unlock_method: "none".to_string(),
+                summary: "Huawei permanently discontinued official bootloader unlock codes in 2018 (S10).".to_string(),
+                os_scope: None,
+                carrier_restrictions: Vec::new(),
+                prerequisites: Vec::new(),
+                notes: String::new(),
+                provenance: vec![BrandProvenance {
+                    source_url: "https://consumer.huawei.com/en/community/details/Unlock-HUAWEI-bootloader/topicId-153194/".to_string(),
+                    retrieved_at: "2026-12-18".to_string(),
+                    fact: None,
+                    retrieval_note: None,
+                }],
+            },
+            BrandUnlockPolicy {
+                format_version: Some("1.0.0".to_string()),
+                brand: "vivo".to_string(),
+                display_name: "vivo".to_string(),
+                aliases: vec!["iQOO".to_string()],
+                status: BrandPolicyStatus::NeverSupported,
+                unlock_method: "none".to_string(),
+                summary: "vivo maintains a closed bootloader with no official unlock program (S10).".to_string(),
+                os_scope: None,
+                carrier_restrictions: Vec::new(),
+                prerequisites: Vec::new(),
+                notes: String::new(),
+                provenance: vec![BrandProvenance {
+                    source_url: "https://www.vivo.com/en/support".to_string(),
+                    retrieved_at: "2026-12-18".to_string(),
+                    fact: None,
+                    retrieval_note: None,
+                }],
+            },
+            BrandUnlockPolicy {
+                format_version: Some("1.0.0".to_string()),
+                brand: "xiaomi".to_string(),
+                display_name: "Xiaomi".to_string(),
+                aliases: vec!["Redmi".to_string(), "POCO".to_string()],
+                status: BrandPolicyStatus::RestrictedApproval,
+                unlock_method: "xiaomi_community_approval".to_string(),
+                summary: "Requires Xiaomi Community Global approval and Mi Account age/SIM binding.".to_string(),
+                os_scope: Some("HyperOS (Global)".to_string()),
+                carrier_restrictions: vec!["china_mainland_locked_variants".to_string()],
+                prerequisites: vec![
+                    "Apply for bootloader unlock permission in Xiaomi Community (Global).".to_string(),
+                ],
+                notes: String::new(),
+                provenance: vec![BrandProvenance {
+                    source_url: "https://trust.mi.com/".to_string(),
+                    retrieved_at: "2026-12-18".to_string(),
+                    fact: None,
+                    retrieval_note: None,
+                }],
+            },
+            BrandUnlockPolicy {
+                format_version: Some("1.0.0".to_string()),
+                brand: "google".to_string(),
+                display_name: "Google Pixel".to_string(),
+                aliases: Vec::new(),
+                status: BrandPolicyStatus::Allowed,
+                unlock_method: "fastboot_flashing_unlock".to_string(),
+                summary: "Carrier-free Pixel units support standard fastboot flashing unlock.".to_string(),
+                os_scope: None,
+                carrier_restrictions: vec!["verizon".to_string()],
+                prerequisites: Vec::new(),
+                notes: String::new(),
+                provenance: vec![BrandProvenance {
+                    source_url: "https://support.google.com/pixelphone/answer/7158570?hl=en".to_string(),
+                    retrieved_at: "2026-12-18".to_string(),
+                    fact: None,
+                    retrieval_note: None,
+                }],
+            },
+        ];
+
+        // Standard assess(profile, &Registry::empty()) MUST remain fail-closed UnknownDevice.
+        let mut huawei = sim_profile();
+        huawei.codename = "lya-l29".to_string();
+        huawei.model = "LYA-L29".to_string();
+        huawei.sku = None;
+        huawei
+            .properties
+            .insert("ro.product.brand".to_string(), "HUAWEI".to_string());
+        let plain_assess = super::assess(&huawei, &Registry::empty());
+        assert_eq!(plain_assess.verdict_kind, "UnknownDevice");
+        assert!(!plain_assess.registry_verified);
+
+        // Discontinued (matched via ro.product.brand case-insensitively) -> UnlockBlocked
+        let verified_reg =
+            signed_test_registry(vec![sim_recipe(Some(1), true, UnlockPolicy::Allowed)]);
+        let huawei_assess = super::assess_with_brands(&huawei, &verified_reg, &policies);
+        assert_eq!(huawei_assess.verdict_kind, "UnlockBlocked");
+        assert!(huawei_assess.why_summary.contains("discontinued"));
+
+        // NeverSupported (matched via ro.product.manufacturer / alias) -> UnlockBlocked even with empty registry
+        let mut iqoo = sim_profile();
+        iqoo.codename = "v2309a".to_string();
+        iqoo.model = "V2309A".to_string();
+        iqoo.sku = None;
+        iqoo.properties
+            .insert("ro.product.manufacturer".to_string(), "iqoo".to_string());
+        let iqoo_assess = super::assess_with_brands(&iqoo, &Registry::empty(), &policies);
+        assert_eq!(iqoo_assess.verdict_kind, "UnlockBlocked");
+        assert!(!iqoo_assess.registry_verified);
+
+        // RestrictedApproval -> NeedsPrerequisite with structured prerequisites
+        let mut redmi = sim_profile();
+        redmi.codename = "marble".to_string();
+        redmi.model = "23049PCD8G".to_string();
+        redmi.sku = None;
+        redmi.bootloader_unlocked = Some(false);
+        redmi
+            .properties
+            .insert("ro.product.brand".to_string(), "Redmi".to_string());
+        let xiaomi_verdict = super::evaluate_with_brands(&redmi, &verified_reg, &policies);
+        assert_eq!(xiaomi_verdict.kind_label(), "NeedsPrerequisite");
+        if let Verdict::NeedsPrerequisite { prerequisites, .. } = xiaomi_verdict {
+            assert!(prerequisites.iter().any(|p| p.contains("Xiaomi Community")));
+        } else {
+            panic!("expected NeedsPrerequisite for Xiaomi");
+        }
+
+        // Allowed brand without a verified device recipe MUST stay UnknownDevice (never Supported).
+        let mut unknown_pixel = sim_profile();
+        unknown_pixel.codename = "lynx".to_string();
+        unknown_pixel.model = "Pixel 7a".to_string();
+        unknown_pixel.sku = None;
+        unknown_pixel
+            .properties
+            .insert("ro.product.brand".to_string(), "Google".to_string());
+        let pixel_assess = super::assess_with_brands(&unknown_pixel, &verified_reg, &policies);
+        assert_eq!(pixel_assess.verdict_kind, "UnknownDevice");
+
+        // Known recipe with mismatched SKU must remain UnknownDevice (S2 takes precedence).
+        let mut mismatched_sim = sim_profile();
+        mismatched_sim.sku = Some("WRONG-SKU".to_string());
+        mismatched_sim
+            .properties
+            .insert("ro.product.brand".to_string(), "Xiaomi".to_string());
+        let mismatch_verdict =
+            super::evaluate_with_brands(&mismatched_sim, &verified_reg, &policies);
+        assert_eq!(mismatch_verdict.kind_label(), "UnknownDevice");
+    }
+
+    #[test]
+    fn xiaomi_and_oneplus_fastboot_oem_unlock_emit_accurate_verdicts() {
+        let mut xiaomi = sim_recipe(
+            Some(1),
+            true,
+            UnlockPolicy::RequiresVendorApproval {
+                reason: "Xiaomi Community Global approval and Mi Unlock Tool required.".to_string(),
+            },
+        );
+        xiaomi.codename = "marble".to_string();
+        xiaomi.models = vec!["23049PCD8G".to_string()];
+        xiaomi.skus = vec!["MARBLE-GL".to_string()];
+        xiaomi.family = DeviceFamily::Xiaomi;
+        xiaomi.unlock_method = BootloaderUnlockMethod::XiaomiCommunityApproval;
+
+        let mut oneplus = sim_recipe(Some(1), true, UnlockPolicy::Allowed);
+        oneplus.codename = "kebab".to_string();
+        oneplus.models = vec!["KB2005".to_string()];
+        oneplus.skus = Vec::new();
+        oneplus.family = DeviceFamily::OnePlusGlobal;
+        oneplus.unlock_method = BootloaderUnlockMethod::FastbootOemUnlock;
+
+        let registry = signed_test_registry(vec![xiaomi, oneplus]);
+
+        // Locked Xiaomi -> NeedsPrerequisite mentioning Xiaomi Community & Mi Unlock Tool
+        let mut xi_locked = sim_profile();
+        xi_locked.codename = "marble".to_string();
+        xi_locked.model = "23049PCD8G".to_string();
+        xi_locked.sku = Some("MARBLE-GL".to_string());
+        xi_locked.bootloader_unlocked = Some(false);
+        let xi_locked_assess = super::assess(&xi_locked, &registry);
+        assert_eq!(xi_locked_assess.verdict_kind, "NeedsPrerequisite");
+        assert_eq!(xi_locked_assess.device_family, DeviceFamily::Xiaomi);
+        assert_eq!(
+            xi_locked_assess.unlock_method,
+            BootloaderUnlockMethod::XiaomiCommunityApproval
+        );
+        assert!(xi_locked_assess.why_summary.contains("Xiaomi Community"));
+        assert!(xi_locked_assess.why_summary.contains("Mi Unlock Tool"));
+        assert!(xi_locked_assess
+            .verdict
+            .evidence()
+            .iter()
+            .any(|e| e.key == "unlock_method" && e.value == "xiaomi_community_approval"));
+
+        // Pre-unlocked Xiaomi -> Supported
+        xi_locked.bootloader_unlocked = Some(true);
+        let xi_unlocked_assess = super::assess(&xi_locked, &registry);
+        assert_eq!(xi_unlocked_assess.verdict_kind, "Supported");
+        assert_eq!(xi_unlocked_assess.device_family, DeviceFamily::Xiaomi);
+        assert_eq!(
+            xi_unlocked_assess.unlock_method,
+            BootloaderUnlockMethod::XiaomiCommunityApproval
+        );
+
+        // Locked OnePlus Global (FastbootOemUnlock) -> NeedsPrerequisite mentioning fastboot oem unlock & copy-partitions
+        let mut op_locked = sim_profile();
+        op_locked.codename = "kebab".to_string();
+        op_locked.model = "KB2005".to_string();
+        op_locked.sku = None;
+        op_locked.bootloader_unlocked = Some(false);
+        let op_locked_assess = super::assess(&op_locked, &registry);
+        assert_eq!(op_locked_assess.verdict_kind, "NeedsPrerequisite");
+        assert_eq!(op_locked_assess.device_family, DeviceFamily::OnePlusGlobal);
+        assert_eq!(
+            op_locked_assess.unlock_method,
+            BootloaderUnlockMethod::FastbootOemUnlock
+        );
+        assert!(op_locked_assess.why_summary.contains("fastboot oem unlock"));
+        assert!(op_locked_assess.why_summary.contains("copy-partitions"));
+
+        // Unlocked OnePlus Global -> Supported
+        op_locked.bootloader_unlocked = Some(true);
+        let op_unlocked_assess = super::assess(&op_locked, &registry);
+        assert_eq!(op_unlocked_assess.verdict_kind, "Supported");
+        assert_eq!(
+            op_unlocked_assess.unlock_method,
+            BootloaderUnlockMethod::FastbootOemUnlock
+        );
     }
 }

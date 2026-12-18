@@ -1,0 +1,4 @@
+require board=oriole|raven
+require partition-layout=unknown-v9
+unrecognized-directive-line
+require version-bootloader=
