@@ -483,7 +483,8 @@ fn static_write_scanner_flags_synthetic_violations_and_allows_safe_code() {
 fn desktop_default_build_disables_all_write_features_and_step5_handlers() {
     let root = workspace_root().expect("workspace root should resolve");
     let cargo_toml = fs::read_to_string(root.join("apps/desktop/src-tauri/Cargo.toml"))
-        .expect("read desktop Cargo.toml");
+        .expect("read desktop Cargo.toml")
+        .replace("\r\n", "\n");
     assert!(
         cargo_toml.contains("default = []"),
         "desktop default features must stay empty (writes disabled)"
@@ -498,7 +499,8 @@ fn desktop_default_build_disables_all_write_features_and_step5_handlers() {
     );
 
     let desktop_lib = fs::read_to_string(root.join("apps/desktop/src-tauri/src/lib.rs"))
-        .expect("read desktop lib.rs");
+        .expect("read desktop lib.rs")
+        .replace("\r\n", "\n");
     assert!(
         desktop_lib.contains("real_flash_enabled: cfg!(feature = \"test-flash\")"),
         "RuntimeModeDto.real_flash_enabled must reflect cfg!(feature = \"test-flash\")"
