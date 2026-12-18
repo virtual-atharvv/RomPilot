@@ -79,10 +79,20 @@ jobs:
         run: ./apps/android-scout/test.sh
 
       - name: Release workflow scripts & YAML check
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
         run: |
           python3 -m unittest discover -s .github/workflows -p "test_*.py" -v
           python3 .github/workflows/generate_release_notes.py --dry-run --output "${RUNNER_TEMP:-/tmp}/pr-notes.md"
           python3 .github/workflows/notify_telegram.py --dry-run
+
+      - name: Registry schema & pinned-key script checks
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          bash scripts/verify-pinned-keys.sh --self-test
+          python3 scripts/validate_registry.py --self-test
+          python3 scripts/validate_registry.py
 
   windows-check:
     needs: detect

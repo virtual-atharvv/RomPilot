@@ -1,58 +1,35 @@
-# Step 2A: wired (USB) debugging
+# Step 2A: wired USB debugging
 
-Do this after `01_STABILIZE.md` and before the 10-phone scan.
+Make ADB over USB work reliably alongside Wi-Fi debugging before the 10-phone scan.
+
+This step builds on `01_STABILIZE.md`, especially task 4 (`platform-tools` path and process spawning).
 
 ## Why
-- Built-in wireless debugging needs Android 11 or later. Older phones, a large part of the custom ROM audience, need a cable.
-- Flashing needs the cable anyway, so one cable can carry the user from scan to install.
+Wi-Fi debugging needs Android 11+ and breaks on first boot or setup wizard. Most users already own a USB cable.
 
-Add an ADR amending 0001: **discovery over USB or Wi-Fi; flashing over USB only.**
+## Existing code (do not rewrite; extend it on `main`)
+`parse_adb_devices` marks non-network targets as `UsbAdb`, and `apps/desktop` selects and scans USB targets alongside Wi-Fi.
 
-## What already exists (`cc0d657`, from code reading)
-`parse_adb_devices` marks non-network targets as `UsbAdb`, and the UI can select and scan them. Extend this; do not rebuild it. It has not been verified on a physical phone.
-
-| Gap | Fix |
+| Gap | Status on `main` |
 |---|---|
-| Linux `no permissions` parses as `Unknown("no")` | Add a `NoPermissions` state with its fix |
-| `authorizing` is unhandled | Treat as waiting |
-| Screen copy speaks only of wireless | Connect screen offers **USB cable** or **Wi-Fi** |
-| One phone on USB and Wi-Fi appears twice | Merge by serial (never display it); prefer USB |
-| Nothing detected gives little help | Checklist below |
-| `detect_adb_transport_mode` re-guesses the type | Pass it through from discovery |
+| Linux `no permissions` parses as `Unknown("no")` | **Merged (`main`):** Added `DeviceConnectionState::NoPermissions` + udev/plugdev fix banner |
+| `authorizing` is unhandled | **Merged (`main`):** Added `DeviceConnectionState::Authorizing` waiting status |
+| Screen copy speaks only of wireless | **Merged (`main`):** `ConnectScanScreen` offers USB cable and Wi-Fi cleanly |
+| One phone on USB and Wi-Fi appears twice | **Merged (`main`):** In-memory serial deduplication preferring USB without exposing serials |
+| Nothing detected gives little help | **Merged (`main`):** Troubleshooting checklist & copyable Linux `plugdev` commands |
+| `detect_adb_transport_mode` re-guesses the type | **Merged (`main`):** Deleted heuristic; `transport_mode` passes straight from discovery |
 
-## User flow
-1. Enable Developer options, then **USB debugging**.
-2. Plug in with a data cable.
-3. Tap **Allow** on the phone.
-
-The app polls `adb devices -l` every 2 seconds while the connect screen is open. No Discover button.
-
-| State | Tell the user |
-|---|---|
-| Nothing | Try a data cable and another port; on Windows, install the phone maker's USB driver |
-| `unauthorized` | Unlock the phone and tap Allow |
-| `no permissions` | Show the Linux fix |
-| `offline` | Replug, or toggle USB debugging |
-| `device` | Ready to scan |
-| `recovery`, `sideload` | Show the mode; do not scan it as Android |
-
-Linux fix (Kali / Debian):
-```bash
-sudo apt install -y android-sdk-platform-tools-common
-sudo usermod -aG plugdev "$USER"   # log out and back in
-adb kill-server && adb devices
-```
-
-## Rules
+## Rules (Enforced in `main` via `crates/transport` & `apps/desktop`)
 - Always target one device with `-s`.
-- Never switch a phone into `adb tcpip` mode.
+- Never switch a phone into `adb tcpip` mode (`no_write_commands_in_scout` test).
 - USB scans use the same read-only allow-list.
 - Never install drivers silently.
 - When the session ends, remind the user to turn USB debugging off.
 
 ## Acceptance criteria
-- Parser fixtures for every state, including a real `no permissions` line.
-- Unplugging mid-scan shows a clear error and no partial verdict.
-- The no-write test covers the USB path.
-- You verify on real phones: one older than Android 11 over USB, and one newer over USB and Wi-Fi showing a single entry.
-- Verified on Linux and Windows.
+- *(Pass on `main`)* Parser fixtures cover every state including a real `no permissions` line (`crates/probe/src/pairing.rs`).
+- *(Pass on `main`)* Unplugging mid-scan returns a clear error with no partial verdict (`crates/probe/src/lib.rs`).
+- *(Pass on `main`)* `crates/transport/tests/no_write_commands_in_scout.rs` covers the `-s` USB path and blocks writes / `adb tcpip`.
+- `[HARDWARE]` Verify read-only scan over USB on one real phone older than Android 11.
+- `[HARDWARE]` Verify one newer real phone connected simultaneously over USB and Wi-Fi merges into a single USB entry in `Connect & Scan`.
+- `[HARDWARE]` Verify wired USB discovery and read-only scan end-to-end on both a Linux host and a clean Windows host.

@@ -34,7 +34,7 @@ Installing a custom ROM usually means matching device codenames by hand, reading
 1. **Scan** your phone over USB cable or wireless debugging, without changing anything on it.
 2. **Drop & check or browse sources** to verify whether an official or local ROM file fits your exact device (`L3`/`L2`/`L1`/`L0`), and what was not checked.
 3. **Explain** what it can run, what it cannot, and why.
-4. **Install** (planned) a verified ROM over USB, asking you only for the taps your phone maker requires.
+4. **Install** (disabled in default/`Nightly` builds; opt-in `--features test-flash` test builds exist cleanly, `0` physical phones flashed) a verified ROM over USB, asking you only for the taps your phone maker requires.
 
 ### What makes it different
 
@@ -56,9 +56,9 @@ flowchart TD
   C -->|Blocked or L0 Refused| X[Explain why and stop]
   C -->|Supported / L2 / L3| D[Browse sources or verify local ROM]
   D --> E[Download & SHA-256 verify]
-  E --> F[Back up media/files - planned]
+  E --> F[Back up media/files - software only]
   subgraph usb [Over USB cable]
-    G[Preflight checks] --> H[Unlock, confirmed on the phone]
+    G[Preflight checks - test-flash opt-in] --> H[Unlock, confirmed on the phone]
     H --> I[Flash with journal]
     I --> J{Boots?}
     J -->|No| K[Recover to stock]
@@ -73,8 +73,8 @@ flowchart TD
 | Browse & Drop & Check | Offline / HTTPS | Search official sources (LineageOS, crDroid, `/e/OS`, Pixel links) or drop local `.zip`/`.img` files to check trust & compatibility |
 | Verdict | None | Read the evidence and see supported vs blocked vs unverified status |
 | Download and verify | HTTPS allowlist | Resumable `.part` download with exact byte-size and `SHA-256` verification |
-| Back up | Planned (`v0.3`) | Choose media/shared files to keep (app data is not fully backed up) |
-| Unlock and install | **USB** (planned) | Enable OEM unlocking, confirm on the phone, consent to data erasure |
+| Back up | Software ready (`crates/vault` `BackupManifest`; hardware untested) | Choose media/shared files to keep (app data is not fully backed up) |
+| Unlock and install | **USB** (disabled in `Nightly`; `--features test-flash` test builds only) | Enable OEM unlocking, confirm on the phone, consent to data erasure (`0` physical flashes yet) |
 
 ## The five verdicts
 
@@ -101,7 +101,7 @@ Unlockability is decided by the phone maker, model, region and carrier, and **ev
 | Samsung (One UI 8 and later) | No | Option removed, according to press reports |
 | Huawei, Honor, ASUS, vivo, iQOO | No | No public unlock programme |
 
-An unlockable phone still needs a maintained ROM. This table describes the market, **not** RomPilot's supported devices: there are none yet.
+An unlockable phone still needs a maintained ROM. This table describes the market, **not** RomPilot's production-trusted devices: none are signed yet (`registry/recipes/` holds `3` unsigned `experimental: true` drafts awaiting the owner's offline key ceremony and hardware attestation).
 
 ## Safety promises
 
@@ -123,11 +123,11 @@ The full set (S1 to S12) is in [`roadmap.md`](roadmap.md#2-safety-invariants-nev
 
 | Version / Step | Name | Delivers | Actual Verified State (`0` Real Phones Flashed) |
 |---|---|---|---|
-| v0.0 | Bedrock | Workspace, CI, simulator | Merged (`PR #1`); `Protect main` ruleset `required_status_checks` still pending owner setup |
-| v0.1 + Step 2A/2 | Scout & Wired USB | Licensed collapsible `platform-tools`, USB cable (`UsbAdb`) & Wi-Fi ADB discovery, fastboot read-only probe, shareable redacted report, `CanIFlash` JSON/Markdown share import, & offline `adb shell getprop` redactor | Software + simulator verified; `2/10` physical read-only scans complete (`RMX5030` Android 16 & `SM-T225`/`gta7lite` Android 14 on Linux); `8/10` devices, `< Android 11` USB, dual USB+Wi-Fi, reference phone, & Windows check open |
-| Step 3 + Step 4 | Drop & Check + ROM Sources | `crates/inspect` (`L3`/`L2`/`L1`/`L0`, `D-011`), whole-set ROM + companion Add-on/Recovery coherency gate, LineageOS (with primary & companion `.img` prefill)/crDroid/`/e/OS`/Pixel links, Telegram Path A CTA & signed Path B `rompilot.json` verifier (`Signed by <publisher> — NOT vouched safe`), & isolated CLI [`crates/signer`](crates/signer/Cargo.toml) | Pure parser + corpus/fuzz + live LineageOS API v2 check + bilingual WAI-ARIA desktop UI + isolated signer CLI verified; consenting Path B maintainer key onboarding open |
-| Step 5 (test-flash) | Guided First Flash & Lifeline Gate | 8-item preflight, host disk/wake guards (`systemd-inhibit`/`caffeinate`), `DryRunRecordingTransport` zero-write preview, `Step5ProgressLedger` (`5/5` stock streak), `execute_expert_lane_install` (`L1`, plain full-access warning, S8 exclusion, Lifeline fallback), bilingual Second-Person Recovery Guide, & opt-in `--features test-flash` UI/IPC | Software + mocked-transport / Vitest suites pass (`Nightly` default builds compile out write IPC); **0/5 physical stock restores and 0/20 physical installs verified** pending Step 2 hardware & owner gates |
-| Step 6 (Growth/Metrics) | Public Codename Pages & Local Counters | Redacted per-codename Public Device Readiness Page (`crates/probe::report`), strict offline non-uploading `LocalCheckMetrics` (`crates/probe::metrics`, resettable in UI), and cross-tab workflow handoffs | Software + redaction unit tests + Vitest UI verified; **real-user interviews (`06_STARTUP_PLAN.md`), weekly usage tracking, and Path B maintainer sign-ups open** |
+| v0.0 | Bedrock | Workspace, CI, simulator | Merged (`PR #1`..`PR #59`); `.github/rulesets/protect-main.json` ready for owner import (`Protect main` ruleset `29472145` pending `PR gate` + `CodeQL` + 1 review) |
+| v0.1 + Step 2A/2 | Scout & Wired USB | Licensed collapsible `platform-tools`, USB cable (`UsbAdb`) & Wi-Fi ADB discovery, fastboot read-only probe, shareable redacted report, `CanIFlash` JSON/Markdown share import, offline `adb shell getprop` redactor, & `3` unsigned draft recipes (`bluejay`, `dubai`, `kebab`) | Software + simulator verified (`main`); `2/10` physical read-only scans complete (`RMX5030` Android 16 & `SM-T225`/`gta7lite` Android 14 on Linux); `8/10` devices, `< Android 11` USB, dual USB+Wi-Fi, reference phone, offline signing, & Windows check open |
+| Step 3 + Step 4 | Drop & Check + ROM Sources | `crates/inspect` (`L3`/`L2`/`L1`/`L0`, `D-011`), whole-set ROM + companion Add-on/Recovery coherency gate, LineageOS (with primary & companion `.img` prefill)/crDroid/`/e/OS`/Pixel links, Telegram Path A CTA & signed Path B `rompilot.json` verifier (`Signed by <publisher> — NOT vouched safe`), publisher onboarding docs, & isolated CLI [`crates/signer`](crates/signer/Cargo.toml) | Pure parser + corpus/fuzz + live LineageOS API v2 check + bilingual WAI-ARIA desktop UI + isolated signer CLI + [`docs/publishers/README.md`](docs/publishers/README.md) merged; consenting Path B maintainer key onboarding open |
+| Step 5 (test-flash) | Guided First Flash & Lifeline Gate | 8-item preflight, host disk/wake guards (`systemd-inhibit`/`caffeinate`), `DryRunRecordingTransport` zero-write preview, `Step5ProgressLedger` (`5/5` stock streak), `execute_expert_lane_install` (`L1`, plain full-access warning, S8 exclusion, Lifeline fallback), bilingual Second-Person Recovery Guide, & opt-in `--features test-flash` UI/IPC | Software + mocked-transport / Vitest suites merged on `main` (`Nightly`/default builds compile out write IPC); **0/5 physical stock restores and 0/20 physical installs verified** pending Step 2 hardware & owner gates |
+| Step 6 (Growth/Metrics) | Public Codename Pages & Local Counters | Redacted per-codename Public Device Readiness Page (`crates/probe::report`), strict offline non-uploading `LocalCheckMetrics` (`crates/probe::metrics`, resettable in UI), [`docs/validation/`](docs/validation/interview-script.md) interview/tracker/outreach kit, and cross-tab workflow handoffs | Software + redaction unit tests + Vitest UI + validation kit merged on `main`; **real-user interviews (`06_STARTUP_PLAN.md`), 30-file hand-checks, weekly usage tracking, and Path B maintainer sign-ups open** |
 | v0.2 | Oracle | Audited Ed25519 pinned-key verification & verdict engine | Software + golden tests ready (`ed25519-dalek` strict mode); **owner offline public keys & signed recipes pending** |
 | v0.3–v1.0 | Vault, Rehearsal, Lifeline, First Flight, Fleet, Armor, Beta, GA | Planning journals, recovery & install workflows, updater, bilingual UI | **Simulator & local crypto/file checks only (`crates/sim` compiled out of release builds; write IPC disabled in `Nightly` default builds)** |
 
@@ -164,7 +164,10 @@ Code, device testing, documentation and Hindi translation all help. Start with [
 | [`mind.md`](mind.md) | Current progress and decision log |
 | [`prompt.md`](prompt.md) | Starting prompt for an AI coding agent |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability |
-| [`docs/security/key-ceremony.md`](docs/security/key-ceremony.md) | Offline registry & release public key ceremony runbook |
+| [`docs/security/key-ceremony.md`](docs/security/key-ceremony.md) | Offline registry & release public key ceremony runbook + Flip day |
+| [`docs/security/repo-settings.md`](docs/security/repo-settings.md) | Import guide & verification command for `.github/rulesets/protect-main.json` |
+| [`docs/publishers/README.md`](docs/publishers/README.md) | Maintainer onboarding, `rompilot.json` signing, & key revocation guide |
+| [`docs/validation/interview-script.md`](docs/validation/interview-script.md) | `06_STARTUP_PLAN.md` validation sprint kit (15 interviews, 30-file tracker, outreach copy) |
 | [`docs/security/threat-model.md`](docs/security/threat-model.md) | Trust boundaries & STRIDE threat model (`v0.8 Armor`) |
 | [`docs/security/signing-and-notarisation.md`](docs/security/signing-and-notarisation.md) | Installer signing, notarisation & build provenance guide |
 | [`docs/guides/v0.9-public-beta.md`](docs/guides/v0.9-public-beta.md) | Public beta bilingual UI & opt-in success-rate guide (`v0.9`) |
@@ -209,7 +212,7 @@ No, and requests for it will be closed.
 1. Push `main` and `dev`, including the hidden `.github/` folder.
 2. Optional secrets: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_TOPIC_ID`.
 3. Optional macOS signing secrets (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`), Windows Authenticode secrets (`WINDOWS_CERTIFICATE_BASE64`, `WINDOWS_CERTIFICATE_PASSWORD`), release signing key (`ROMPILOT_RELEASE_SIGNING_KEY`), and variable `REQUIRE_SIGNED_RELEASE=true` (see [`docs/security/signing-and-notarisation.md`](docs/security/signing-and-notarisation.md)).
-4. Protect `main`: require the `PR gate` check and a review.
+4. Protect `main`: import [`.github/rulesets/protect-main.json`](.github/rulesets/protect-main.json) and follow [`docs/security/repo-settings.md`](docs/security/repo-settings.md) to require `PR gate`, `CodeQL`, and `1` approving review.
 5. Enable Discussions and private vulnerability reporting.
 6. Review [`LICENSE`](LICENSE) (GNU GPL-3.0) before accepting outside code.
 

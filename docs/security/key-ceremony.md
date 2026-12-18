@@ -1,150 +1,124 @@
-# RomPilot Offline Signing Key Ceremony
+# Offline Production Key Ceremony Runbook
 
-> **Mandatory Security Rule (`docs/next/01_STABILIZE.md`):**
-> - Generate production signing keys **strictly on an offline machine controlled by the repository owner**—**never** on a GitHub Actions runner and **never** on an AI coding agent's machine.
-> - **Registry keys** (`rompilot.registry.v1`) and **Release/Auto-Update keys** (`rompilot.update.v1`) **MUST be completely separate keypairs**.
-> - Private signing keys must **never** be committed to Git, stored in `.env`, or uploaded as agent context. Only the **64-character lowercase hex Ed25519 public verifying keys** and public `key_id` identifiers are compiled into the app.
+This runbook satisfies **Step 1 (`01_STABILIZE.md` Tasks 2 & 3)** in **one offline sitting**. Production builds reject all signed registries and update manifests until both `PRODUCTION_REGISTRY_PINNED_KEYS` and `PRODUCTION_UPDATE_PINNED_KEYS` in [`crates/registry/src/pinned_keys.rs`](../../crates/registry/src/pinned_keys.rs) contain valid, distinct 32-byte Ed25519 public keys, and tagged release workflows fail automatically while either table is empty.
 
----
-
-## 1. Prerequisites (Owner Offline Workstation)
-
-Run this ceremony on a clean, offline Linux/macOS/Windows machine disconnected from Wi-Fi/Ethernet while keys are unencrypted:
-
-- `openssl` (`>= 3.0`, supports raw Ed25519 key generation) **or** `python3` with `cryptography` / PyNaCl, OR an offline `age` / `gpg` tool for encrypted backup.
-- Encrypted removable backup media (e.g., hardware-encrypted USB or LUKS volume) + offline passphrase manager.
+> [!CAUTION]
+> **Hard boundary rules:**
+> - Never generate production keys inside CI runners, coding agents, containers, or cloud shells.
+> - Use two **separate** Ed25519 keypairs: one for signed device registries (`ROMPILOT_REGISTRY_BUNDLE_V1`), and one for signed desktop update manifests (`ROMPILOT_UPDATE_MANIFEST_V1`).
+> - Do **not** skip backup verification before disconnecting your offline machine.
 
 ---
 
-## 2. Generate Separate Ed25519 Keypairs
+## Single-Sitting Runbook (Offline Workstation)
 
-Create an encrypted temporary RAM directory (`tmpfs` / `/dev/shm/rompilot-ceremony`) so raw private keys never hit unencrypted disk:
+### 1. Prepare clean offline media & build the isolated signer CLI (on a clean workstation, before going offline)
+1. Prepare two fresh encrypted USB drives (LUKS2, BitLocker, or FileVault) with strong passphrases stored in separate physical locations.
+2. Verify your OpenSSL version (`openssl version`) and build the isolated offline signer CLI ([`crates/signer`](../../crates/signer/Cargo.toml)):
+   ```bash
+   cargo build --release --locked -p signer
+   ./target/release/rompilot-signer --help
+   ```
+3. Copy `./target/release/rompilot-signer` to USB Drive #1 if moving to an air-gapped Linux live-USB machine (no swap, networking disabled / Airplane Mode).
 
+### 2. Boot offline workstation and disable swap/network
+1. Disconnect Ethernet, turn off Wi-Fi/Bluetooth, and confirm offline state:
+   ```bash
+   sudo swapoff -a
+   umask 077
+   mkdir -p ~/rompilot-keys-ceremony && chmod 0700 ~/rompilot-keys-ceremony
+   cd ~/rompilot-keys-ceremony
+   ```
+
+### 3. Generate two separate Ed25519 private keys offline
+Run OpenSSL to create two independent PKCS#8 Ed25519 private keys:
 ```bash
-umask 077
-mkdir -p /dev/shm/rompilot-ceremony
-cd /dev/shm/rompilot-ceremony
-
-# 1. Generate the Device Registry signing keypair (separate from release updates!)
-openssl genpkey -algorithm Ed25519 -out registry-prod-v1.pem
-openssl pkey -in registry-prod-v1.pem -pubout -outform DER | tail -c 32 | xxd -p -c 32 > registry-prod-v1.pubhex
-
-# 2. Generate the Release / Auto-Update signing keypair (distinct private & public key!)
-openssl genpkey -algorithm Ed25519 -out release-prod-v1.pem
-openssl pkey -in release-prod-v1.pem -pubout -outform DER | tail -c 32 | xxd -p -c 32 > release-prod-v1.pubhex
-
-# Sanity check: public hex files MUST be 64 lowercase hex chars AND distinct!
-cat registry-prod-v1.pubhex
-cat release-prod-v1.pubhex
-cmp -s registry-prod-v1.pubhex release-prod-v1.pubhex && echo "ERROR: keys must differ!"
+openssl genpkey -algorithm ed25519 -out rompilot-registry-prod-2026-01.pem
+openssl genpkey -algorithm ed25519 -out rompilot-update-prod-2026-01.pem
+chmod 0400 rompilot-registry-prod-2026-01.pem rompilot-update-prod-2026-01.pem
 ```
 
-Verify both public keys are 32 canonical non-small-order Ed25519 bytes and test round-trip signing/verification locally before leaving the ceremony.
+### 4. Derive lowercase hex public keys and copyable Rust snippets via `rompilot-signer`
+1. Print both verifying-key snippets and double-check that the two hex public keys and key IDs are completely different:
+   ```bash
+   /path/to/rompilot-signer pubkey \
+     --key-file rompilot-registry-prod-2026-01.pem \
+     --key-id prod-registry-2026-01 \
+     --rust-snippet
+
+   /path/to/rompilot-signer pubkey \
+     --key-file rompilot-update-prod-2026-01.pem \
+     --key-id prod-update-2026-01 \
+     --rust-snippet
+   ```
+2. Record only the **public** snippet file (`public-keys-snippet.txt`, containing `key_id` and 64-char hex public keys) to a clean transfer directory for your online Git checkout.
+
+### 5. Create and verify two encrypted offline backups before ending the sitting
+1. Package and passphrase-encrypt the two private `.pem` keys onto USB Drive #1 and USB Drive #2:
+   ```bash
+   tar cf - rompilot-registry-prod-2026-01.pem rompilot-update-prod-2026-01.pem \
+     | gpg --symmetric --cipher-algo AES256 --output /mnt/usb1/rompilot-prod-keys-2026-01.tar.gpg
+   cp /mnt/usb1/rompilot-prod-keys-2026-01.tar.gpg /mnt/usb2/rompilot-prod-keys-2026-01.tar.gpg
+   ```
+2. **Test decryption immediately before deleting temporary copies:**
+   ```bash
+   mkdir -p /tmp/verify-backup && chmod 0700 /tmp/verify-backup
+   gpg --decrypt /mnt/usb2/rompilot-prod-keys-2026-01.tar.gpg | tar xf - -C /tmp/verify-backup
+   diff -u rompilot-registry-prod-2026-01.pem /tmp/verify-backup/rompilot-registry-prod-2026-01.pem
+   diff -u rompilot-update-prod-2026-01.pem /tmp/verify-backup/rompilot-update-prod-2026-01.pem
+   rm -rf /tmp/verify-backup ~/rompilot-keys-ceremony
+   ```
+3. Store USB Drive #1 and USB Drive #2 in separate secure physical locations, unmount cleanly, and power off the offline session.
+
+### 6. Commit ONLY public keys in the repository and verify with `scripts/verify-pinned-keys.sh`
+1. Back on your online development machine, paste the two `(key_id, pubkey_hex)` tuples into [`crates/registry/src/pinned_keys.rs`](../../crates/registry/src/pinned_keys.rs):
+   - `PRODUCTION_REGISTRY_PINNED_KEYS` gets `("prod-registry-2026-01", "<64-char-hex-1>")`
+   - `PRODUCTION_UPDATE_PINNED_KEYS` gets `("prod-update-2026-01", "<64-char-hex-2>")`
+2. Run the automated verification suite locally before committing:
+   ```bash
+   bash scripts/verify-pinned-keys.sh
+   cargo test --workspace --locked
+   ```
+   `scripts/verify-pinned-keys.sh` verifies both tables are non-empty, distinct from each other in both keys and IDs, canonical non-weak 32-byte lowercase hex, and free of every dev/test key in the codebase.
 
 ---
 
-## 3. Encrypted Offline Backup
+## What to Commit vs What Never to Commit
 
-Encrypt both private `.pem` files into redundant offline storage (two independent media recommended) and shred `/dev/shm/rompilot-ceremony`:
-
-```bash
-tar -cf rompilot-prod-keys.tar registry-prod-v1.pem release-prod-v1.pem
-age -p -o rompilot-prod-keys.tar.age rompilot-prod-keys.tar
-# Or with GPG AES-256:
-# gpg --symmetric --cipher-algo AES256 -o rompilot-prod-keys.tar.gpg rompilot-prod-keys.tar
-
-# Copy ONLY rompilot-prod-keys.tar.age to offline backup media, keep *.pubhex for the repo,
-# then wipe unencrypted copies:
-shred -u registry-prod-v1.pem release-prod-v1.pem rompilot-prod-keys.tar
-```
-
-Record the key IDs, public verifying hex strings, generation date, and storage custody in an offline log.
+| Artifact | Commit to Git? | Destination / Handling |
+|---|---|---|
+| Public key IDs & 64-char hex Ed25519 verifying keys | **YES** | [`crates/registry/src/pinned_keys.rs`](../../crates/registry/src/pinned_keys.rs) |
+| Signed registry bundle JSON (`recipes.bundle.json`) | **YES** (after hardware attestation) | Reviewed registry release artifacts / PR |
+| Signed update manifest JSON (`update-manifest.json`) | **YES** (release asset) | GitHub Release attachment / update endpoint |
+| Private `.pem`, `.der`, raw 32-byte seeds, 64-hex seeds | **NEVER** | Encrypted offline USB backups only (`0400`) |
+| Encrypted backup blobs (`*.tar.gpg`) or passphrases | **NEVER** | Physical safes / separate offline media |
+| GitHub Actions signing secrets for registry/updater | **NEVER** | Signing stays strictly offline (`crates/signer`) |
 
 ---
 
-## 4. Compile Public Keys Into RomPilot
+## Flip Day: What Changes Once Production Keys Are Committed
 
-On your workstation repository checkout, print the formatted pinned tuple directly from your offline `.pem` using the isolated [`crates/signer`](../../crates/signer/Cargo.toml) CLI (`rompilot-signer`, never shipped in desktop release binaries) and update [`crates/registry/src/pinned_keys.rs`](../../crates/registry/src/pinned_keys.rs) with **only** public IDs and 64-hex verifying keys:
+Committing non-empty valid keys into `PRODUCTION_REGISTRY_PINNED_KEYS` and `PRODUCTION_UPDATE_PINNED_KEYS` changes behavior across builds and CI:
 
-```bash
-cargo run --offline -p signer -- pubkey \
-  --key-file /dev/shm/rompilot-ceremony/registry-prod-v1.pem \
-  --key-id rompilot-registry-prod-v1 \
-  --rust-snippet
-```
+1. **Tagged release workflows unlock:** The `Verify pinned production keys are populated` gate in [`.github/workflows/release.yml`](../../.github/workflows/release.yml) flips from **fail-closed red** to **green**, allowing tagged releases (`vX.Y.Z`) to proceed through packaging (with OS signing additionally gated by `REQUIRE_SIGNED_RELEASE=true` when Apple/Windows secrets exist).
+2. **Release builds accept your real signed registries & updates:** Compiled desktop binaries (`default = []`) stop rejecting every bundle as unpinned (`"no production keys pinned"`) and enforce strict `ed25519-dalek` verification against `PRODUCTION_REGISTRY_PINNED_KEYS` and `PRODUCTION_UPDATE_PINNED_KEYS`.
+3. **Drafts in `registry/recipes/` stay untrusted until signed & attested:** Unsigned `experimental: true` drafts on disk never gain `Supported` / `L3 Verified` status until you inspect them, wrap the selected recipe(s) in a JSON array matching `Vec<DeviceRecipe>`, and sign a bundle offline:
+   ```bash
+   jq -s '.' registry/recipes/bluejay.json > /tmp/recipes-bundle-input.json
+   rompilot-signer sign-registry \
+     --key-file /mnt/usb1/rompilot-registry-prod-2026-01.pem \
+     --key-id prod-registry-2026-01 \
+     --issued-at 2026-12-20T00:00:00Z \
+     --recipes /tmp/recipes-bundle-input.json \
+     --bundle-version 1 \
+     --out recipes.bundle.json
 
-```rust
-pub const PRODUCTION_REGISTRY_PINNED_KEYS: &[(&str, &str)] = &[
-    ("rompilot-registry-prod-v1", "<64-hex-public-verifying-key>"),
-];
-
-pub const PRODUCTION_UPDATE_PINNED_KEYS: &[(&str, &str)] = &[
-    ("rompilot-release-prod-v1", "<64-hex-public-verifying-key>"),
-];
-```
-
-Verify that:
-1. Release builds (`cargo build --release -p rompilot-desktop`) accept bundles/updates **exclusively** signed by those pinned keys.
-2. Any bundle signed by an arbitrary unknown key fails closed (`UntrustedKey` / `UnknownDevice`).
-
----
-
-## 5. Sign & Verify Offline With `rompilot-signer`
-
-Keep all private `.pem`/raw key files strictly offline (`chmod 600`, inside `/dev/shm` RAM tmpfs). `rompilot-signer` validates payloads before signing and refuses symlinks or unpinned verification failures:
-
-```bash
-# Sign & verify a device recipe bundle (rompilot.registry.v1)
-cargo run --offline -p signer -- sign-registry \
-  --key-file /dev/shm/rompilot-ceremony/registry-prod-v1.pem \
-  --key-id rompilot-registry-prod-v1 \
-  --issued-at 2026-12-16T00:00:00Z \
-  --bundle-version 1 \
-  --recipes recipes.json \
-  --out registry.json
-cargo run --offline -p signer -- verify \
-  --kind registry \
-  --input registry.json \
-  --pubkey-file registry-prod-v1.pubhex
-
-# Sign & verify a release auto-update manifest (rompilot.update.v1)
-cargo run --offline -p signer -- sign-update \
-  --key-file /dev/shm/rompilot-ceremony/release-prod-v1.pem \
-  --key-id rompilot-release-prod-v1 \
-  --issued-at 2026-12-16T00:00:00Z \
-  --app-version 0.1.0 \
-  --channel stable \
-  --payload update-payload.json \
-  --out update.json
-cargo run --offline -p signer -- verify \
-  --kind update \
-  --input update.json \
-  --pubkey-file release-prod-v1.pubhex \
-  --current-app-version 0.0.1
-
-# Telegram Path B maintainer opt-in: sign rompilot.json after submitting your public key
-# (key_id + pubhex + @channel_handle only) via PR to PRODUCTION_PUBLISHER_PINNED_KEYS
-cargo run --offline -p signer -- sign-publisher \
-  --key-file /dev/shm/rompilot-ceremony/maintainer-k1.pem \
-  --key-id maintainer-k1 \
-  --publisher-id alice \
-  --channel-handle @alice_rom \
-  --issued-at 2026-12-16T00:00:00Z \
-  --expires-at 2026-12-30T00:00:00Z \
-  --payload publisher-payload.json \
-  --out rompilot.json
-cargo run --offline -p signer -- verify \
-  --kind publisher \
-  --input rompilot.json \
-  --pubkey-file maintainer-k1.pubhex \
-  --expected-codename bluejay
-```
-
----
-
-## 6. Key Rotation & Emergency Revocation
-
-If a private key is ever suspected compromised or retired on schedule:
-1. Add the compromised/retired `key_id` to `PRODUCTION_REGISTRY_REVOKED_KEY_IDS` or `PRODUCTION_UPDATE_REVOKED_KEY_IDS` in [`crates/registry/src/pinned_keys.rs`](../../crates/registry/src/pinned_keys.rs) **immediately**.
-2. Generate a new keypair offline (`-v2`) using Section 2 and raise `min_bundle_version` / `min_manifest_version` monotonically.
-3. Ship an emergency signed release pinning the new key and revoking the old `key_id`.
+   rompilot-signer verify \
+     --kind registry \
+     --input recipes.bundle.json \
+     --pubkey-hex "<64-char-hex-1>" \
+     --expected-codename bluejay
+   ```
+   Sign update manifests separately with `rompilot-signer sign-update --key-file /mnt/usb1/rompilot-update-prod-2026-01.pem ...`.
+4. **Device writes remain DISABLED in default & `Nightly` builds:** Flip Day enables **trust verification (`Step 1 Task 3`)** only; `real_flash_enabled` remains `false` (`default = []`) until Step 2 (`10` physical scans + reference device) and Step 5 (`5/5` stock restores, `20/20` installs, second-person guide test, independent external review) close.
+5. **Key Rotation & Emergency Revocation:** Before retiring or revoking a compromised key, add the new key to `PRODUCTION_*_PINNED_KEYS`, ship an update, wait for upgrade propagation if rotating normally, then move the retired `key_id` into `PRODUCTION_*_REVOKED_KEY_IDS` (`crates/registry/src/pinned_keys.rs`) — immediately rejecting any bundle or manifest carrying that `key_id`.
