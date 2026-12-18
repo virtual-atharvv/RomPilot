@@ -1,0 +1,76 @@
+{
+  "format_version": "1.0.0",
+  "codename": "kebab",
+  "models": [
+    "KB2000",
+    "KB2001",
+    "KB2003",
+    "KB2005"
+  ],
+  "skus": [],
+  "family": "one_plus_global",
+  "unlock_method": "fastboot_flashing_unlock",
+  "unlock_policy": {
+    "kind": "allowed"
+  },
+  "variant_constraints": {
+    "blocked_carriers": [
+      "t-mobile"
+    ],
+    "allowed_regions": [],
+    "blocked_project_ids": [
+      "KB2007"
+    ]
+  },
+  "roms": [
+    {
+      "project": "LineageOS",
+      "version": "24.0",
+      "sha256": "1b45f9ded07db3347ca82901bf3c9abfbef8d1e1c0d7ec161a4e82ba651f1d10",
+      "archive_filename": "lineage-24.0-20261211-nightly-kebab-signed.zip",
+      "archive_bytes": 1293281688,
+      "boot_partitions": [
+        {
+          "partition": "dtbo",
+          "image_filename": "dtbo.img",
+          "sha256": "08f67fb411977a6409c31b5559f2a55f76a526ae4ae83f0e94db025d14396f2d",
+          "bytes": 25165824,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "vbmeta",
+          "image_filename": "vbmeta.img",
+          "sha256": "67cbca20528f335294c21411f14a31958d3523648e10b6f67687147c1db02786",
+          "bytes": 8192,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "recovery",
+          "image_filename": "recovery.img",
+          "sha256": "e52ad39fc5c34944020d5b1f558c1c5e47642ac632f8bfa9f46fcdd676140eeb",
+          "bytes": 100663296,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "boot",
+          "image_filename": "boot.img",
+          "sha256": "a960e540b696da91c90f08eef247f06ab2f0b2c58d1e3fa8e1cbf10512caadc9",
+          "bytes": 100663296,
+          "allow_critical_partition": false
+        }
+      ]
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-18 UTC | Facts & primary sources: kebab variant 1 global models KB2000/KB2001/KB2003/KB2005 vs T-Mobile KB2007 exclusion (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/kebab_variant1.yml & https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/kebab_variant2.yml); Android 13/14 stock firmware requirement, `fastboot oem unlock`, dtbo+vbmeta additional partitions, recovery partition, and ab_copy_partitions copy-partitions-20261011-signed.zip prereq (https://wiki.lineageos.org/devices/kebab/install/variant1/); OnePlus official specs URL check (https://www.oneplus.com/global/8t/specs & https://www.oneplus.in/8t/specs); LineageOS 24.0 20261211 zip & partition SHA-256/byte sizes (https://download.lineageos.org/api/v2/devices/kebab/builds). Note: schema `1.0.0` `unlock_method` currently permits only `fastboot_flashing_unlock` or `motorola_oem_unlock_key`, so `fastboot oem unlock` is noted explicitly here until schema evolution; no copy-partitions or stock_restore SHA-256 hashes invented."
+  }
+}

@@ -4,18 +4,15 @@ Needs steps 1, 2 and 3. One reference phone, one ROM, USB.
 
 "Fully automatic" means no commands and no technical choices. The user still enables OEM unlocking, confirms on the phone and consents to erasure.
 
-## Build in this order
-1. Connect the executor to `transport` with typed actions; the simulator stays as the second implementation of the same interface.
-2. Dry run on the real phone: show every command, execute none that writes.
-3. **Restore to stock** first, 5 times in a row.
-4. Guided unlock, then install, with journal and preflight.
-5. Deliberate interruptions, only at steps the recipe marks safe.
-6. Only then enable the expert lane.
+## Status on `main` (`Nightly` writes strictly disabled)
+- **Software & opt-in `--features test-flash` path implemented (`main`):** Typed `transport` + `host_preflight` (512 MiB disk headroom, OS wake inhibit RAII `HostWakeGuard`, `DryRunRecordingTransport`), `crates/executor/src/step5.rs` (`evaluate_step5_preflight` 8 checks, `Step5ProgressLedger` requiring `5/5` stock restores + `1` guided run before Expert lane unlock, L1 plain full-access warning & S8 critical-partition exclusion with Lifeline rollback), bilingual `Step5FlashScreen` & Second-Person Stock Recovery Guide, and `default = []` keeping `real_flash_enabled: false` on `Nightly`/default builds (`PR #52`, `PR #55`).
+- **Physical flashes executed:** `0` (`5/5` restores and `20/20` guided installs are frozen until `Step 1` `[OWNER]`/`[HARDWARE]` and `Step 2` gates close).
 
-## Preflight (all must pass)
-Identity matches in Android and fastboot; battery at least 60 %; anti-rollback known; stock image verified; ROM L2 or L3; host will not sleep; disk space; consent recorded.
-
-## Acceptance criteria
-- 5 of 5 physical restores, then 20 of 20 clean installs, logs kept.
-- A second person completes recovery using only the guide.
-- Nightly builds keep the write path disabled. It ships only in a clearly marked test build until the gates pass.
+## Open items & Acceptance criteria
+- `[HARDWARE]` Run Step 5 dry-run preflight (`--features test-flash`) against the attached spare reference phone over USB and confirm zero write commands execute.
+- `[HARDWARE]` Execute and log `5/5` consecutive physical stock restores on the reference phone, including deliberate safe-step cable-drop resumes.
+- `[HARDWARE]` Execute and log `20/20` consecutive clean physical guided ROM installs on the reference phone before unlocking the Expert lane.
+- `[EXTERNAL]` Have a second person restore the reference phone to stock using only the written recovery guide (`docs/guides/v0.5-lifeline-recovery.md` / in-app Emergency Recovery Guide).
+- `[EXTERNAL]` Complete an independent third-party human security audit of `crates/executor`, `crates/registry`, and release trust before enabling any device writes in default builds.
+- `[OWNER]` Configure Apple/Windows release signing secrets and `REQUIRE_SIGNED_RELEASE=true` when cutting signed production releases (`docs/security/signing-and-notarisation.md`).
+- *(Enforced on `main`)* `Nightly` & default builds keep `real_flash_enabled: false` (`default = []` in `apps/desktop/src-tauri/Cargo.toml`) until all Step 5 gates pass.

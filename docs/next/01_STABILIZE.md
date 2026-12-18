@@ -2,20 +2,23 @@
 
 No new features. Close F1 to F4, F6 and F7.
 
-## Tasks
-1. **Audited crypto.** Replace the hand-written code with `ed25519-dalek` (strict verification) and `sha2`. Delete signing code from production paths; keep test signing behind a test-only feature. Existing golden and tamper tests must still pass.
-2. **Pinned keys only.** Compile the registry and release public keys into the app, with key IDs and a revocation list. Release builds cannot accept a supplied key. A developer override, if needed, is a compile-time feature and yields verdict `Unverified`, never `Supported`.
-3. **Offline signing key.** Generate it on a machine that is not the CI runner or the agent's. Keep an encrypted backup and write `docs/security/key-ceremony.md`. Registry and release keys are different keys.
-4. **platform-tools.** On first run, show Google's licence, download from Google's official URL, verify, and use that absolute path. Never resolve `adb` from the working directory. Check the licence terms before considering bundling.
-5. **Truth pass.** README states: scans work; flashing is not implemented. Version and window title agree. Move simulator screens behind a developer mode. Split `App.tsx` by screen.
-6. **Repository.** Require `PR gate` and CodeQL in the ruleset (owner action).
+## Tasks (Software Status on `main`)
+1. **Audited crypto.** *(Done on `main`)* Replaced hand-written SHA-512/SHA-256/Ed25519 with `ed25519-dalek` (`verify_strict` + `is_weak()`) and `sha2` (`crates/registry/src/crypto.rs`, `crates/vault/src/sha256.rs`); test signing gated behind `test-signing`, offline signing isolated in `crates/signer`.
+2. **Pinned keys only.** *(Code done on `main`; production arrays empty awaiting Task 3)* Compiled-in key tables in `crates/registry/src/pinned_keys.rs` fail closed empty (`&[]`); `release.yml` runs `scripts/verify-pinned-keys.sh` to block releases until populated.
+3. **Offline signing key.** *(Runbook & verifier done on `main`; ceremony pending)* [`docs/security/key-ceremony.md`](../security/key-ceremony.md) & `scripts/verify-pinned-keys.sh` ready.
+   - `[OWNER]` Generate distinct offline registry and update keypairs on an air-gapped machine with `crates/signer`, back them up offline, and commit public keys into `crates/registry/src/pinned_keys.rs`.
+4. **platform-tools.** *(Code done on `main`; Windows check open)* First-run Google license modal, `r37.0.3` HTTPS/SHA-256 download, and strict non-CWD canonical path checks (`crates/vault/src/platform_tools.rs`, `crates/transport`).
+   - `[HARDWARE]` Test provisioning, pairing, and read-only scanning on a clean Windows host with no pre-installed `adb` or `fastboot`.
+5. **Truth pass.** *(Done on `main`)* `README.md`, `mind.md`, and `tauri.conf.json` align on `v0.0.1` read-only / Nightly-safe status; simulator screens gated behind Developer Mode; `App.tsx` split into modular `apps/desktop/src/screens/*`.
+6. **Repository.** *(Ruleset template ready on `main`; GitHub apply pending)* `.github/rulesets/protect-main.json` & [`docs/security/repo-settings.md`](../security/repo-settings.md) committed.
+   - `[OWNER]` Import `.github/rulesets/protect-main.json` in GitHub UI (`PR gate`, `CodeQL`, 1 approval) and verify `gh api repos/virtual-atharvv/RomPilot/rulesets`.
 
 ## Acceptance criteria
-- A test shows a bundle signed by an unknown key is **rejected**.
-- No SHA-2 or curve arithmetic remains in the repository.
-- A clean Windows machine with no Android tools can pair and scan.
-- A deliberately failing PR cannot be merged.
-- `mind.md` no longer claims zero open P0/P1 until the above is evidenced.
+- *(Pass on `main`)* Unit tests prove bundles signed by unknown keys are **rejected** (`crates/registry/src/lib.rs`, `crates/registry/tests/pinned_production_fail_closed.rs`).
+- *(Pass on `main`)* No hand-written SHA-2 or curve arithmetic remains in the repository (`ed25519-dalek` and `sha2` only).
+- `[HARDWARE]` Run first-run `platform-tools` download, wireless/USB pairing, and read-only scan on a clean Windows machine with no Android tools pre-installed.
+- `[OWNER]` Open or push a deliberately failing PR after importing `.github/rulesets/protect-main.json` and confirm GitHub blocks merging into `main`.
+- *(Done on `main`)* `mind.md` no longer claims zero open P0/P1 while `Task 3` / `Task 4` / `Task 6` remain open.
 
 ## Out of scope
 New devices, new roadmap versions, flashing.

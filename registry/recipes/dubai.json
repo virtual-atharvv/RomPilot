@@ -1,0 +1,67 @@
+{
+  "format_version": "1.0.0",
+  "codename": "dubai",
+  "models": [
+    "XT2203-1"
+  ],
+  "skus": [],
+  "family": "motorola",
+  "unlock_method": "motorola_oem_unlock_key",
+  "unlock_policy": {
+    "kind": "requires_vendor_approval",
+    "reason": "unsigned: owner signs offline. Motorola edge 30 (XT2203-1) requires enabling Developer Options + OEM Unlock (newer Motorola devices may require internet connectivity for up to 7 days), running `fastboot oem get_unlock_data`, and obtaining an official unlock key from Motorola Support (carrier-locked US models ineligible per LineageOS / Motorola unlock workflow). Inactive slot consistency requires sideloading LineageOS copy-partitions-20261011-signed.zip before OS sideload. Sources (retrieved 2026-12-18): https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/dubai.yml | https://wiki.lineageos.org/devices/dubai/install | https://en-us.support.motorola.com/app/standalone/bootloader/unlock-your-device-a"
+  },
+  "variant_constraints": {
+    "blocked_carriers": [
+      "verizon",
+      "at&t",
+      "cricket"
+    ],
+    "allowed_regions": [],
+    "blocked_project_ids": []
+  },
+  "roms": [
+    {
+      "project": "LineageOS",
+      "version": "24.0",
+      "sha256": "ccec02658238781b2f3a73e77077e2aa981ae056736da16bb05d042bd91214b2",
+      "archive_filename": "lineage-24.0-20261218-nightly-dubai-signed.zip",
+      "archive_bytes": 1445852464,
+      "boot_partitions": [
+        {
+          "partition": "dtbo",
+          "image_filename": "dtbo.img",
+          "sha256": "54e490f5fa4b8459c89f0bf893d15f6dc4a505cf625b58bfda3ea5f1d32879a5",
+          "bytes": 25165824,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "vendor_boot",
+          "image_filename": "vendor_boot.img",
+          "sha256": "b011cbbe7374680f3f4dbcc41f969d4da461d2b3e17888abb491810a60cc4e75",
+          "bytes": 100663296,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "boot",
+          "image_filename": "boot.img",
+          "sha256": "97ed40aaf34105fdae8fa3f50e721e9b33a9b45aaa5e58f1a495e9fc0122093c",
+          "bytes": 100663296,
+          "allow_critical_partition": false
+        }
+      ]
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-18 UTC | Facts & primary sources: codename dubai & exact model XT2203-1 (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/dubai.yml); Motorola bootloader key flow, OEM unlock up-to-7-day internet note, dtbo+vendor_boot additional partitions, boot recovery partition, and ab_copy_partitions copy-partitions-20261011-signed.zip prereq (https://wiki.lineageos.org/devices/dubai/install); Motorola unlock portal reference (https://en-us.support.motorola.com/app/standalone/bootloader/unlock-your-device-a, returned HTTP 403 to non-browser HTTP on 2026-12-18); LineageOS 24.0 20261218 zip & partition SHA-256/byte sizes (https://download.lineageos.org/api/v2/devices/dubai/builds). Note: mirrorbits.lineageos.org copy-partitions-20261011-signed.zip.sha256 returned HTTP 404, so no unverified copy-partitions or stock_restore SHA-256 hashes are included."
+  }
+}

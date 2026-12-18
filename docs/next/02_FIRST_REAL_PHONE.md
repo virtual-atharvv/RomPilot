@@ -2,25 +2,22 @@
 
 Simulators only prove the code agrees with our own assumptions. This step tests the assumptions.
 
-## You do
-- Scan 10 phones belonging to consenting people, across at least 4 brands. Scanning writes nothing.
-- Buy one spare, carrier-free, unlockable reference phone. Confirm its current firmware and anti-rollback notes first. Never use a daily phone.
+## Progress on `main`
+- **Physical scans:** `2/10` devices read-only scanned on Linux (`SM-T225`/`gta7lite` Samsung Galaxy Tab A7 Lite on Android 14 via USB, PR `#29`; realme `RMX5030` on Android 16 via USB, PR `#39`).
+- **Software deliverables merged on `main`:** Shareable redacted `ScoutReport` with preview (`PR #29`), `CanIFlash` Android Scout JSON/Markdown import (`PR #50`, `PR #59`), offline `getprop` redactor (`crates/probe`), and `3` unsigned `experimental: true` draft recipes in [`registry/recipes/`](../../registry/recipes/README.md) (`bluejay`, `dubai`, `kebab`) from primary sources (`2026-12-18`).
 
-Capture raw fixtures on Kali, then redact before committing:
+## Open Actions & Capture Template
 ```bash
 sudo apt install -y adb fastboot
 adb shell getprop | sed -E 's/^(\[[^]]*(serial|imei|meid|mac)[^]]*\]: \[).*\]$/\1REDACTED]/I' > fixture.txt
 ```
-Read the file yourself before committing; a filter can miss identifiers.
+Read any captured file yourself before committing; a filter can miss identifiers.
 
-## Agent does
-1. Turn each fixture into a parser test. Every wrong or missing field is a bug.
-2. Add a "Share redacted report" button with a preview.
-3. Write the first recipe from primary sources only, marked `experimental`, and sign it with the offline key (you run the signing).
-4. Record unknown properties as unknown. Never guess.
+- `[HARDWARE]` Consent-scan 8 more physical phones across at least 4 distinct brands (`10/10` total) using read-only Scout or `CanIFlash` and commit redacted fixtures with regression tests confirming codename and model accuracy and zero write commands in logs.
+- `[OWNER]` Acquire one spare, carrier-free, unlockable reference phone (never a daily phone) and verify its current firmware and anti-rollback state before unlocking.
+- `[OWNER]` Once production keys are pinned (`01_STABILIZE.md` Task 3), sign the verified reference-phone recipe offline with `rompilot-signer sign-registry`.
 
 ## Acceptance criteria
-- 10 real scans; zero write commands observed in logs.
-- Codename and model correct on all 10.
-- The reference phone gets the right verdict from a production-signed recipe.
-- Every parser fix has a fixture that failed before it.
+- `[HARDWARE]` Complete all `10/10` physical read-only scans (`8` remaining across `>= 4` brands) with zero write commands observed in transport logs and accurate codename/model on every phone.
+- *(Pass on `main` for SM-T225)* Parser fix (`parse_mdns_services` Debian `adb 34.0.5` header) backed by physical regression fixture (`crates/probe`).
+- `[HARDWARE]` Scan the physical reference phone against the offline production-signed recipe bundle and verify it returns the exact expected verdict (`Supported` or `NeedsPrerequisite`).
