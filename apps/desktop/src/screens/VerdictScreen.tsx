@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { CheckCircleIcon, CopyIcon, ShieldCheckIcon } from '../components/Icons';
-import { t, type UiLocale } from '../i18n';
+import { formatI18n, t, type UiLocale } from '../i18n';
 import {
   buildOfflinePreviewOracle,
   buildOfflinePreviewPublicDevicePage,
@@ -10,19 +10,23 @@ import {
   formatBytesDisplay,
   formatUnlockPolicy,
   hasTauriRuntime,
+  shortDigest,
   toErrorMessage,
   VAULT_BACKUP_LIMITATION_NOTICE,
   verdictBannerClass,
 } from '../preview';
 import type {
   ArtifactVerifyDto,
+  FetchedUpdateManifestDto,
   InspectionReport,
+  LaunchedUpdateDto,
   OracleEvaluationDto,
   OracleViewState,
   PublicDevicePageDto,
   RegistryCompatibilityReport,
   RuntimeModeDto,
   ScoutScanViewState,
+  StagedUpdateInstallDto,
   VerifiedUpdatePlan,
 } from '../types';
 
@@ -65,12 +69,20 @@ export function VerdictScreen({
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [isVaultBusy, setIsVaultBusy] = useState(false);
 
+  const [gaManifestUrlInput, setGaManifestUrlInput] = useState('');
   const [gaManifestInput, setGaManifestInput] = useState('');
   const [gaKeyInput, setGaKeyInput] = useState('');
   const [gaUpdatePlan, setGaUpdatePlan] = useState<VerifiedUpdatePlan | null>(null);
   const [gaRegistryCompat, setGaRegistryCompat] = useState<RegistryCompatibilityReport | null>(null);
   const [gaVerifierError, setGaVerifierError] = useState<string | null>(null);
   const [isGaVerifying, setIsGaVerifying] = useState(false);
+  const [confirmDownloadUpdate, setConfirmDownloadUpdate] = useState(false);
+  const [stagedUpdate, setStagedUpdate] = useState<StagedUpdateInstallDto | null>(null);
+  const [isStagingUpdate, setIsStagingUpdate] = useState(false);
+  const [confirmLaunchUpdate, setConfirmLaunchUpdate] = useState(false);
+  const [launchedUpdate, setLaunchedUpdate] = useState<LaunchedUpdateDto | null>(null);
+  const [isLaunchingUpdate, setIsLaunchingUpdate] = useState(false);
+  const [liveFlashLock, setLiveFlashLock] = useState<boolean | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [publicPage, setPublicPage] = useState<PublicDevicePageDto | null>(null);
   const [publicPageStatus, setPublicPageStatus] = useState<string | null>(null);
@@ -196,10 +208,75 @@ export function VerdictScreen({
     }
   }
 
+  const updaterFlashBlocked = Boolean(liveFlashLock ?? runtimeInfo.active_flash_in_progress);
+
+  async function checkUpdaterFlashBlocked(): Promise<boolean> {
+    if (runtimeInfo.active_flash_in_progress) {
+      setLiveFlashLock(true);
+      return true;
+    }
+    if (!hasTauriRuntime()) {
+      return false;
+    }
+    try {
+      const mode = await invoke<RuntimeModeDto>('get_runtime_mode');
+      if (mode && typeof mode.active_flash_in_progress === 'boolean') {
+        setLiveFlashLock(mode.active_flash_in_progress);
+        return mode.active_flash_in_progress;
+      }
+    } catch {
+      // Fall back to runtimeInfo prop when get_runtime_mode is unavailable in mocks.
+    }
+    return false;
+  }
+
+  async function handleFetchUpdateManifestUrl() {
+    setGaVerifierError(null);
+    setGaUpdatePlan(null);
+    setGaRegistryCompat(null);
+    setStagedUpdate(null);
+    setLaunchedUpdate(null);
+    setConfirmDownloadUpdate(false);
+    setConfirmLaunchUpdate(false);
+    const manifestUrl = gaManifestUrlInput.trim();
+    const keyHex = gaKeyInput.trim() || null;
+    if (!manifestUrl) {
+      setGaVerifierError('Allowlisted HTTPS update manifest URL is required.');
+      return;
+    }
+    if (!hasTauriRuntime()) {
+      setGaVerifierError(
+        'Allowlisted HTTPS update manifest fetch & Ed25519 verification requires the Tauri desktop runtime.',
+      );
+      return;
+    }
+    if (await checkUpdaterFlashBlocked()) {
+      setGaVerifierError(t(locale, 'updaterActiveFlashBlockedNotice'));
+      return;
+    }
+    setIsGaVerifying(true);
+    try {
+      const fetched = await invoke<FetchedUpdateManifestDto>('fetch_signed_update_manifest', {
+        manifestUrl,
+        verifyingKeyHex: keyHex,
+      });
+      setGaManifestInput(fetched.manifest_json);
+      setGaUpdatePlan(fetched.plan);
+    } catch (error: unknown) {
+      setGaVerifierError(`Update URL fetch refused (fail-closed): ${toErrorMessage(error)}`);
+    } finally {
+      setIsGaVerifying(false);
+    }
+  }
+
   async function handleVerifyUpdateManifest() {
     setGaVerifierError(null);
     setGaUpdatePlan(null);
     setGaRegistryCompat(null);
+    setStagedUpdate(null);
+    setLaunchedUpdate(null);
+    setConfirmDownloadUpdate(false);
+    setConfirmLaunchUpdate(false);
     const manifestJson = gaManifestInput.trim();
     const keyHex = gaKeyInput.trim() || null;
     if (!manifestJson) {
@@ -210,6 +287,10 @@ export function VerdictScreen({
       setGaVerifierError(
         'Ed25519 update signature & SemVer verification requires the Tauri desktop runtime.',
       );
+      return;
+    }
+    if (await checkUpdaterFlashBlocked()) {
+      setGaVerifierError(t(locale, 'updaterActiveFlashBlockedNotice'));
       return;
     }
     setIsGaVerifying(true);
@@ -223,6 +304,76 @@ export function VerdictScreen({
       setGaVerifierError(`Update manifest refused (fail-closed): ${toErrorMessage(error)}`);
     } finally {
       setIsGaVerifying(false);
+    }
+  }
+
+  async function handleStageVerifiedUpdate() {
+    setGaVerifierError(null);
+    setStagedUpdate(null);
+    setLaunchedUpdate(null);
+    setConfirmLaunchUpdate(false);
+    const manifestJson = gaManifestInput.trim();
+    const keyHex = gaKeyInput.trim() || null;
+    if (!manifestJson || !gaUpdatePlan) {
+      setGaVerifierError('Verify a signed update manifest first before staging the installer.');
+      return;
+    }
+    if (!confirmDownloadUpdate) {
+      setGaVerifierError('Explicit user download confirmation is required before staging.');
+      return;
+    }
+    if (!hasTauriRuntime()) {
+      setGaVerifierError('Staging verified update installers requires the Tauri desktop runtime.');
+      return;
+    }
+    if (await checkUpdaterFlashBlocked()) {
+      setGaVerifierError(t(locale, 'updaterActiveFlashBlockedNotice'));
+      return;
+    }
+    setIsStagingUpdate(true);
+    try {
+      const staged = await invoke<StagedUpdateInstallDto>('stage_verified_app_update', {
+        manifestJson,
+        verifyingKeyHex: keyHex,
+        userConfirmedDownload: confirmDownloadUpdate,
+      });
+      setStagedUpdate(staged);
+    } catch (error: unknown) {
+      setGaVerifierError(`Update download/stage refused (fail-closed): ${toErrorMessage(error)}`);
+    } finally {
+      setIsStagingUpdate(false);
+    }
+  }
+
+  async function handleLaunchStagedUpdate() {
+    setGaVerifierError(null);
+    setLaunchedUpdate(null);
+    if (!stagedUpdate) {
+      setGaVerifierError('Stage and SHA-256 verify an update installer first.');
+      return;
+    }
+    if (!confirmLaunchUpdate) {
+      setGaVerifierError('Explicit user confirmation is required before launching the installer.');
+      return;
+    }
+    if (!hasTauriRuntime()) {
+      setGaVerifierError('OS installer handoff requires the Tauri desktop runtime.');
+      return;
+    }
+    if (await checkUpdaterFlashBlocked()) {
+      setGaVerifierError(t(locale, 'updaterActiveFlashBlockedNotice'));
+      return;
+    }
+    setIsLaunchingUpdate(true);
+    try {
+      const launched = await invoke<LaunchedUpdateDto>('launch_staged_app_update', {
+        userConfirmedInstall: confirmLaunchUpdate,
+      });
+      setLaunchedUpdate(launched);
+    } catch (error: unknown) {
+      setGaVerifierError(`Installer launch refused (fail-closed): ${toErrorMessage(error)}`);
+    } finally {
+      setIsLaunchingUpdate(false);
     }
   }
 
@@ -273,9 +424,9 @@ export function VerdictScreen({
         </p>
 
         <div className="pairing-panel">
-          <h3>Signed Registry Bundle Compatibility Check</h3>
+          <h3>{t(locale, 'oracleSectionSubheading')}</h3>
           <label className="field-label" htmlFor="oracle-bundle-json">
-            Signed Registry Bundle JSON
+            {t(locale, 'oracleBundleJsonLabel')}
             <textarea
               id="oracle-bundle-json"
               className="textarea-input"
@@ -309,7 +460,9 @@ export function VerdictScreen({
               disabled={isOracleBusy || !scanResult}
             >
               <CheckCircleIcon size={15} />
-              <span>{isOracleBusy ? 'Verifying…' : 'Evaluate Scanned Device'}</span>
+              <span>
+                {isOracleBusy ? t(locale, 'oracleVerifyingButton') : t(locale, 'oracleVerifyButton')}
+              </span>
             </button>
           </div>
         </div>
@@ -500,14 +653,14 @@ export function VerdictScreen({
 
         <div className="oracle-grid" style={{ marginTop: '0.85rem' }}>
           <div className="pairing-panel">
-            <h3>Verify Local ROM / Stock Restore SHA-256</h3>
+            <h3>{t(locale, 'vaultVerifySectionHeading')}</h3>
             <p className="panel-hint">
               Streams and hashes an explicit non-symlink file handle on disk (audited <code>sha2</code>
               ).
             </p>
             <form className="pairing-form" onSubmit={(e) => void handleVerifyLocalArtifact(e)}>
               <label className="field-label" htmlFor="vault-file-path">
-                Local Artifact Path
+                {t(locale, 'vaultFilePathLabel')}
                 <input
                   id="vault-file-path"
                   type="text"
@@ -518,7 +671,7 @@ export function VerdictScreen({
                 />
               </label>
               <label className="field-label" htmlFor="vault-expected-sha">
-                Expected Signed SHA-256 (64-char hex)
+                {t(locale, 'vaultExpectedShaLabel')}
                 <input
                   id="vault-expected-sha"
                   type="text"
@@ -530,7 +683,7 @@ export function VerdictScreen({
               </label>
               <div className="actions-row">
                 <button type="submit" className="primary-button" disabled={isVaultBusy}>
-                  Verify Artifact SHA-256
+                  {t(locale, 'vaultVerifyButton')}
                 </button>
               </div>
             </form>
@@ -574,6 +727,34 @@ export function VerdictScreen({
 
           <div className="pairing-panel">
             <h3>{t(locale, 'gaUpdaterHeading')}</h3>
+            {updaterFlashBlocked && (
+              <p className="notice notice-error" role="alert" style={{ marginBottom: '0.65rem' }}>
+                {t(locale, 'updaterActiveFlashBlockedNotice')}
+              </p>
+            )}
+            <label className="field-label" htmlFor="ga-manifest-url-input">
+              {t(locale, 'updaterHttpsUrlLabel')}
+              <input
+                id="ga-manifest-url-input"
+                type="url"
+                className="text-input"
+                value={gaManifestUrlInput}
+                onChange={(e) => setGaManifestUrlInput(e.target.value)}
+                placeholder="https://github.com/virtual-atharvv/RomPilot/releases/download/..."
+              />
+            </label>
+            <div className="actions-row" style={{ marginTop: '0.45rem', marginBottom: '0.65rem' }}>
+              <button
+                type="button"
+                className="secondary-button button-sm"
+                disabled={isGaVerifying || updaterFlashBlocked}
+                onClick={() => void handleFetchUpdateManifestUrl()}
+              >
+                {isGaVerifying
+                  ? t(locale, 'updaterFetchingUrlButton')
+                  : t(locale, 'updaterFetchUrlButton')}
+              </button>
+            </div>
             <label className="field-label" htmlFor="ga-manifest-input">
               {t(locale, 'gaUpdaterManifestLabel')}
               <textarea
@@ -606,7 +787,7 @@ export function VerdictScreen({
               <button
                 type="button"
                 className="secondary-button"
-                disabled={isGaVerifying}
+                disabled={isGaVerifying || updaterFlashBlocked}
                 onClick={() => void handleVerifyUpdateManifest()}
               >
                 {isGaVerifying
@@ -632,13 +813,104 @@ export function VerdictScreen({
             {gaUpdatePlan && (
               <div style={{ marginTop: '0.7rem' }}>
                 <p className="notice notice-tauri">
-                  Verified Update Plan: v{gaUpdatePlan.app_version} ({gaUpdatePlan.channel}, key{' '}
-                  {gaUpdatePlan.key_id}, trust tier {gaUpdatePlan.trust_tier}) — artifact{' '}
-                  <code>{gaUpdatePlan.artifact.filename}</code> (
-                  {formatBytesDisplay(gaUpdatePlan.artifact.bytes)}), explicit confirmation{' '}
-                  {gaUpdatePlan.needs_user_confirmation ? 'required' : 'granted'}.
+                  {formatI18n(locale, 'updaterPlanVerifiedNotice', {
+                    version: gaUpdatePlan.app_version,
+                    channel: gaUpdatePlan.channel,
+                    keyId: gaUpdatePlan.key_id,
+                    trustTier: gaUpdatePlan.trust_tier,
+                    filename: gaUpdatePlan.artifact.filename,
+                    size: formatBytesDisplay(gaUpdatePlan.artifact.bytes),
+                    confirmState: gaUpdatePlan.needs_user_confirmation ? 'required' : 'granted',
+                  })}
                 </p>
+                <label
+                  className="notice notice-preview"
+                  style={{
+                    display: 'flex',
+                    gap: '0.55rem',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                    marginTop: '0.55rem',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={confirmDownloadUpdate}
+                    disabled={updaterFlashBlocked || isStagingUpdate}
+                    onChange={(e) => setConfirmDownloadUpdate(e.target.checked)}
+                  />
+                  <span>
+                    {formatI18n(locale, 'updaterConfirmDownloadLabel', {
+                      filename: gaUpdatePlan.artifact.filename,
+                      version: gaUpdatePlan.app_version,
+                    })}
+                  </span>
+                </label>
+                <div className="actions-row" style={{ marginTop: '0.55rem' }}>
+                  <button
+                    type="button"
+                    className="primary-button button-sm"
+                    disabled={!confirmDownloadUpdate || isStagingUpdate || updaterFlashBlocked}
+                    onClick={() => void handleStageVerifiedUpdate()}
+                  >
+                    {isStagingUpdate
+                      ? t(locale, 'updaterStagingButton')
+                      : t(locale, 'updaterStageButton')}
+                  </button>
+                </div>
               </div>
+            )}
+            {stagedUpdate && (
+              <div style={{ marginTop: '0.7rem' }}>
+                <p className="notice notice-live">
+                  {formatI18n(locale, 'updaterStagedReadyNotice', {
+                    filename: stagedUpdate.filename,
+                    version: stagedUpdate.app_version,
+                    size: formatBytesDisplay(stagedUpdate.bytes),
+                    sha256: shortDigest(stagedUpdate.staged_sha256),
+                    resumed: stagedUpdate.resumed_from_bytes,
+                  })}
+                </p>
+                <label
+                  className="notice notice-preview"
+                  style={{
+                    display: 'flex',
+                    gap: '0.55rem',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                    marginTop: '0.55rem',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={confirmLaunchUpdate}
+                    disabled={updaterFlashBlocked || isLaunchingUpdate}
+                    onChange={(e) => setConfirmLaunchUpdate(e.target.checked)}
+                  />
+                  <span>
+                    {formatI18n(locale, 'updaterConfirmInstallLabel', {
+                      filename: stagedUpdate.filename,
+                    })}
+                  </span>
+                </label>
+                <div className="actions-row" style={{ marginTop: '0.55rem' }}>
+                  <button
+                    type="button"
+                    className="primary-button button-sm"
+                    disabled={!confirmLaunchUpdate || isLaunchingUpdate || updaterFlashBlocked}
+                    onClick={() => void handleLaunchStagedUpdate()}
+                  >
+                    {isLaunchingUpdate
+                      ? t(locale, 'updaterLaunchingButton')
+                      : t(locale, 'updaterLaunchButton')}
+                  </button>
+                </div>
+              </div>
+            )}
+            {launchedUpdate && (
+              <p className="notice notice-live" style={{ marginTop: '0.65rem' }}>
+                {launchedUpdate.message}
+              </p>
             )}
             {gaRegistryCompat && (
               <div style={{ marginTop: '0.7rem' }}>

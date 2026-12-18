@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { CheckCircleIcon, CopyIcon, ExternalLinkIcon, ShieldCheckIcon } from '../components/Icons';
-import { t, type UiLocale } from '../i18n';
+import { formatI18n, t, type UiLocale } from '../i18n';
 import {
   copyTextToClipboard,
   defaultPreviewPlatformToolsStatus,
@@ -110,13 +110,18 @@ export function PlatformToolsBanner({
           <span className={status.installed ? 'pill pill-safe' : 'pill pill-warn'}>
             {status.installed && <CheckCircleIcon size={12} />}
             <span>
-              Platform-Tools ({status.revision}):{' '}
-              {status.installed ? 'Installed & Verified' : 'Not Installed'}
+              {formatI18n(
+                locale,
+                status.installed ? 'platformToolsInstalledBadge' : 'platformToolsNotInstalledBadge',
+                { revision: status.revision },
+              )}
             </span>
           </span>
           <span className={runtimeInfo.release_keys_provisioned ? 'pill pill-safe' : 'pill'}>
-            Release Keys:{' '}
-            {runtimeInfo.release_keys_provisioned ? 'Pinned' : 'Unprovisioned (Fail-Closed)'}
+            {t(locale, 'platformToolsReleaseKeysLabel')}{' '}
+            {runtimeInfo.release_keys_provisioned
+              ? t(locale, 'platformToolsKeysPinned')
+              : t(locale, 'platformToolsKeysUnprovisioned')}
           </span>
           <span className={runtimeInfo.dev_sim_enabled ? 'pill pill-warn' : 'pill pill-safe'}>
             Simulator:{' '}
@@ -125,7 +130,7 @@ export function PlatformToolsBanner({
           <span className={runtimeInfo.real_flash_enabled ? 'pill pill-warn' : 'pill pill-safe'}>
             Device Writes:{' '}
             {runtimeInfo.real_flash_enabled
-              ? 'Test Build (test-flash Active)'
+              ? t(locale, 'platformToolsTestFlashBadge')
               : 'Writes Disabled (Nightly Safe)'}
           </span>
         </div>
@@ -134,7 +139,7 @@ export function PlatformToolsBanner({
       {!runtimeInfo.release_keys_provisioned && (
         <details className="disclosure-card" style={{ marginTop: '0.65rem' }}>
           <summary className="disclosure-summary">
-            Production signing keys not yet provisioned (bundle evaluation stays fail-closed)
+            {t(locale, 'platformToolsUnprovisionedSummary')}
           </summary>
           <p className="panel-hint" style={{ marginBottom: 0, marginTop: '0.45rem' }}>
             Production registry &amp; release update public keys await the repository owner&rsquo;s
@@ -171,7 +176,7 @@ export function PlatformToolsBanner({
                 onClick={() => void handleRefreshStatus()}
                 disabled={isInstalling}
               >
-                Re-check Local Platform-Tools
+                {t(locale, 'platformToolsRecheckButton')}
               </button>
             </div>
           </div>
@@ -222,7 +227,7 @@ export function PlatformToolsBanner({
           <p className="panel-hint" style={{ marginTop: 0 }}>
             {status.license_notice}{' '}
             <a href={status.license_terms_url} target="_blank" rel="noreferrer noopener">
-              Review Google Android SDK Terms ({status.license_terms_url}){' '}
+              {t(locale, 'platformToolsTermsLinkPrefix')} ({status.license_terms_url}){' '}
               <ExternalLinkIcon size={12} style={{ verticalAlign: 'text-bottom' }} />
             </a>
             .
@@ -261,7 +266,7 @@ export function PlatformToolsBanner({
               onClick={() => void handleRefreshStatus()}
               disabled={isInstalling}
             >
-              Refresh Status
+              {t(locale, 'platformToolsRefreshStatusButton')}
             </button>
           </div>
         </div>

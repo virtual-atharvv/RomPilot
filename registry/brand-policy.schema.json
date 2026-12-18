@@ -1,0 +1,124 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://rompilot.invalid/schemas/brand-policy.schema.json",
+  "title": "BrandUnlockPolicy",
+  "description": "Strict v1.0.0 RomPilot brand-level bootloader unlock policy and per-fact provenance schema (ADR 0012, invariants S1, S10, S11).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "brand",
+    "display_name",
+    "status",
+    "unlock_method",
+    "summary",
+    "provenance"
+  ],
+  "properties": {
+    "format_version": {
+      "type": "string",
+      "description": "Brand policy schema SemVer (1.x.y).",
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+    },
+    "brand": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aliases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "allowed",
+        "restricted_approval",
+        "discontinued",
+        "never_supported"
+      ]
+    },
+    "unlock_method": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]+$",
+      "enum": [
+        "fastboot_flashing_unlock",
+        "fastboot_oem_unlock",
+        "motorola_oem_unlock_key",
+        "xiaomi_community_approval",
+        "vendor_app_or_odin_restricted",
+        "vendor_tool_discontinued",
+        "none"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "os_scope": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "carrier_restrictions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "prerequisites": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "notes": {
+      "type": "string"
+    },
+    "provenance": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fact",
+          "source_url",
+          "retrieved_at"
+        ],
+        "properties": {
+          "fact": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_url": {
+            "type": "string",
+            "pattern": "^https://[^\\s]+$"
+          },
+          "retrieved_at": {
+            "type": "string",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          },
+          "retrieval_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

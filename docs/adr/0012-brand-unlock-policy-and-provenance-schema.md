@@ -1,7 +1,7 @@
 # ADR 0012: Brand-Level Unlock Policy & Per-Fact Provenance Schema Extension
 
-- **Status:** Proposed (Decision ID `D-012`)
-- **Date:** 2026-12-18
+- **Status:** Accepted (Decision ID `D-012`)
+- **Date:** 2026-12-18 (Proposed in T4; Accepted in Phase B)
 - **Decision owner:** Project maintainer
 
 ## Context
@@ -32,19 +32,27 @@ Only facts verified from primary/vendor documentation are summarized below:
    - Policy shape: **Officially discontinued.** Official ASUS Zentalk announcement confirms bootloader Unlock Device Tool discontinuation for EOL products and absence of unlock tools on 2024+ models (`UnlockBlocked` under **S10**).
    - Checked source: [`zentalk.asus.com/t5/zenfone-10/release-bootloader-unlock-tool-discontinuation-products-eol/td-p/500937`](https://zentalk.asus.com/t5/zenfone-10/release-bootloader-unlock-tool-discontinuation-products-eol/td-p/500937) (returned HTTP `403` to non-browser HTTP on `2026-12-18`; canonical Zentalk announcement URL resolved from search index).
 
-## Decision (Proposed — Stop Here Until Approved)
-Do **not** relax `"additionalProperties": false` or alter `DeviceRecipe` `1.0.0` validation rules in place (which would risk backwards compatibility under ADR `0008`). Instead, propose a separate additive schema artifact for future implementation when hardware testing justifies opening brand-policy support:
+## Decision (Accepted — Phase B Implementation)
+Do **not** relax `"additionalProperties": false` on `DeviceRecipe` or break `1.0.0` backwards compatibility under ADR [`0008`](0008-stable-registry-and-signed-updater.md). Instead, separate brand-level unlock policies into a dedicated strict schema and preserve additive compatibility across `registry/`:
 
-1. **`registry/brand-policy.schema.json` (`format_version: "1.0.0"`):**
-   - Keyed by `vendor` / `brand` (`samsung`, `xiaomi`, `huawei`, `vivo`, `asus`, `google`, `motorola`, `oneplus`, etc.) rather than device `codename`.
+1. **`registry/brand-policy.schema.json` (`format_version: "1.0.0"`, `"additionalProperties": false`, matching `crates/registry::BrandUnlockPolicy`):**
+   - Keyed by `brand` (`samsung`, `xiaomi`, `huawei`, `vivo`, `asus`, etc.) with `display_name` and optional `aliases` (e.g., `["iQOO"]`) rather than device `codename`.
    - Carries:
-     - `policy_status`: `allowed | restricted_approval | discontinued | never_supported`
-     - `scope_condition`: structured OS / launch-date predicate (e.g., `os_family: "One UI"`, `min_major: 8`, `cutoff_launch_date: "2018-05-24"`)
-     - `requirements`: explicit boolean/integer constraints (`vendor_app_quota`, `min_account_age_days`, `wait_hours`, `annual_device_limit`, `carrier_variants_excluded`)
-     - `provenance`: required array of `{ "fact": string, "source_url": string (https://), "retrieved_at": date (YYYY-MM-DD), "retrieval_note"?: string }`
-2. **Optional `1.1.0` additive extension to `registry/recipe.schema.json` (future):**
-   - Add optional `provenance` array (`{ fact, source_url, retrieved_at }`) and optional `unlock_command_hint` (`fastboot flashing unlock | fastboot oem unlock | motorola_key | vendor_tool | none`) while preserving strict `1.0.0` recipe parsing in `crates/registry`.
+     - `status`: `allowed | restricted_approval | discontinued | never_supported`
+     - `unlock_method`: `fastboot_flashing_unlock | fastboot_oem_unlock | motorola_oem_unlock_key | xiaomi_community_approval | vendor_app_or_odin_restricted | vendor_tool_discontinued | none`
+     - `os_scope` (optional string): human-readable OS / cutoff predicate (e.g., `"One UI 8+ / Android 16+"`, `"HyperOS (Global region)"`, `"New device launches from 2018-05-24 onward (legacy portal closed July 2018)"`)
+     - `carrier_restrictions` (optional array of strings) & `prerequisites` (optional array of strings listing vendor-gating steps such as Xiaomi Community GMT+8 quotas, 30-day Mi Account, mobile-data SIM bind, annual limits, and Mi Unlock Tool)
+     - `notes` (optional string)
+     - `summary`: plain-language explanation for `UnlockBlocked` / `NeedsPrerequisite` verdicts
+     - `provenance`: required non-empty array (`minItems: 1`) of `{ "fact": string, "source_url": string (https://), "retrieved_at": date (YYYY-MM-DD), "retrieval_note"?: string }`
+   - Primary-source brand records live under `registry/brands/<brand>.json` (`samsung.json`, `xiaomi.json`, `huawei.json`, `vivo.json`, `asus.json`).
+2. **Additive `1.x.y` enum compatibility in [`registry/recipe.schema.json`](../../registry/recipe.schema.json):**
+   - Preserve `"additionalProperties": false` and `format_version` `1.x.y` backwards compatibility while allowing `"xiaomi"` in `family` and `"fastboot_oem_unlock"` / `"xiaomi_community_approval"` in `unlock_method`.
+   - Rust-side recipe enum expansion (`DeviceFamily::Xiaomi`, `BootloaderUnlockMethod::{FastbootOemUnlock, XiaomiCommunityApproval}`) remains scoped to follow-on Phase D work, while `crates/registry::BrandUnlockPolicy` and `crates/verdict::assess_with_brands` already consume the `registry/brands/*.json` format directly.
+3. **Zero-dependency CI validation (`scripts/validate_registry.py`):**
+   - Validates `registry/recipes/*.json` strictly against `registry/recipe.schema.json` and `registry/brands/*.json` strictly against `registry/brand-policy.schema.json`, enforcing S8 critical-partition opt-in flags, shell-token rejection (S11), `experimental: true` when unattested, and `https://` + `YYYY-MM-DD` provenance.
 
 ## Consequences
-- No code, enum, or schema changes are applied now; existing `crates/registry` and `crates/verdict` fail-closed guarantees remain untouched.
-- Unsigned drafts under [`registry/recipes/`](../../registry/recipes/README.md) cover only the three unlockable families currently modeled in `1.0.0` (`pixel`, `motorola`, `one_plus_global`), while brand-wide restrictions stay documented here until ADR `0012` is accepted and scheduled.
+- Existing `1.0.0` `DeviceRecipe` validation and `crates/registry` / `crates/verdict` fail-closed guarantees remain intact without relaxing `"additionalProperties": false`.
+- Brand-level unlock restrictions (`samsung`, `xiaomi`, `huawei`, `vivo`, `asus`) are machine-validated with primary-source provenance in `registry/brands/` on every pull request, ready for Phase B/D Rust `signer` & `verdict` consumption.
+- Unsigned drafts under [`registry/recipes/`](../../registry/recipes/README.md) remain `experimental: true` (`hardware_attested: false`, `tested_units: 0`) until physical device attestation and offline owner signing.

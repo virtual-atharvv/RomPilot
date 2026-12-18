@@ -2,7 +2,7 @@
 
 use inspect::TrustLevel;
 use probe::DeviceProfile;
-use registry::RecipeActionKind;
+use registry::{is_critical_partition_s8, DeviceRecipe, RecipeActionKind, RomEntry};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use thiserror::Error;
@@ -214,16 +214,21 @@ pub fn build_verified_plan_for_trust(
         return Err(PlannerError::UnverifiedRegistry);
     };
 
-    if artifact_trust == TrustLevel::L3Verified {
-        let Some(selected_rom) = recipe.roms.iter().find(|rom| rom.sha256 == rom_sha256) else {
+    let selected_rom = if artifact_trust == TrustLevel::L3Verified {
+        let Some(selected) = recipe.roms.iter().find(|rom| rom.sha256 == rom_sha256) else {
             return Err(PlannerError::InvalidArtifactDigest(
                 "ROM archive not listed in matched signed recipe",
             ));
         };
-        if let Some(req_arb) = selected_rom.min_anti_rollback {
+        if let Some(req_arb) = selected.min_anti_rollback {
             check_min_anti_rollback(profile.anti_rollback_index, req_arb, "selected ROM (S6)")?;
         }
-    }
+        Some(selected)
+    } else {
+        None
+    };
+
+    validate_recipe_for_planning(recipe, selected_rom)?;
 
     if let Some(stock) = &recipe.stock_restore {
         if let Some(stock_arb) = stock.min_anti_rollback {
@@ -259,13 +264,150 @@ fn check_min_anti_rollback(
     }
 }
 
-/// Verifies structural and ordering safety invariants (S4, S5, S7, S9) on any [`FlashPlan`].
+/// Rejects vendor flash script filenames/payloads and shell metacharacters/operators (S11).
+pub fn validate_no_vendor_scripts_or_shell(context: &str, value: &str) -> Result<(), PlannerError> {
+    if value.chars().any(|c| c == '\0' || c.is_control()) {
+        return Err(PlannerError::InvariantViolation(format!(
+            "{context} contains disallowed control characters (S11)"
+        )));
+    }
+    if value
+        .chars()
+        .any(|c| matches!(c, ';' | '&' | '|' | '$' | '`' | '<' | '>' | '\\'))
+    {
+        return Err(PlannerError::InvariantViolation(format!(
+            "{context} contains disallowed shell operator or metacharacter (S11)"
+        )));
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("flash_all") || lower.contains("flash-all") {
+        return Err(PlannerError::InvariantViolation(format!(
+            "{context} references vendor flash-all script, which RomPilot never runs (S11)"
+        )));
+    }
+    if ["/bin/sh", "/bin/bash", "cmd /c", "powershell"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+    {
+        return Err(PlannerError::InvariantViolation(format!(
+            "{context} references a shell interpreter payload (S11)"
+        )));
+    }
+    for token in lower.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '/' | '\\' | '"' | '\'' | ',' | ';' | '&' | '|' | '(' | ')' | '[' | ']'
+            )
+    }) {
+        let trimmed = token.trim_end_matches(['.', ':', '!', '?']);
+        if [".sh", ".bat", ".cmd", ".ps1"]
+            .iter()
+            .any(|ext| trimmed.ends_with(ext))
+        {
+            return Err(PlannerError::InvariantViolation(format!(
+                "{context} references script payload '{trimmed}', which is forbidden (S11)"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Rejects bootloader relocking instructions or commands per safety invariant S7.
+pub fn validate_no_bootloader_relock(context: &str, value: &str) -> Result<(), PlannerError> {
+    let normalized: String = value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    for forbidden in [
+        "flashing lock",
+        "flashing lock_critical",
+        "oem lock",
+        "relock",
+    ] {
+        if normalized.contains(forbidden) {
+            return Err(PlannerError::InvariantViolation(format!(
+                "{context} attempts bootloader relock ('{forbidden}'), violating invariant S7"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validates partition safety against S8 critical bootloader/radio/modem/dynamic exclusions.
+pub fn validate_recipe_partition_s8(
+    partition: &str,
+    allow_critical_partition: bool,
+) -> Result<(), PlannerError> {
+    let trimmed = partition.trim();
+    if trimmed.is_empty() {
+        return Err(PlannerError::InvariantViolation(
+            "partition name must not be empty".to_string(),
+        ));
+    }
+    validate_no_vendor_scripts_or_shell("partition", trimmed)?;
+    validate_no_bootloader_relock("partition", trimmed)?;
+    if is_critical_partition_s8(trimmed) && !allow_critical_partition {
+        return Err(PlannerError::InvariantViolation(format!(
+            "S8: critical partition '{trimmed}' cannot be planned without reviewed allow_critical_partition=true"
+        )));
+    }
+    Ok(())
+}
+
+/// Validates recipe archive filenames and partition lists before planning (`S7`, `S8`, `S11`).
+pub fn validate_recipe_for_planning(
+    recipe: &DeviceRecipe,
+    selected_rom: Option<&RomEntry>,
+) -> Result<(), PlannerError> {
+    validate_no_vendor_scripts_or_shell("recipe.codename", &recipe.codename)?;
+    validate_no_bootloader_relock("recipe.codename", &recipe.codename)?;
+
+    if let Some(rom) = selected_rom {
+        if let Some(archive_filename) = &rom.archive_filename {
+            validate_no_vendor_scripts_or_shell("rom.archive_filename", archive_filename)?;
+            validate_no_bootloader_relock("rom.archive_filename", archive_filename)?;
+        }
+        for part in &rom.boot_partitions {
+            validate_recipe_partition_s8(&part.partition, part.allow_critical_partition)?;
+            validate_no_vendor_scripts_or_shell(
+                "rom.boot_partitions.image_filename",
+                &part.image_filename,
+            )?;
+            validate_no_bootloader_relock(
+                "rom.boot_partitions.image_filename",
+                &part.image_filename,
+            )?;
+        }
+    }
+
+    if let Some(stock) = &recipe.stock_restore {
+        for part in &stock.partitions {
+            validate_recipe_partition_s8(&part.partition, part.allow_critical_partition)?;
+            validate_no_vendor_scripts_or_shell(
+                "stock_restore.partitions.image_filename",
+                &part.image_filename,
+            )?;
+            validate_no_bootloader_relock(
+                "stock_restore.partitions.image_filename",
+                &part.image_filename,
+            )?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Verifies structural and ordering safety invariants (S4, S5, S7, S8, S9, S11) on any [`FlashPlan`].
 pub fn validate_plan_invariants(plan: &FlashPlan) -> Result<(), PlannerError> {
     if plan.codename.trim().is_empty() {
         return Err(PlannerError::InvariantViolation(
             "plan codename must not be empty".to_string(),
         ));
     }
+    validate_no_vendor_scripts_or_shell("plan.codename", &plan.codename)?;
+    validate_no_bootloader_relock("plan.codename", &plan.codename)?;
     if plan.steps.is_empty() {
         return Err(PlannerError::InvariantViolation(
             "plan must contain at least one step".to_string(),
@@ -292,6 +434,23 @@ pub fn validate_plan_invariants(plan: &FlashPlan) -> Result<(), PlannerError> {
             return Err(PlannerError::InvariantViolation(format!(
                 "step '{}' lacks complete preconditions/postcondition/recovery metadata",
                 step.id
+            )));
+        }
+        validate_no_vendor_scripts_or_shell("step.id", &step.id)?;
+        validate_no_bootloader_relock("step.id", &step.id)?;
+        validate_no_vendor_scripts_or_shell("step.postcondition", &step.postcondition)?;
+        validate_no_bootloader_relock("step.postcondition", &step.postcondition)?;
+        validate_no_vendor_scripts_or_shell("step.on_failure", &step.on_failure)?;
+        validate_no_bootloader_relock("step.on_failure", &step.on_failure)?;
+        for pre in &step.preconditions {
+            validate_no_vendor_scripts_or_shell("step.precondition", pre)?;
+            validate_no_bootloader_relock("step.precondition", pre)?;
+        }
+        if (step.action == PlanAction::FlashVerifiedRom || step.destructive) && step.interrupt_safe
+        {
+            return Err(PlannerError::InvariantViolation(format!(
+                "destructive mid-write step '{}' ({:?}) cannot mark interrupt_safe=true",
+                step.id, step.action
             )));
         }
         if step.action == PlanAction::VerifyPreflight && preflight_idx.is_none() {
@@ -514,6 +673,170 @@ mod tests {
                 true
             ),
             Err(PlannerError::TrustLevelBlocked { .. })
+        ));
+    }
+
+    #[test]
+    fn phase_c_guards_reject_vendor_scripts_relocks_unflagged_s8_and_unsafe_interrupt_flag() {
+        use registry::{StockPartitionImage, StockRestoreSpec};
+
+        for bad_script in [
+            "flash_all.sh",
+            "flash-all.bat",
+            "update.cmd",
+            "deploy.ps1",
+            "boot.img && rm -rf /",
+            "rom.zip; echo pwned",
+            "payload | sh",
+        ] {
+            assert!(
+                matches!(
+                    super::validate_no_vendor_scripts_or_shell("test", bad_script),
+                    Err(PlannerError::InvariantViolation(_))
+                ),
+                "must reject vendor script or shell operator: {bad_script}"
+            );
+        }
+        // Legitimate .sha256 sidecar filename or safe prose must NOT trigger .sh check.
+        assert!(super::validate_no_vendor_scripts_or_shell(
+            "archive",
+            "lineage-24.0-bluejay.zip.sha256"
+        )
+        .is_ok());
+
+        for relock in [
+            "fastboot flashing lock",
+            "fastboot oem lock",
+            "relock bootloader after install",
+        ] {
+            assert!(
+                matches!(
+                    super::validate_no_bootloader_relock("test", relock),
+                    Err(PlannerError::InvariantViolation(_))
+                ),
+                "must reject relock attempt: {relock}"
+            );
+        }
+
+        // Unflagged S8 critical partitions must be rejected; explicitly reviewed flag passes.
+        for crit in ["bootloader", "modem", "super", "persist"] {
+            assert!(matches!(
+                super::validate_recipe_partition_s8(crit, false),
+                Err(PlannerError::InvariantViolation(_))
+            ));
+            assert!(super::validate_recipe_partition_s8(crit, true).is_ok());
+        }
+
+        // FlashVerifiedRom marking interrupt_safe=true must fail validate_plan_invariants.
+        let mut plan = super::build_plan(
+            &test_profile(Some(true)),
+            &Verdict::Supported {
+                evidence: Vec::new(),
+            },
+        )
+        .expect("baseline plan succeeds");
+        if let Some(flash_step) = plan
+            .steps
+            .iter_mut()
+            .find(|s| s.action == PlanAction::FlashVerifiedRom)
+        {
+            flash_step.interrupt_safe = true;
+        }
+        assert!(matches!(
+            validate_plan_invariants(&plan),
+            Err(PlannerError::InvariantViolation(_))
+        ));
+
+        // Relock or script inside plan step metadata must fail validate_plan_invariants.
+        let mut relock_plan = super::build_plan(
+            &test_profile(Some(true)),
+            &Verdict::Supported {
+                evidence: Vec::new(),
+            },
+        )
+        .expect("baseline plan succeeds");
+        relock_plan.steps[0]
+            .preconditions
+            .push("Run fastboot flashing lock".to_string());
+        assert!(matches!(
+            validate_plan_invariants(&relock_plan),
+            Err(PlannerError::InvariantViolation(_))
+        ));
+
+        // Recipe with unflagged S8 critical partition or vendor script filename fails build_verified_plan.
+        let rom_sha = "a".repeat(64);
+        let stock_sha = "b".repeat(64);
+        let mut poisoned_recipe = DeviceRecipe {
+            codename: "sim-device".to_string(),
+            models: vec!["RomPilot Sim Phone".to_string()],
+            skus: vec!["SIM-01".to_string()],
+            roms: vec![RomEntry {
+                project: "SimOS".to_string(),
+                version: "24.0".to_string(),
+                sha256: rom_sha.clone(),
+                min_anti_rollback: Some(1),
+                archive_filename: Some("flash_all.sh".to_string()),
+                archive_bytes: Some(100),
+                boot_partitions: Vec::new(),
+            }],
+            actions: vec![
+                RecipeActionKind::UnlockGuidance,
+                RecipeActionKind::FlashPartition,
+                RecipeActionKind::VerifyBoot,
+            ],
+            unlock_policy: UnlockPolicy::Allowed,
+            stock_restore: Some(StockRestoreSpec {
+                version: "stock-1".to_string(),
+                min_anti_rollback: Some(1),
+                archive_sha256: stock_sha.clone(),
+                archive_bytes: 100,
+                target_slot: None,
+                partitions: vec![StockPartitionImage {
+                    partition: "bootloader".to_string(),
+                    image_filename: "bootloader.img".to_string(),
+                    sha256: stock_sha.clone(),
+                    bytes: 100,
+                    allow_critical_partition: false,
+                }],
+            }),
+            family: DeviceFamily::Pixel,
+            unlock_method: BootloaderUnlockMethod::FastbootFlashingUnlock,
+            variant_constraints: VariantConstraints::default(),
+            hardware_attestation: HardwareAttestation::default(),
+            format_version: None,
+        };
+        let signer = EphemeralSigningKey::from_seed([0x43; 32]);
+        let bad_bundle = SignedRegistryBundle::sign_with(
+            "planner-phasec-key",
+            "2026-12-18T00:00:00Z",
+            &[poisoned_recipe.clone()],
+            &signer,
+        )
+        .expect("bundle signs");
+        let bad_reg = Registry::from_signed_bundle(&bad_bundle, &signer.verifying_key())
+            .expect("bundle verifies");
+        let profile = test_profile(Some(true));
+        let bad_assess = assess(&profile, &bad_reg);
+        assert!(matches!(
+            build_verified_plan(&profile, &bad_assess, &stock_sha, &rom_sha, true),
+            Err(PlannerError::InvariantViolation(_))
+        ));
+
+        // Fix archive_filename while keeping unflagged S8 stock partition -> still rejected.
+        poisoned_recipe.roms[0].archive_filename = Some("rom.zip".to_string());
+        let s8_bundle = SignedRegistryBundle::sign_with(
+            "planner-phasec-key",
+            "2026-12-18T00:00:00Z",
+            &[poisoned_recipe],
+            &signer,
+        )
+        .expect("bundle signs");
+        let s8_reg = Registry::from_signed_bundle(&s8_bundle, &signer.verifying_key())
+            .expect("bundle verifies");
+        let s8_assess = assess(&profile, &s8_reg);
+        assert!(matches!(
+            build_verified_plan(&profile, &s8_assess, &stock_sha, &rom_sha, true),
+            Err(PlannerError::InvariantViolation(_))
         ));
     }
 }

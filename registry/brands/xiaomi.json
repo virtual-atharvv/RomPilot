@@ -1,0 +1,32 @@
+{
+  "format_version": "1.0.0",
+  "brand": "xiaomi",
+  "display_name": "Xiaomi",
+  "aliases": [],
+  "status": "restricted_approval",
+  "unlock_method": "xiaomi_community_approval",
+  "summary": "Xiaomi HyperOS unlocking requires Xiaomi Community (Global) approval under daily GMT+8 quotas, a >= 30-day Mi Account, SIM mobile-data binding, annual unlock limits, and PC Mi Unlock Tool.",
+  "os_scope": "HyperOS (Global region)",
+  "carrier_restrictions": [],
+  "prerequisites": [
+    "Apply in the Xiaomi Community app (Global region) subject to daily Beijing-time (GMT+8) quotas.",
+    "Use a Mi Account at least 30 days old.",
+    "Bind the Mi Account using mobile data under Developer options -> Device unlock status.",
+    "Stay within per-account annual bootloader unlock limits.",
+    "Unlock using the official Mi Unlock Tool on PC (wipes data; OTAs may stop once unlocked)."
+  ],
+  "notes": "Approval and waiting gates are enforced by Xiaomi; RomPilot never bypasses vendor quotas or account checks (S10).",
+  "provenance": [
+    {
+      "fact": "Xiaomi HyperOS bootloader unlock rules require Xiaomi Community app (Global region) approval under daily Beijing-time (GMT+8) quotas, Mi Account age >= 30 days, mobile-data SIM account binding (Developer options -> Device unlock status), per-account annual unlock limits, and Mi Unlock Tool on PC (wipes data; OTAs may stop once unlocked).",
+      "source_url": "https://new.c.mi.com/global/post/710306",
+      "retrieved_at": "2026-12-18",
+      "retrieval_note": "c.mi.com post returned HTTP 403 to direct scripted HTTP requests on 2026-12-18; rule outline verified via official mi.com search index and portal resolution per ADR 0012."
+    },
+    {
+      "fact": "Official Xiaomi Trust security portal checked alongside HyperOS bootloader unlock policy documentation.",
+      "source_url": "https://trust.mi.com/",
+      "retrieved_at": "2026-12-18"
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "format_version": "1.0.0",
+  "brand": "samsung",
+  "display_name": "Samsung",
+  "aliases": [],
+  "status": "never_supported",
+  "unlock_method": "none",
+  "summary": "Samsung One UI 8+ (Android 16+) removes/disables the Developer Options OEM Unlocking toggle with Knox hardware security state enforcement and no public reinstatement roadmap (UnlockBlocked under S10).",
+  "os_scope": "One UI 8+ / Android 16+",
+  "carrier_restrictions": [],
+  "prerequisites": [],
+  "notes": "Vendor community reports confirm Samsung removed/disabled the OEM Unlocking toggle in Developer Options starting on One UI 8 alongside Knox hardware security state enforcement; older prior OS states differed.",
+  "provenance": [
+    {
+      "fact": "Vendor community reports confirm Samsung removed/disabled the OEM Unlocking toggle in Developer Options starting on One UI 8 (with Knox hardware security state enforcement), breaking custom flashing on updated One UI 8+ models without a public reinstatement roadmap.",
+      "source_url": "https://community.samsung.com/uk/conversations/other-smartphones/bootloader-locked-on-one-ui-8/eu_14155559",
+      "retrieved_at": "2026-12-18"
+    },
+    {
+      "fact": "Samsung Knox hardware security platform documentation reviewed alongside One UI 8+ bootloader lockdown.",
+      "source_url": "https://docs.samsungknox.com/admin/knox-platform-for-enterprise/",
+      "retrieved_at": "2026-12-18"
+    }
+  ]
+}

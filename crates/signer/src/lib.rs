@@ -11,9 +11,12 @@ pub mod key_loader;
 pub use key_loader::{LoadedSigningKey, MAX_PRIVATE_KEY_FILE_BYTES};
 
 use registry::{
+    check_recipe_safety_invariants, lint_brand_policy_value, lint_recipe_value,
     parse_rfc3339_utc_components, validate_bundle_metadata, validate_recipe_collection,
-    validate_signing_metadata, DeviceRecipe, PinnedVerifyingKey, Registry, RegistryTrustPolicy,
-    SignedRegistryBundle, TrustTier, VerifyingKey, REGISTRY_BUNDLE_SCHEMA_VERSION,
+    validate_recipe_lint, validate_signing_metadata, BootloaderUnlockMethod, BrandUnlockPolicy,
+    DeviceFamily, DeviceRecipe, PinnedVerifyingKey, RecipeLintViolation, Registry, RegistryError,
+    RegistryTrustPolicy, SignedRegistryBundle, TrustTier, UnlockPolicy, VerifyingKey,
+    REGISTRY_BUNDLE_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use sources::{
@@ -22,12 +25,19 @@ use sources::{
     DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES,
     PUBLISHER_MANIFEST_SCHEMA_VERSION,
 };
+use std::collections::BTreeSet;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 use vault::{
-    validate_semver, validate_update_payload, verify_signed_update_manifest, SignedUpdateManifest,
-    UpdateChannel, UpdatePayload, UpdateTrustPolicy, DEFAULT_ALLOWED_UPDATE_HOSTS,
-    UPDATE_MANIFEST_SCHEMA_VERSION,
+    open_regular_non_symlink_bounded, validate_semver, validate_update_payload,
+    verify_signed_update_manifest, SignedUpdateManifest, UpdateChannel, UpdatePayload,
+    UpdateTrustPolicy, DEFAULT_ALLOWED_UPDATE_HOSTS, UPDATE_MANIFEST_SCHEMA_VERSION,
 };
+
+/// Maximum JSON file size read by signer helpers (16 MiB).
+pub const MAX_INPUT_JSON_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum SignerError {
@@ -113,6 +123,17 @@ pub fn sign_registry_bundle(
 ) -> Result<SignedRegistryBundle, SignerError> {
     validate_bundle_metadata(key_id, issued_at, bundle_version, expires_at)?;
     validate_recipe_collection(recipes)?;
+    for recipe in recipes {
+        let safety_violations = check_recipe_safety_invariants(recipe);
+        if !safety_violations.is_empty() {
+            let joined = safety_violations
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(SignerError::Registry(RegistryError::InvalidRecipe(joined)));
+        }
+    }
     let recipes_json = serde_json::to_string(recipes)?;
 
     let mut bundle = SignedRegistryBundle {
@@ -421,6 +442,508 @@ pub fn verify_signed_artifact(
             })
         }
     }
+}
+
+/// Lint violation bound to a source file path during `lint-registry`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LintFileViolation {
+    pub file: String,
+    pub violation: RecipeLintViolation,
+}
+
+/// Structured summary produced by `rompilot-signer lint-registry`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LintRegistryReport {
+    pub recipes_checked: usize,
+    pub brand_policies_checked: usize,
+    pub violations: Vec<LintFileViolation>,
+}
+
+/// Index entry emitted into `<out-dir>/devices.json` by `rompilot-signer export-pages`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DevicePageSummary {
+    pub codename: String,
+    pub models: Vec<String>,
+    pub skus: Vec<String>,
+    pub family: DeviceFamily,
+    pub unlock_method: BootloaderUnlockMethod,
+    pub unlock_policy: UnlockPolicy,
+    pub experimental: bool,
+    pub hardware_attested: bool,
+    pub tested_units: u32,
+    pub rom_count: usize,
+    pub has_stock_restore: bool,
+    pub bundle_key_id: String,
+    pub bundle_issued_at: String,
+    pub bundle_version: u64,
+    pub trust_tier: TrustTier,
+    pub page_file: String,
+}
+
+/// Per-device landing-page payload emitted to `<out-dir>/<codename>.json` by `export-pages`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DevicePageDetail {
+    pub schema_version: String,
+    pub bundle_key_id: String,
+    pub bundle_issued_at: String,
+    pub bundle_version: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_expires_at: Option<String>,
+    pub trust_tier: TrustTier,
+    pub recipe: DeviceRecipe,
+}
+
+/// Summary report returned by `export_pages_from_bundle_json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportPagesReport {
+    pub out_dir: String,
+    pub devices_count: usize,
+    pub index_path: String,
+    pub device_files: Vec<String>,
+    pub key_id: String,
+    pub bundle_version: u64,
+    pub trust_tier: TrustTier,
+}
+
+/// Reads a bounded UTF-8 text file safely after refusing symlinks and non-regular files.
+pub fn read_bounded_non_symlink_text(path: &Path, max_bytes: u64) -> Result<String, SignerError> {
+    let (file, _) = open_regular_non_symlink_bounded(path, Some(max_bytes))
+        .map_err(|err| SignerError::Io(format!("refusing input '{}': {err}", path.display())))?;
+    let mut raw = Vec::new();
+    let mut limited = file.take(max_bytes + 1);
+    limited
+        .read_to_end(&mut raw)
+        .map_err(|err| SignerError::Io(format!("failed reading '{}': {err}", path.display())))?;
+    if (raw.len() as u64) > max_bytes {
+        return Err(SignerError::Io(format!(
+            "input '{}' exceeds {} bytes limit",
+            path.display(),
+            max_bytes
+        )));
+    }
+    String::from_utf8(raw)
+        .map_err(|err| SignerError::Io(format!("input '{}' is not UTF-8: {err}", path.display())))
+}
+
+/// Writes UTF-8 output to `path`, refusing to overwrite symlinks or non-regular files.
+pub fn write_non_symlink_file(path: &Path, content: &str) -> Result<(), SignerError> {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(SignerError::Io(format!(
+                "refusing to overwrite symlink or non-regular output '{}'",
+                path.display()
+            )));
+        }
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|err| {
+            SignerError::Io(format!(
+                "failed creating output parent '{}': {err}",
+                parent.display()
+            ))
+        })?;
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)
+        .map_err(|err| {
+            SignerError::Io(format!("failed opening output '{}': {err}", path.display()))
+        })?;
+    file.write_all(content.as_bytes())
+        .and_then(|_| file.write_all(b"\n"))
+        .and_then(|_| file.flush())
+        .map_err(|err| {
+            SignerError::Io(format!("failed writing output '{}': {err}", path.display()))
+        })?;
+    Ok(())
+}
+
+fn collect_sorted_json_files(dir: &Path) -> Result<Vec<PathBuf>, SignerError> {
+    let dir_meta = fs::symlink_metadata(dir).map_err(|err| {
+        SignerError::Io(format!(
+            "cannot inspect directory '{}': {err}",
+            dir.display()
+        ))
+    })?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+        return Err(SignerError::Io(format!(
+            "refusing non-directory or symlink path '{}'",
+            dir.display()
+        )));
+    }
+    let entries = fs::read_dir(dir).map_err(|err| {
+        SignerError::Io(format!(
+            "failed reading directory '{}': {err}",
+            dir.display()
+        ))
+    })?;
+    let mut paths = Vec::new();
+    for entry_res in entries {
+        let entry = entry_res.map_err(|err| {
+            SignerError::Io(format!(
+                "failed iterating directory '{}': {err}",
+                dir.display()
+            ))
+        })?;
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let meta = fs::symlink_metadata(&path).map_err(|err| {
+            SignerError::Io(format!("cannot inspect '{}': {err}", path.display()))
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(SignerError::Io(format!(
+                "refusing symlink or non-regular JSON file '{}'",
+                path.display()
+            )));
+        }
+        paths.push(path);
+    }
+    paths.sort();
+    if paths.is_empty() {
+        return Err(SignerError::Usage(format!(
+            "directory '{}' contains no .json files",
+            dir.display()
+        )));
+    }
+    Ok(paths)
+}
+
+/// Inspects a recipe file/array/directory and optional brand-policy directory, returning all
+/// structured lint findings without failing on individual rule violations.
+pub fn inspect_registry_lint(
+    recipe_target: Option<&Path>,
+    brands_dir: Option<&Path>,
+) -> Result<LintRegistryReport, SignerError> {
+    if recipe_target.is_none() && brands_dir.is_none() {
+        return Err(SignerError::Usage(
+            "lint-registry requires a recipe input (--input/--recipes/--recipes-dir) or --brands-dir"
+                .to_string(),
+        ));
+    }
+
+    let mut recipes_checked = 0usize;
+    let mut brand_policies_checked = 0usize;
+    let mut violations = Vec::new();
+
+    if let Some(target) = recipe_target {
+        let meta = fs::symlink_metadata(target).map_err(|err| {
+            SignerError::Io(format!("cannot inspect '{}': {err}", target.display()))
+        })?;
+        if meta.file_type().is_symlink() {
+            return Err(SignerError::Io(format!(
+                "refusing symlink input '{}'",
+                target.display()
+            )));
+        }
+        let files = if meta.is_dir() {
+            collect_sorted_json_files(target)?
+        } else if meta.is_file() {
+            vec![target.to_path_buf()]
+        } else {
+            return Err(SignerError::Io(format!(
+                "refusing non-regular input '{}'",
+                target.display()
+            )));
+        };
+
+        let mut seen_codenames = BTreeSet::new();
+        for file_path in files {
+            let file_label = file_path.display().to_string();
+            let raw = read_bounded_non_symlink_text(&file_path, MAX_INPUT_JSON_BYTES)?;
+            let parsed: serde_json::Value = serde_json::from_str(&raw)?;
+            let items: Vec<&serde_json::Value> = match &parsed {
+                serde_json::Value::Array(arr) => {
+                    if arr.is_empty() {
+                        violations.push(LintFileViolation {
+                            file: file_label.clone(),
+                            violation: RecipeLintViolation {
+                                code: "EMPTY_ARRAY".to_string(),
+                                field: "$".to_string(),
+                                message: "recipe array must not be empty".to_string(),
+                            },
+                        });
+                        continue;
+                    }
+                    arr.iter().collect()
+                }
+                other => vec![other],
+            };
+
+            for (idx, item) in items.iter().enumerate() {
+                recipes_checked += 1;
+                let item_label = if parsed.is_array() {
+                    format!("{file_label}[{idx}]")
+                } else {
+                    file_label.clone()
+                };
+                for v in lint_recipe_value(item) {
+                    violations.push(LintFileViolation {
+                        file: item_label.clone(),
+                        violation: v,
+                    });
+                }
+                if let Some(codename) = item.get("codename").and_then(|c| c.as_str()) {
+                    if !seen_codenames.insert(codename.to_string()) {
+                        violations.push(LintFileViolation {
+                            file: item_label,
+                            violation: RecipeLintViolation {
+                                code: "DUPLICATE_CODENAME".to_string(),
+                                field: "codename".to_string(),
+                                message: format!("duplicate recipe codename '{codename}'"),
+                            },
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(bdir) = brands_dir {
+        let files = collect_sorted_json_files(bdir)?;
+        let mut seen_brands = BTreeSet::new();
+        for file_path in files {
+            let file_label = file_path.display().to_string();
+            let raw = read_bounded_non_symlink_text(&file_path, MAX_INPUT_JSON_BYTES)?;
+            let parsed: serde_json::Value = serde_json::from_str(&raw)?;
+            let items: Vec<&serde_json::Value> = match &parsed {
+                serde_json::Value::Array(arr) => {
+                    if arr.is_empty() {
+                        violations.push(LintFileViolation {
+                            file: file_label.clone(),
+                            violation: RecipeLintViolation {
+                                code: "EMPTY_ARRAY".to_string(),
+                                field: "$".to_string(),
+                                message: "brand policy array must not be empty".to_string(),
+                            },
+                        });
+                        continue;
+                    }
+                    arr.iter().collect()
+                }
+                other => vec![other],
+            };
+
+            for (idx, item) in items.iter().enumerate() {
+                brand_policies_checked += 1;
+                let item_label = if parsed.is_array() {
+                    format!("{file_label}[{idx}]")
+                } else {
+                    file_label.clone()
+                };
+                for v in lint_brand_policy_value(item) {
+                    violations.push(LintFileViolation {
+                        file: item_label.clone(),
+                        violation: v,
+                    });
+                }
+                if let Ok(policy) = serde_json::from_value::<BrandUnlockPolicy>((*item).clone()) {
+                    let norm = policy.brand.trim().to_ascii_lowercase();
+                    if !seen_brands.insert(norm) {
+                        violations.push(LintFileViolation {
+                            file: item_label,
+                            violation: RecipeLintViolation {
+                                code: "DUPLICATE_BRAND".to_string(),
+                                field: "brand".to_string(),
+                                message: format!(
+                                    "duplicate brand unlock policy '{}'",
+                                    policy.brand
+                                ),
+                            },
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(LintRegistryReport {
+        recipes_checked,
+        brand_policies_checked,
+        violations,
+    })
+}
+
+/// Validates recipes and optional brand policies, failing closed if any lint violation is present.
+pub fn lint_registry(
+    recipe_target: Option<&Path>,
+    brands_dir: Option<&Path>,
+) -> Result<LintRegistryReport, SignerError> {
+    let report = inspect_registry_lint(recipe_target, brands_dir)?;
+    if !report.violations.is_empty() {
+        let joined = report
+            .violations
+            .iter()
+            .map(|fv| format!("{}: {}", fv.file, fv.violation))
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(SignerError::Registry(RegistryError::InvalidRecipe(joined)));
+    }
+    Ok(report)
+}
+
+/// Collects, lint-validates, deduplicates, and canonically sorts all `*.json` recipe files in `dir`.
+pub fn bundle_registry_dir(dir: &Path) -> Result<Vec<DeviceRecipe>, SignerError> {
+    let files = collect_sorted_json_files(dir)?;
+    let mut recipes = Vec::new();
+    for file_path in files {
+        let raw = read_bounded_non_symlink_text(&file_path, MAX_INPUT_JSON_BYTES)?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw)?;
+        match parsed {
+            serde_json::Value::Array(items) => {
+                if items.is_empty() {
+                    return Err(SignerError::Registry(RegistryError::InvalidRecipe(
+                        format!(
+                            "recipe array in '{}' must not be empty",
+                            file_path.display()
+                        ),
+                    )));
+                }
+                for item in items {
+                    recipes.push(validate_recipe_lint(&item)?);
+                }
+            }
+            other => {
+                recipes.push(validate_recipe_lint(&other)?);
+            }
+        }
+    }
+    validate_recipe_collection(&recipes)?;
+    recipes.sort_by(|a, b| a.codename.cmp(&b.codename));
+    Ok(recipes)
+}
+
+/// Verifies `bundle_json` signature & policy FIRST via `Registry::from_signed_bundle_with_policy`
+/// (`TrustTier::PinnedProductionKey`), then exports `<out_dir>/devices.json` and per-device
+/// `<out_dir>/<codename>.json` landing-page JSON files.
+pub fn export_pages_from_bundle_json(
+    bundle_json: &str,
+    pubkey_hex: &str,
+    out_dir: &Path,
+    current_utc: Option<&str>,
+) -> Result<ExportPagesReport, SignerError> {
+    let vk = VerifyingKey::from_hex(pubkey_hex.trim())
+        .map_err(|err| SignerError::InvalidKeyFormat(format!("invalid public key hex: {err}")))?;
+    let pub_hex = vk.to_hex();
+    if let Some(ts) = current_utc {
+        parse_rfc3339_utc_components(ts)?;
+    }
+    let now_utc = current_utc
+        .map(str::to_string)
+        .unwrap_or_else(|| epoch_secs_to_iso_utc(current_epoch_secs()));
+
+    let parsed = SignedRegistryBundle::from_json(bundle_json)?;
+    let policy = RegistryTrustPolicy {
+        pinned_keys: vec![PinnedVerifyingKey {
+            key_id: parsed.key_id.clone(),
+            verifying_key_hex: pub_hex.clone(),
+        }],
+        revoked_key_ids: Vec::new(),
+        min_bundle_version: 1,
+        min_issued_at_utc: None,
+        current_time_utc: Some(now_utc),
+        allow_unpinned_custom_key: false,
+    };
+
+    let (registry, trust_tier) =
+        Registry::from_signed_bundle_with_policy(bundle_json, Some(&pub_hex), &policy)?;
+    if trust_tier != TrustTier::PinnedProductionKey {
+        return Err(SignerError::Registry(RegistryError::UntrustedKey(
+            parsed.key_id,
+        )));
+    }
+
+    if let Ok(meta) = fs::symlink_metadata(out_dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(SignerError::Io(format!(
+                "refusing non-directory or symlink out-dir '{}'",
+                out_dir.display()
+            )));
+        }
+    }
+    fs::create_dir_all(out_dir).map_err(|err| {
+        SignerError::Io(format!(
+            "failed creating out-dir '{}': {err}",
+            out_dir.display()
+        ))
+    })?;
+
+    let bundle_key_id = registry.key_id().unwrap_or_default().to_string();
+    let bundle_issued_at = registry.issued_at().unwrap_or_default().to_string();
+    let bundle_version = registry.bundle_version().unwrap_or(1);
+    let bundle_expires_at = registry.expires_at().map(str::to_string);
+
+    let mut recipes: Vec<DeviceRecipe> = registry.recipes().to_vec();
+    recipes.sort_by(|a, b| a.codename.cmp(&b.codename));
+
+    let mut summaries = Vec::with_capacity(recipes.len());
+    let mut device_files = Vec::with_capacity(recipes.len());
+
+    for recipe in recipes {
+        if recipe.codename.is_empty()
+            || recipe.codename == "."
+            || recipe.codename == ".."
+            || recipe.codename == "devices"
+            || recipe.codename.contains("..")
+            || recipe.codename.contains('/')
+            || recipe.codename.contains('\\')
+        {
+            return Err(SignerError::Registry(RegistryError::InvalidRecipe(
+                format!("unsafe codename '{}' for page export", recipe.codename),
+            )));
+        }
+
+        let page_file = format!("{}.json", recipe.codename);
+        let detail = DevicePageDetail {
+            schema_version: parsed.schema_version.clone(),
+            bundle_key_id: bundle_key_id.clone(),
+            bundle_issued_at: bundle_issued_at.clone(),
+            bundle_version,
+            bundle_expires_at: bundle_expires_at.clone(),
+            trust_tier,
+            recipe: recipe.clone(),
+        };
+        let detail_json = serde_json::to_string_pretty(&detail)?;
+        let detail_path = out_dir.join(&page_file);
+        write_non_symlink_file(&detail_path, &detail_json)?;
+        device_files.push(detail_path.display().to_string());
+
+        summaries.push(DevicePageSummary {
+            codename: recipe.codename,
+            models: recipe.models,
+            skus: recipe.skus,
+            family: recipe.family,
+            unlock_method: recipe.unlock_method,
+            unlock_policy: recipe.unlock_policy,
+            experimental: recipe.hardware_attestation.experimental,
+            hardware_attested: recipe.hardware_attestation.hardware_attested,
+            tested_units: recipe.hardware_attestation.tested_units,
+            rom_count: recipe.roms.len(),
+            has_stock_restore: recipe.stock_restore.is_some(),
+            bundle_key_id: bundle_key_id.clone(),
+            bundle_issued_at: bundle_issued_at.clone(),
+            bundle_version,
+            trust_tier,
+            page_file,
+        });
+    }
+
+    let index_path = out_dir.join("devices.json");
+    let index_json = serde_json::to_string_pretty(&summaries)?;
+    write_non_symlink_file(&index_path, &index_json)?;
+
+    Ok(ExportPagesReport {
+        out_dir: out_dir.display().to_string(),
+        devices_count: summaries.len(),
+        index_path: index_path.display().to_string(),
+        device_files,
+        key_id: bundle_key_id,
+        bundle_version,
+        trust_tier,
+    })
 }
 
 #[cfg(test)]
@@ -758,5 +1281,171 @@ mod tests {
             format!("(\"rompilot-registry-prod-v1\", \"{vk}\"),")
         );
         assert!(format_pinned_key_rust_snippet("bad key id", &vk).is_err());
+    }
+
+    fn attested_or_provenanced_recipe(codename: &str, model: &str) -> DeviceRecipe {
+        let mut r = sample_recipe();
+        r.codename = codename.to_string();
+        r.models = vec![model.to_string()];
+        r.hardware_attestation.notes =
+            "Retrieved 2026-12-18 UTC | Source: https://wiki.lineageos.org/devices/bluejay/install"
+                .to_string();
+        r
+    }
+
+    #[test]
+    fn lint_registry_and_bundle_registry_validate_recipes_and_brands() {
+        let dir = temp_dir_for("lint-bundle");
+        let recipes_dir = dir.join("recipes");
+        let brands_dir = dir.join("brands");
+        fs::create_dir_all(&recipes_dir).expect("recipes dir");
+        fs::create_dir_all(&brands_dir).expect("brands dir");
+
+        let r1 = attested_or_provenanced_recipe("bluejay", "Pixel 6a");
+        let r2 = attested_or_provenanced_recipe("dubai", "XT2203-1");
+        fs::write(
+            recipes_dir.join("bluejay.json"),
+            serde_json::to_string_pretty(&r1).expect("json"),
+        )
+        .expect("write bluejay");
+        fs::write(
+            recipes_dir.join("dubai.json"),
+            serde_json::to_string_pretty(&r2).expect("json"),
+        )
+        .expect("write dubai");
+        fs::write(recipes_dir.join("README.md"), "# Ignored non-json\n").expect("write readme");
+
+        let brand = serde_json::json!({
+            "format_version": "1.0.0",
+            "brand": "huawei",
+            "display_name": "Huawei",
+            "status": "discontinued",
+            "unlock_method": "none",
+            "summary": "Huawei discontinued official bootloader unlock codes in May 2018.",
+            "provenance": [
+                {
+                    "source_url": "https://consumer.huawei.com/en/community/details/Unlock-HUAWEI-bootloader/topicId-153194/",
+                    "retrieved_at": "2026-12-18"
+                }
+            ]
+        });
+        fs::write(
+            brands_dir.join("huawei.json"),
+            serde_json::to_string_pretty(&brand).expect("brand json"),
+        )
+        .expect("write brand");
+
+        let report =
+            lint_registry(Some(&recipes_dir), Some(&brands_dir)).expect("valid lint passes");
+        assert_eq!(report.recipes_checked, 2);
+        assert_eq!(report.brand_policies_checked, 1);
+        assert!(report.violations.is_empty());
+
+        let bundled = bundle_registry_dir(&recipes_dir).expect("bundles cleanly");
+        assert_eq!(bundled.len(), 2);
+        assert_eq!(bundled[0].codename, "bluejay");
+        assert_eq!(bundled[1].codename, "dubai");
+
+        // Adding a shell-injected / un-provenanced recipe must fail both lint_registry and bundle_registry_dir.
+        let mut bad = attested_or_provenanced_recipe("evil", "Evil && rm -rf /");
+        bad.hardware_attestation.notes = "no url or date".to_string();
+        fs::write(
+            recipes_dir.join("evil.json"),
+            serde_json::to_string_pretty(&bad).expect("bad json"),
+        )
+        .expect("write evil");
+        assert!(lint_registry(Some(&recipes_dir), None).is_err());
+        assert!(bundle_registry_dir(&recipes_dir).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_pages_succeeds_for_signed_bundle_and_fails_closed_when_tampered_or_wrong_key() {
+        let dir = temp_dir_for("export-pages");
+        let out_ok = dir.join("pages-ok");
+        let out_tampered = dir.join("pages-tampered");
+        let out_wrong_key = dir.join("pages-wrong-key");
+        let out_expired = dir.join("pages-expired");
+
+        let key = LoadedSigningKey::from_bytes_auto(&test_seed(0x3a)).expect("key");
+        let other_key = LoadedSigningKey::from_bytes_auto(&test_seed(0x7b)).expect("other key");
+        let pub_hex = key.verifying_key_hex().expect("pub hex");
+        let other_pub_hex = other_key.verifying_key_hex().expect("other pub hex");
+
+        let r1 = attested_or_provenanced_recipe("bluejay", "Pixel 6a");
+        let r2 = attested_or_provenanced_recipe("kebab", "KB2005");
+        let bundle = sign_registry_bundle(
+            "rompilot-registry-prod-v1",
+            "2026-12-18T00:00:00Z",
+            1,
+            Some("2027-06-01T00:00:00Z"),
+            &[r2, r1],
+            &key,
+        )
+        .expect("signs bundle");
+        let bundle_json = bundle.to_pretty_json().expect("bundle json");
+
+        let report = export_pages_from_bundle_json(
+            &bundle_json,
+            &pub_hex,
+            &out_ok,
+            Some("2026-12-18T12:00:00Z"),
+        )
+        .expect("signed bundle exports pages");
+        assert_eq!(report.devices_count, 2);
+        assert_eq!(report.trust_tier, TrustTier::PinnedProductionKey);
+        assert!(out_ok.join("devices.json").is_file());
+        assert!(out_ok.join("bluejay.json").is_file());
+        assert!(out_ok.join("kebab.json").is_file());
+
+        let index: Vec<DevicePageSummary> = serde_json::from_str(
+            &fs::read_to_string(out_ok.join("devices.json")).expect("reads index"),
+        )
+        .expect("parses index");
+        assert_eq!(index.len(), 2);
+        assert_eq!(index[0].codename, "bluejay");
+        assert_eq!(index[0].page_file, "bluejay.json");
+        assert_eq!(index[1].codename, "kebab");
+
+        let detail: DevicePageDetail = serde_json::from_str(
+            &fs::read_to_string(out_ok.join("bluejay.json")).expect("reads detail"),
+        )
+        .expect("parses detail");
+        assert_eq!(detail.recipe.codename, "bluejay");
+        assert_eq!(detail.bundle_version, 1);
+
+        // Tampered payload fails closed and must NOT create output files.
+        let tampered_json = bundle_json.replace("Pixel 6a", "Pixel 99");
+        assert!(export_pages_from_bundle_json(
+            &tampered_json,
+            &pub_hex,
+            &out_tampered,
+            Some("2026-12-18T12:00:00Z"),
+        )
+        .is_err());
+        assert!(!out_tampered.exists());
+
+        // Wrong verifying key fails closed.
+        assert!(export_pages_from_bundle_json(
+            &bundle_json,
+            &other_pub_hex,
+            &out_wrong_key,
+            Some("2026-12-18T12:00:00Z"),
+        )
+        .is_err());
+        assert!(!out_wrong_key.exists());
+
+        // Expired bundle fails closed.
+        assert!(export_pages_from_bundle_json(
+            &bundle_json,
+            &pub_hex,
+            &out_expired,
+            Some("2028-01-01T00:00:00Z"),
+        )
+        .is_err());
+        assert!(!out_expired.exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

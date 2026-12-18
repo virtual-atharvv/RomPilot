@@ -1,0 +1,9 @@
+pre-device=bluejay
+post-build=lineage/lineage_bluejay/bluejay:15/AP4A.250205.002/123456:userdebug/release-keys
+post-security-patch-level=2026-06-01
+post-timestamp=1780000000
+ota-type=AB
+---
+FILE_HASH=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=
+FILE_SIZE=19
+POWERWASH=0

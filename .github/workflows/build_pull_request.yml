@@ -23,7 +23,7 @@ jobs:
       rust: ${{ steps.d.outputs.rust }}
       web: ${{ steps.d.outputs.web }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: d
         run: |
           [ -f Cargo.toml ] && echo "rust=true" >> "$GITHUB_OUTPUT" || echo "rust=false" >> "$GITHUB_OUTPUT"
@@ -35,14 +35,14 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Linux dependencies for Tauri
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.detect.outputs.web == 'true'
         with:
           node-version: 22
@@ -62,7 +62,7 @@ jobs:
         if: needs.detect.outputs.rust == 'true'
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: needs.detect.outputs.rust == 'true'
 
       - name: Rust checks
@@ -86,13 +86,16 @@ jobs:
           python3 .github/workflows/generate_release_notes.py --dry-run --output "${RUNNER_TEMP:-/tmp}/pr-notes.md"
           python3 .github/workflows/notify_telegram.py --dry-run
 
-      - name: Registry schema & pinned-key script checks
+      - name: Registry schema, i18n parity & pinned-key script checks
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           bash scripts/verify-pinned-keys.sh --self-test
-          python3 scripts/validate_registry.py --self-test
-          python3 scripts/validate_registry.py
+          python3 -B scripts/validate_registry.py --self-test
+          python3 -B scripts/validate_registry.py
+          python3 -B scripts/generate_package_manifests.py --self-test
+          python3 -B scripts/check_i18n_parity.py --self-test
+          python3 -B scripts/check_i18n_parity.py
 
   windows-check:
     needs: detect
@@ -100,9 +103,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.detect.outputs.web == 'true'
         with:
           node-version: 22
@@ -117,16 +120,123 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Windows workspace tests
         run: |
           cargo test --workspace --locked
           cargo test -p rompilot-desktop --features test-flash --locked
 
+  # Phase B test-key bundle/verify/pages CI (ephemeral test key only; production pinned path stays fail-closed).
+  registry-bundle:
+    name: Phase B test-key bundle/verify/pages CI
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: OpenSSL & pkg-config dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Lint registry, build ephemeral test-key bundle, verify, and export pages JSON
+        run: |
+          test_key="${RUNNER_TEMP:-/tmp}/phase-b-test.pem"
+          bundled_array="${RUNNER_TEMP:-/tmp}/recipes-array.json"
+          bundle_out="${RUNNER_TEMP:-/tmp}/recipes.bundle.json"
+          pages_out="${RUNNER_TEMP:-/tmp}/pages"
+          trap 'rm -f "$test_key"' EXIT
+          openssl genpkey -algorithm ed25519 -out "$test_key"
+          chmod 0400 "$test_key"
+          pubkey_hex=$(cargo run --locked -p signer -- pubkey --key-file "$test_key")
+          cargo run --locked -p signer -- lint-registry --recipes-dir registry/recipes --brands-dir registry/brands
+          cargo run --locked -p signer -- bundle-registry --dir registry/recipes --out "$bundled_array"
+          cargo run --locked -p signer -- sign-registry \
+            --key-file "$test_key" \
+            --key-id ci-test-phase-b \
+            --issued-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --recipes "$bundled_array" \
+            --lint \
+            --out "$bundle_out"
+          cargo run --locked -p signer -- verify \
+            --kind registry \
+            --input "$bundle_out" \
+            --pubkey-hex "$pubkey_hex"
+          cargo run --locked -p signer -- export-pages \
+            --bundle "$bundle_out" \
+            --pubkey-hex "$pubkey_hex" \
+            --out-dir "$pages_out"
+          [ -f "$pages_out/devices.json" ] && [ -f "$pages_out/bluejay.json" ]
+          cargo test -p registry --test pinned_production_fail_closed --locked
+
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check whether GitHub Dependency Graph is enabled (Owner O3)
+        id: dg
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/dependency-graph/sbom" || true)
+          if [ "$code" = "200" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" = "403" ] || [ "$code" = "404" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::GitHub Dependency Graph is not enabled in repository settings (Owner O3). Skipping actions/dependency-review-action until enabled; cargo-deny & RustSec audit still run strictly."
+          else
+            echo "::error::Unexpected HTTP $code probing Dependency Graph availability"
+            exit 1
+          fi
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        if: steps.dg.outputs.enabled == 'true'
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'on-failure' || 'never' }}
+
+  security-audit:
+    name: Rust cargo-deny & RustSec audit
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run cargo-deny policy check
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+      - name: Run RustSec advisory audit check
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
   gate:
     name: PR gate
-    needs: [detect, check, windows-check]
+    needs: [detect, check, windows-check, registry-bundle, dependency-review, security-audit]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -135,7 +245,13 @@ jobs:
           DETECT: ${{ needs.detect.result }}
           CHECK: ${{ needs.check.result }}
           WIN: ${{ needs.windows-check.result }}
+          REG_BUNDLE: ${{ needs.registry-bundle.result }}
+          DEP_REVIEW: ${{ needs.dependency-review.result }}
+          SEC_AUDIT: ${{ needs.security-audit.result }}
         run: |
           [ "$DETECT" = "success" ] || exit 1
           [ "$CHECK" = "success" ] || [ "$CHECK" = "skipped" ] || exit 1
           [ "$WIN" = "success" ] || [ "$WIN" = "skipped" ] || exit 1
+          [ "$REG_BUNDLE" = "success" ] || [ "$REG_BUNDLE" = "skipped" ] || exit 1
+          [ "$DEP_REVIEW" = "success" ] || exit 1
+          [ "$SEC_AUDIT" = "success" ] || [ "$SEC_AUDIT" = "skipped" ] || exit 1

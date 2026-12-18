@@ -1,5 +1,6 @@
 use crate::first_flight::{
-    find_usb_adb_device, find_usb_adb_target, validate_expert_lane_prerequisites,
+    find_usb_adb_device, find_usb_adb_target, is_first_flight_step_interrupt_safe,
+    validate_expert_lane_prerequisites, FamilyInstallAdapter,
 };
 use crate::lifeline::{
     execute_lifeline_restore, LifelineOutcome, LifelineRestoreConfig, LIFELINE_MIN_BATTERY_PERCENT,
@@ -85,6 +86,7 @@ pub struct Step5DryRunCommandPreview {
     pub destructive: bool,
     pub program: String,
     pub redacted_args: Vec<String>,
+    pub reason: String,
 }
 
 /// Full zero-write dry-run preview covering preflight + ordered commands + validation journal.
@@ -293,15 +295,23 @@ fn safe_interrupt_steps_for(operation: Step5Operation) -> Vec<String> {
             "lifeline-verify-stock".to_string(),
             "lifeline-fastboot-preflight".to_string(),
             "lifeline-reboot-system".to_string(),
+            "lifeline-verify-boot".to_string(),
         ],
-        Step5Operation::GuidedInstall => vec![
-            "first-flight-verify-stock".to_string(),
-            "first-flight-verify-rom".to_string(),
-            "first-flight-verify-boot".to_string(),
-        ],
+        Step5Operation::GuidedInstall => [
+            "first-flight-verify-stock",
+            "first-flight-verify-rom",
+            "first-flight-verify-rom-boots",
+            "first-flight-reboot-system",
+            "first-flight-verify-boot",
+        ]
+        .into_iter()
+        .filter(|id| is_first_flight_step_interrupt_safe(id))
+        .map(str::to_string)
+        .collect(),
         Step5Operation::ExpertLaneL1 => vec![
             "expert-verify-stock".to_string(),
             "expert-verify-rom-stage".to_string(),
+            "expert-reboot-system".to_string(),
             "expert-verify-boot".to_string(),
         ],
     }
@@ -690,12 +700,25 @@ pub fn preview_step5_commands(
                 for part in &stock.partitions {
                     let img_path = input.stock_dir.join(&part.image_filename);
                     let path_str = img_path.to_str().unwrap_or("stock.img");
-                    let spec = CommandSpec::fastboot_flash_image(
-                        Some(target),
-                        &part.partition,
-                        path_str,
-                        part.allow_critical_partition,
-                    )
+                    let spec = if part.partition == "vbmeta"
+                        || part.partition.starts_with("vbmeta_")
+                    {
+                        CommandSpec::fastboot_flash_vbmeta(
+                            Some(target),
+                            &part.partition,
+                            path_str,
+                            false,
+                            false,
+                            part.allow_critical_partition,
+                        )
+                    } else {
+                        CommandSpec::fastboot_flash_image(
+                            Some(target),
+                            &part.partition,
+                            path_str,
+                            part.allow_critical_partition,
+                        )
+                    }
                     .map_err(|err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()))?;
                     push_preview_cmd(
                         &mut commands,
@@ -731,28 +754,50 @@ pub fn preview_step5_commands(
         }
         Step5Operation::GuidedInstall => {
             if let Some(recipe) = verified_recipe {
+                let adapter = FamilyInstallAdapter {
+                    family: recipe.family,
+                    unlock_method,
+                };
                 let needs_unlock = input
                     .fastboot_probe
                     .as_ref()
                     .map(|p| !p.unlocked)
                     .unwrap_or(true);
-                if needs_unlock && matches!(recipe.unlock_policy, UnlockPolicy::Allowed) {
-                    let unlock_spec = match unlock_method {
-                        BootloaderUnlockMethod::FastbootFlashingUnlock => {
-                            CommandSpec::fastboot_flashing_unlock(Some(target))
+                if needs_unlock && !matches!(recipe.unlock_policy, UnlockPolicy::Blocked { .. }) {
+                    let unlock_spec_opt = match unlock_method {
+                        BootloaderUnlockMethod::FastbootFlashingUnlock
+                            if matches!(recipe.unlock_policy, UnlockPolicy::Allowed) =>
+                        {
+                            Some(CommandSpec::fastboot_flashing_unlock(Some(target)))
                         }
-                        BootloaderUnlockMethod::MotorolaOemUnlockKey => {
-                            CommandSpec::fastboot_oem_unlock(Some(target), "MOTO000000000000")
+                        BootloaderUnlockMethod::FastbootOemUnlock => {
+                            Some(CommandSpec::fastboot_oem_unlock_flagless(Some(target)))
                         }
+                        BootloaderUnlockMethod::MotorolaOemUnlockKey => Some(
+                            CommandSpec::fastboot_oem_unlock(Some(target), "MOTO000000000000"),
+                        ),
+                        BootloaderUnlockMethod::XiaomiCommunityApproval
+                        | BootloaderUnlockMethod::FastbootFlashingUnlock => None,
+                    };
+                    if let Some(unlock_res) = unlock_spec_opt {
+                        let unlock_spec = unlock_res.map_err(|err| {
+                            ExecutorError::DestructiveStepRequiresDryRun(err.to_string())
+                        })?;
+                        let unlock_step = "first-flight-unlock";
+                        push_preview_cmd(
+                            &mut commands,
+                            &mut journal_entries,
+                            unlock_step.to_string(),
+                            is_first_flight_step_interrupt_safe(unlock_step),
+                            &unlock_spec,
+                        );
+                    } else if unlock_method == BootloaderUnlockMethod::XiaomiCommunityApproval {
+                        journal_entries.push(crate::JournalEntry {
+                            step_id: "first-flight-unlock".to_string(),
+                            phase: StepPhase::DryRunValidated,
+                            detail: "External prerequisite: Xiaomi Community Global approval + official PC Mi Unlock Tool required before flashing (S10; zero automated unlock command planned).".to_string(),
+                        });
                     }
-                    .map_err(|err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()))?;
-                    push_preview_cmd(
-                        &mut commands,
-                        &mut journal_entries,
-                        "first-flight-unlock".to_string(),
-                        false,
-                        &unlock_spec,
-                    );
                 }
                 if let Some(rom) = recipe.roms.iter().find(|r| {
                     input.rom_project.as_deref() == Some(r.project.as_str())
@@ -760,32 +805,30 @@ pub fn preview_step5_commands(
                 }) {
                     for boot in &rom.boot_partitions {
                         let p = input.stock_dir.join(&boot.image_filename);
-                        let spec = CommandSpec::fastboot_flash_image(
-                            Some(target),
-                            &boot.partition,
-                            p.to_str().unwrap_or("boot.img"),
-                            boot.allow_critical_partition,
-                        )
-                        .map_err(|err| {
-                            ExecutorError::DestructiveStepRequiresDryRun(err.to_string())
-                        })?;
-                        push_preview_cmd(
-                            &mut commands,
-                            &mut journal_entries,
-                            format!("first-flight-flash-{}", boot.partition),
-                            false,
-                            &spec,
-                        );
+                        let spec = adapter
+                            .build_boot_partition_flash_spec(
+                                target,
+                                &boot.partition,
+                                p.to_str().unwrap_or("boot.img"),
+                                boot.allow_critical_partition,
+                            )
+                            .map_err(|err| {
+                                ExecutorError::DestructiveStepRequiresDryRun(err.to_string())
+                            })?;
+                        let step_id = format!("first-flight-flash-{}", boot.partition);
+                        let safe = is_first_flight_step_interrupt_safe(&step_id);
+                        push_preview_cmd(&mut commands, &mut journal_entries, step_id, safe, &spec);
                     }
                     let rec =
                         CommandSpec::fastboot_reboot_recovery(Some(target)).map_err(|err| {
                             ExecutorError::DestructiveStepRequiresDryRun(err.to_string())
                         })?;
+                    let rec_step = "first-flight-reboot-recovery";
                     push_preview_cmd(
                         &mut commands,
                         &mut journal_entries,
-                        "first-flight-reboot-recovery".to_string(),
-                        false,
+                        rec_step.to_string(),
+                        is_first_flight_step_interrupt_safe(rec_step),
                         &rec,
                     );
                     let archive = rom.archive_filename.as_deref().unwrap_or("rom.zip");
@@ -793,21 +836,23 @@ pub fn preview_step5_commands(
                         CommandSpec::adb_sideload(Some(target), archive).map_err(|err| {
                             ExecutorError::DestructiveStepRequiresDryRun(err.to_string())
                         })?;
+                    let sideload_step = "first-flight-sideload-rom";
                     push_preview_cmd(
                         &mut commands,
                         &mut journal_entries,
-                        "first-flight-sideload-rom".to_string(),
-                        false,
+                        sideload_step.to_string(),
+                        is_first_flight_step_interrupt_safe(sideload_step),
                         &sideload,
                     );
                     let reboot = CommandSpec::adb_reboot(Some(target)).map_err(|err| {
                         ExecutorError::DestructiveStepRequiresDryRun(err.to_string())
                     })?;
+                    let reboot_step = "first-flight-reboot-system";
                     push_preview_cmd(
                         &mut commands,
                         &mut journal_entries,
-                        "first-flight-reboot-system".to_string(),
-                        true,
+                        reboot_step.to_string(),
+                        is_first_flight_step_interrupt_safe(reboot_step),
                         &reboot,
                     );
                 }
@@ -885,13 +930,63 @@ fn push_preview_cmd(
     let redacted_args = spec.redacted_display_args();
     let action_label = match spec.action_kind() {
         TransportAction::FastbootFlashPartition => "fastboot-flash",
+        TransportAction::FastbootFlashVbmeta => "fastboot-flash-vbmeta",
+        TransportAction::FastbootLogicalPartition => "fastboot-logical-partition",
         TransportAction::FastbootFlashingUnlock => "fastboot-unlock",
         TransportAction::FastbootOemUnlock => "fastboot-oem-unlock",
         TransportAction::AdbSideload => "adb-sideload",
         TransportAction::FastbootSetActive => "fastboot-set-active",
+        TransportAction::FastbootRebootFastboot => "reboot-fastbootd",
         TransportAction::FastbootRebootRecovery => "reboot-recovery",
         TransportAction::AdbReboot | TransportAction::FastbootReboot => "reboot",
         _ => "transport-step",
+    };
+    let interrupt_clause = if interrupt_safe {
+        "Interrupting at this step is safe; you can reconnect USB and resume after re-checking device state."
+    } else {
+        "Do NOT unplug the USB cable or power off your phone during this step (interrupt_safe=false; use Lifeline stock recovery if interrupted)."
+    };
+    let partition_label = spec
+        .fastboot_flash_args()
+        .map(|(_, part, _)| part)
+        .unwrap_or("target");
+    let reason = match spec.action_kind() {
+        TransportAction::FastbootFlashPartition => format!(
+            "Writes the SHA-256 verified '{partition_label}' partition image over USB fastboot after enforcing S3 digest checks and S8 critical-partition protections. {interrupt_clause}"
+        ),
+        TransportAction::FastbootFlashVbmeta => format!(
+            "Writes the SHA-256 verified '{partition_label}' Android Verified Boot metadata partition over USB fastboot under S3/S8/S11 guards. {interrupt_clause}"
+        ),
+        TransportAction::FastbootLogicalPartition => format!(
+            "Applies a typed dynamic-partition operation in userspace fastbootd while unconditionally blocking S8 critical partitions. {interrupt_clause}"
+        ),
+        TransportAction::FastbootFlashingUnlock => format!(
+            "Unlocks the bootloader via fastboot flashing unlock after on-device confirmation and S12 erasure consent (S7: RomPilot never automatically relocks). {interrupt_clause}"
+        ),
+        TransportAction::FastbootOemUnlock => format!(
+            "Unlocks the bootloader via fastboot oem unlock after prerequisite vendor approval/key and S12 erasure consent (S7: RomPilot never automatically relocks). {interrupt_clause}"
+        ),
+        TransportAction::FastbootSetActive => {
+            let slot = spec.fastboot_slot_arg().unwrap_or("target");
+            format!(
+                "Switches the active A/B boot slot to '{slot}' before rebooting so the restored system boots from the verified slot (S7: bootloader remains unlocked). {interrupt_clause}"
+            )
+        }
+        TransportAction::FastbootRebootFastboot => format!(
+            "Reboots the phone from bootloader mode into userspace fastbootd for dynamic partition operations (S11 typed command). {interrupt_clause}"
+        ),
+        TransportAction::FastbootRebootRecovery => format!(
+            "Reboots from bootloader mode into recovery sideload mode over USB so the verified ROM archive can be installed (S11 typed command). {interrupt_clause}"
+        ),
+        TransportAction::AdbSideload => format!(
+            "Transfers and installs the SHA-256 verified ROM archive over USB ADB sideload (S3 digest re-checked right before transfer; S11 typed command). {interrupt_clause}"
+        ),
+        TransportAction::AdbReboot | TransportAction::FastbootReboot => format!(
+            "Reboots the phone cleanly into Android so RomPilot can verify boot completion over read-only USB ADB (S7: bootloader remains unlocked). {interrupt_clause}"
+        ),
+        _ => format!(
+            "Executes a typed, non-shell device transport command guarded by S11 argument validation. {interrupt_clause}"
+        ),
     };
     journal_entries.push(crate::JournalEntry {
         step_id: step_id.clone(),
@@ -907,6 +1002,7 @@ fn push_preview_cmd(
         destructive: !spec.is_read_only(),
         program,
         redacted_args,
+        reason,
     });
 }
 
@@ -1227,6 +1323,44 @@ pub fn execute_expert_lane_install(
             ),
             journal_path,
         );
+    }
+
+    let boot_completed_spec =
+        CommandSpec::adb_getprop_for(Some(&booted_target), "sys.boot_completed")
+            .map_err(|err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()))?;
+    match transport.execute(&boot_completed_spec) {
+        Ok(out) if out.stdout.trim() == "1" => {}
+        Ok(out) => {
+            return recover_expert_to_stock(
+                transport,
+                registry,
+                profile,
+                stock_spec,
+                stock_dir,
+                config.target.clone(),
+                &mut journal,
+                verify_step,
+                format!(
+                    "Expert L1 booted device reported sys.boot_completed='{}' (expected '1')",
+                    out.stdout.trim()
+                ),
+                journal_path,
+            );
+        }
+        Err(err) => {
+            return recover_expert_to_stock(
+                transport,
+                registry,
+                profile,
+                stock_spec,
+                stock_dir,
+                config.target.clone(),
+                &mut journal,
+                verify_step,
+                format!("Failed reading sys.boot_completed after Expert L1 boot: {err}"),
+                journal_path,
+            );
+        }
     }
 
     record_phase(
@@ -1568,7 +1702,56 @@ mod tests {
         assert!(preview
             .commands_planned
             .iter()
+            .all(|c| !c.reason.trim().is_empty()));
+        assert!(!preview.commands_planned[0].interrupt_safe);
+        assert!(!preview.commands_planned[1].interrupt_safe);
+        assert!(preview.commands_planned[2].interrupt_safe);
+        assert!(preview
+            .preflight
+            .safe_interrupt_steps
+            .contains(&"first-flight-reboot-system".to_string()));
+        assert!(!preview
+            .preflight
+            .safe_interrupt_steps
+            .contains(&"first-flight-sideload-rom".to_string()));
+        assert!(preview
+            .commands_planned
+            .iter()
             .any(|c| c.program == "adb" && c.redacted_args.contains(&"sideload".to_string())));
+
+        // Flagless OnePlus Global preview includes `fastboot oem unlock` (no key) + plain-English reason.
+        let mut locked_fb = fb.clone();
+        locked_fb.unlocked = false;
+        let op_input = Step5PreflightInput {
+            fastboot_probe: Some(locked_fb.clone()),
+            ..input.clone()
+        };
+        let op_preview = preview_step5_commands(
+            &registry,
+            &op_input,
+            Some("USB99"),
+            BootloaderUnlockMethod::FastbootOemUnlock,
+            &good_host,
+        )
+        .expect("OnePlus Global preview succeeds");
+        assert!(op_preview.commands_planned.iter().any(|c| c.redacted_args
+            == vec!["-s", "<TARGET>", "oem", "unlock"]
+            && c.reason.contains("S7")
+            && !c.interrupt_safe));
+
+        // Xiaomi Community approval preview emits zero synthetic unlock write commands (S10).
+        let xi_preview = preview_step5_commands(
+            &registry,
+            &op_input,
+            Some("USB99"),
+            BootloaderUnlockMethod::XiaomiCommunityApproval,
+            &good_host,
+        )
+        .expect("Xiaomi preview succeeds");
+        assert!(!xi_preview
+            .commands_planned
+            .iter()
+            .any(|c| c.step_id == "first-flight-unlock"));
 
         // Battery < 60% fails preflight cleanly.
         profile.battery_percent = Some(59);
@@ -1704,6 +1887,13 @@ mod tests {
                             "ro.product.model" => "Pixel 6a",
                             "ro.boot.hardware.sku" => "GX7AS",
                             "ro.boot.flash.locked" => "0",
+                            "sys.boot_completed" => {
+                                if self.adb_fail_boot {
+                                    "0"
+                                } else {
+                                    "1"
+                                }
+                            }
                             _ => "",
                         };
                         Ok(CommandOutput {

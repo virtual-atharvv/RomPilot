@@ -1,0 +1,27 @@
+{
+  "format_version": "1.0.0",
+  "brand": "vivo",
+  "display_name": "vivo",
+  "aliases": [
+    "iQOO"
+  ],
+  "status": "never_supported",
+  "unlock_method": "none",
+  "summary": "vivo (including iQOO) maintains a closed bootloader ecosystem with no official unlock portal, key request program, or public fastboot unlock command (UnlockBlocked under S10).",
+  "os_scope": null,
+  "carrier_restrictions": [],
+  "prerequisites": [],
+  "notes": "Applies to vivo and iQOO devices; no official bootloader unlocking program exists.",
+  "provenance": [
+    {
+      "fact": "vivo consumer support maintains a closed bootloader ecosystem with no official unlock portal, unlock key request program, or public fastboot unlock command (including iQOO).",
+      "source_url": "https://www.vivo.com/en/support",
+      "retrieved_at": "2026-12-18"
+    },
+    {
+      "fact": "AOSP bootloader locking/unlocking documentation confirming OEMs govern device-unlock capability and fastboot support.",
+      "source_url": "https://source.android.com/docs/core/architecture/bootloader/locking_unlocking",
+      "retrieved_at": "2026-12-18"
+    }
+  ]
+}

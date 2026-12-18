@@ -14,14 +14,311 @@ use probe::{
     DeviceProfile, FastbootDevice, FastbootProbeReport, ProbeError, ProbeReport, TransportMode,
 };
 use registry::{
-    BootloaderUnlockMethod, RecipeActionKind, Registry, RomEntry, SignatureStatus,
-    StockRestoreSpec, UnlockPolicy, VariantConstraints,
+    BootloaderUnlockMethod, DeviceFamily, DeviceRecipe, RecipeActionKind, Registry, RomEntry,
+    SignatureStatus, StockRestoreSpec, UnlockPolicy, VariantConstraints,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use transport::{CommandSpec, Transport, TransportError};
 use vault::{open_verified_for_flash, stage_verified_file_for_flash};
+
+/// Official Motorola bootloader unlock portal URL (`ADR 0012` / `dubai.json`).
+pub const MOTOROLA_UNLOCK_PORTAL_URL: &str =
+    "https://en-us.support.motorola.com/app/standalone/bootloader/unlock-your-device-a";
+/// Official Xiaomi Mi Unlock Tool portal URL.
+pub const XIAOMI_MI_UNLOCK_URL: &str = "https://en.miui.com/unlock/";
+/// Official Xiaomi Community portal URL.
+pub const XIAOMI_COMMUNITY_URL: &str = "https://c.mi.com/";
+/// Official OnePlus Global (`kebab`) installation & `copy-partitions` guide URL.
+pub const ONEPLUS_KEBAB_INSTALL_URL: &str =
+    "https://wiki.lineageos.org/devices/kebab/install/variant1/";
+
+/// Single source of truth for whether a First Flight step is safe to interrupt and resume (`P0-3`).
+///
+/// Pre-sideload verification and post-reboot/boot-verify steps are interrupt-safe; active
+/// unlock, partition fastboot writes, recovery transition, and mid-sideload streaming are not.
+pub fn is_first_flight_step_interrupt_safe(step_id: &str) -> bool {
+    matches!(
+        step_id,
+        "first-flight-verify-stock"
+            | "first-flight-verify-rom"
+            | "first-flight-verify-rom-boots"
+            | "first-flight-reboot-system"
+            | "first-flight-verify-boot"
+    )
+}
+
+/// Family-specific install adapter unifying bootloader unlock, boot-partition flashing, and
+/// sideload/boot verification across `Pixel`, `Motorola`, `OnePlusGlobal`, and `Xiaomi`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FamilyInstallAdapter {
+    pub family: DeviceFamily,
+    pub unlock_method: BootloaderUnlockMethod,
+}
+
+enum AdapterUnlockDecision {
+    Execute {
+        spec: CommandSpec,
+        pre_detail: String,
+    },
+    Guidance(Vec<String>),
+    Interrupted(String),
+    Refused(String),
+}
+
+impl FamilyInstallAdapter {
+    /// Creates an install adapter bound to the recipe's [`DeviceFamily`] and [`BootloaderUnlockMethod`].
+    pub fn from_recipe(recipe: &DeviceRecipe) -> Self {
+        Self {
+            family: recipe.family,
+            unlock_method: recipe.unlock_method,
+        }
+    }
+
+    /// Returns `true` when unlocking relies on an external vendor portal/tool that RomPilot never automates (`S10`).
+    pub fn requires_external_vendor_tool(self) -> bool {
+        matches!(
+            self.unlock_method,
+            BootloaderUnlockMethod::XiaomiCommunityApproval
+        )
+    }
+
+    /// Summarizes the unlock, additional-partition, sideload, and boot-verification flow for this family.
+    pub fn workflow_summary(self) -> &'static str {
+        match (self.family, self.unlock_method) {
+            (DeviceFamily::Pixel, _) | (_, BootloaderUnlockMethod::FastbootFlashingUnlock) => {
+                "Pixel / standard A/B flow: fastboot flashing unlock -> boot/init_boot/vendor_boot -> recovery adb sideload -> sys.boot_completed=1"
+            }
+            (DeviceFamily::Motorola, _) | (_, BootloaderUnlockMethod::MotorolaOemUnlockKey) => {
+                "Motorola flow: fastboot oem get_unlock_data -> vendor portal key -> fastboot oem unlock <KEY> -> vbmeta/dtbo/boot -> copy-partitions/sideload -> sys.boot_completed=1"
+            }
+            (DeviceFamily::OnePlusGlobal, BootloaderUnlockMethod::FastbootOemUnlock) => {
+                "OnePlus Global flow: fastboot oem unlock (flagless) -> Android 13/14 & copy-partitions prereq -> dtbo/vbmeta/recovery -> sideload -> sys.boot_completed=1"
+            }
+            (DeviceFamily::Xiaomi, _) | (_, BootloaderUnlockMethod::XiaomiCommunityApproval) => {
+                "Xiaomi HyperOS flow: external Xiaomi Community approval + official Mi Unlock Tool (no bypass) -> boot/vendor_boot/dtbo -> sideload -> sys.boot_completed=1"
+            }
+        }
+    }
+
+    /// Builds a typed fastboot flash specification for a verified ROM boot partition (`vbmeta` uses `fastboot_flash_vbmeta`).
+    pub fn build_boot_partition_flash_spec(
+        self,
+        target: &str,
+        partition: &str,
+        staged_path: &str,
+        allow_critical_partition: bool,
+    ) -> Result<CommandSpec, TransportError> {
+        if partition == "vbmeta" || partition.starts_with("vbmeta_") {
+            CommandSpec::fastboot_flash_vbmeta(
+                Some(target),
+                partition,
+                staged_path,
+                false,
+                false,
+                allow_critical_partition,
+            )
+        } else {
+            CommandSpec::fastboot_flash_image(
+                Some(target),
+                partition,
+                staged_path,
+                allow_critical_partition,
+            )
+        }
+    }
+
+    fn guidance_lines(
+        self,
+        policy: &UnlockPolicy,
+        motorola_unlock_data_len: Option<usize>,
+    ) -> Vec<String> {
+        let vendor_reason = match policy {
+            UnlockPolicy::RequiresVendorApproval { reason } => Some(reason.as_str()),
+            UnlockPolicy::Allowed | UnlockPolicy::Blocked { .. } => None,
+        };
+
+        match self.unlock_method {
+            BootloaderUnlockMethod::XiaomiCommunityApproval => {
+                let mut lines = Vec::new();
+                if let Some(reason) = vendor_reason {
+                    lines.push(format!(
+                        "Xiaomi vendor bootloader approval is required before unlocking: {reason}"
+                    ));
+                }
+                lines.extend([
+                    "Prerequisite 1: Use a Mi Account that is at least 30 days old and within Xiaomi's per-account annual unlock cap.".to_string(),
+                    "Prerequisite 2: Bind your Mi Account via mobile data (not Wi-Fi) under Settings -> Developer options -> Mi Unlock status -> Add account and device.".to_string(),
+                    "Prerequisite 3: Apply for bootloader unlock permission in the Xiaomi Community app (Global region) under daily Beijing-time (GMT+8) quotas.".to_string(),
+                    format!(
+                        "Prerequisite 4: Unlock with the official PC Mi Unlock Tool ({XIAOMI_MI_UNLOCK_URL} / {XIAOMI_COMMUNITY_URL}). RomPilot never bypasses vendor quotas or wait timers (S10)."
+                    ),
+                    "Once Mi Unlock Tool reports unlocked=yes (or bootloader_unlocked=true), re-run First Flight to proceed with verified ROM flashing.".to_string(),
+                ]);
+                lines
+            }
+            BootloaderUnlockMethod::MotorolaOemUnlockKey => {
+                let mut lines = Vec::new();
+                if let Some(len) = motorola_unlock_data_len {
+                    lines.push(format!(
+                        "Captured Motorola unlock data token ({len} hex/chunk chars; raw value redacted for privacy)."
+                    ));
+                }
+                if let Some(reason) = vendor_reason {
+                    lines.push(format!("Motorola vendor approval policy: {reason}"));
+                }
+                lines.push(format!(
+                    "Submit your device unlock data on Motorola's official bootloader unlock portal ({MOTOROLA_UNLOCK_PORTAL_URL}) to receive your 16-32 character unlock key (S10: RomPilot never bypasses vendor authorization)."
+                ));
+                lines.push(
+                    "Enter your official Motorola unlock key, confirm data erasure on your device, and resume First Flight.".to_string(),
+                );
+                lines
+            }
+            BootloaderUnlockMethod::FastbootOemUnlock => {
+                let mut lines = Vec::new();
+                if let Some(reason) = vendor_reason {
+                    lines.push(format!("Vendor bootloader approval notice: {reason}"));
+                }
+                lines.extend([
+                    "On your OnePlus Global phone's bootloader screen, confirm 'Unlock the bootloader' using Volume keys and Power (runs `fastboot oem unlock`; erases all user data).".to_string(),
+                    format!(
+                        "Prerequisite notice: Ensure your device is on the required Android 13/14 stock firmware and flash LineageOS `copy-partitions` before OS sideload if switching slots ({ONEPLUS_KEBAB_INSTALL_URL})."
+                    ),
+                    "Tick 'I have confirmed bootloader unlock on my phone' and resume.".to_string(),
+                ]);
+                lines
+            }
+            BootloaderUnlockMethod::FastbootFlashingUnlock => {
+                let mut lines = Vec::new();
+                if let Some(reason) = vendor_reason {
+                    lines.push(format!(
+                        "Vendor unlock approval is required before unlocking: {reason}"
+                    ));
+                }
+                lines.extend([
+                    "On your phone's bootloader screen, select 'Unlock the bootloader' using Volume keys and press Power to confirm (this erases all user data).".to_string(),
+                    "Tick 'I have confirmed bootloader unlock on my phone' and resume.".to_string(),
+                ]);
+                lines
+            }
+        }
+    }
+
+    fn adb_preflight_guidance(
+        self,
+        policy: &UnlockPolicy,
+        _config: &FirstFlightConfig,
+    ) -> Option<Vec<String>> {
+        if self.requires_external_vendor_tool() {
+            return Some(self.guidance_lines(policy, None));
+        }
+        if matches!(policy, UnlockPolicy::RequiresVendorApproval { .. })
+            && self.unlock_method == BootloaderUnlockMethod::FastbootFlashingUnlock
+        {
+            return Some(self.guidance_lines(policy, None));
+        }
+        None
+    }
+
+    fn resolve_fastboot_unlock(
+        self,
+        transport: &dyn Transport,
+        fastboot_target: &str,
+        policy: &UnlockPolicy,
+        config: &FirstFlightConfig,
+    ) -> Result<AdapterUnlockDecision, ExecutorError> {
+        match self.unlock_method {
+            BootloaderUnlockMethod::XiaomiCommunityApproval => Ok(AdapterUnlockDecision::Guidance(
+                self.guidance_lines(policy, None),
+            )),
+            BootloaderUnlockMethod::FastbootFlashingUnlock => {
+                if matches!(policy, UnlockPolicy::RequiresVendorApproval { .. }) {
+                    return Ok(AdapterUnlockDecision::Guidance(
+                        self.guidance_lines(policy, None),
+                    ));
+                }
+                if !config.unlock_confirmed_on_device {
+                    return Ok(AdapterUnlockDecision::Guidance(
+                        self.guidance_lines(policy, None),
+                    ));
+                }
+                let spec = CommandSpec::fastboot_flashing_unlock(Some(fastboot_target))
+                    .map_err(|err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()))?;
+                Ok(AdapterUnlockDecision::Execute {
+                    spec,
+                    pre_detail:
+                        "Sending guided fastboot flashing unlock (S7: never relocked automatically)"
+                            .to_string(),
+                })
+            }
+            BootloaderUnlockMethod::FastbootOemUnlock => {
+                if !config.unlock_confirmed_on_device {
+                    return Ok(AdapterUnlockDecision::Guidance(
+                        self.guidance_lines(policy, None),
+                    ));
+                }
+                let spec = CommandSpec::fastboot_oem_unlock_flagless(Some(fastboot_target))
+                    .map_err(|err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()))?;
+                Ok(AdapterUnlockDecision::Execute {
+                    spec,
+                    pre_detail:
+                        "Sending guided flagless fastboot oem unlock for OnePlus Global (S7: never relocked automatically)"
+                            .to_string(),
+                })
+            }
+            BootloaderUnlockMethod::MotorolaOemUnlockKey => {
+                let unlock_data =
+                    match extract_motorola_unlock_data(transport, Some(fastboot_target)) {
+                        Ok(data) => data,
+                        Err(ProbeError::Transport(
+                            err @ (TransportError::Disconnected | TransportError::Timeout),
+                        )) => {
+                            return Ok(AdapterUnlockDecision::Interrupted(format!(
+                                "USB connection interrupted reading Motorola unlock data: {err}"
+                            )));
+                        }
+                        Err(err) => {
+                            return Ok(AdapterUnlockDecision::Refused(format!(
+                                "Failed reading Motorola unlock data: {err}"
+                            )));
+                        }
+                    };
+
+                let Some(key) = config
+                    .motorola_unlock_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|k| !k.is_empty())
+                else {
+                    return Ok(AdapterUnlockDecision::Guidance(
+                        self.guidance_lines(policy, Some(unlock_data.len())),
+                    ));
+                };
+
+                if !config.unlock_confirmed_on_device {
+                    return Ok(AdapterUnlockDecision::Guidance(vec![
+                        "Official Motorola unlock key supplied. Confirm on your phone that unlocking erases all user data.".to_string(),
+                        "Tick 'I have confirmed bootloader unlock on my phone' and resume.".to_string(),
+                    ]));
+                }
+
+                match CommandSpec::fastboot_oem_unlock(Some(fastboot_target), key) {
+                    Ok(spec) => Ok(AdapterUnlockDecision::Execute {
+                        spec,
+                        pre_detail:
+                            "Sending official Motorola OEM unlock key (S7: never relocked automatically)"
+                                .to_string(),
+                    }),
+                    Err(err) => Ok(AdapterUnlockDecision::Refused(format!(
+                        "Invalid Motorola unlock key: {err}"
+                    ))),
+                }
+            }
+        }
+    }
+}
 
 /// Configuration governing a v0.6 First Flight guided unlock & verified ROM installation.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,9 +651,12 @@ pub fn execute_first_flight_install(
         .map(|p| p.spec.partition.clone())
         .collect();
 
+    let adapter = FamilyInstallAdapter::from_recipe(recipe);
+
     if !recovery_rebooted_previously {
         let fastboot_target = match ensure_fastboot_or_unlock_guidance(
             transport,
+            adapter,
             &recipe.codename,
             expected_model,
             expected_sku,
@@ -528,27 +828,13 @@ pub fn execute_first_flight_install(
 
         let needs_unlock = !fb_probe.unlocked;
         if needs_unlock {
-            match &recipe.unlock_policy {
-                UnlockPolicy::Allowed => {}
-                UnlockPolicy::Blocked { reason } => {
-                    return refuse_ff(
-                        &mut journal,
-                        "first-flight-unlock-policy",
-                        format!(
-                            "Bootloader unlock blocked by vendor/carrier policy: {reason} (S10)."
-                        ),
-                        journal_path,
-                    );
-                }
-                UnlockPolicy::RequiresVendorApproval { reason } => {
-                    return Ok(FirstFlightOutcome::UnlockGuidanceRequired {
-                        codename: recipe.codename.clone(),
-                        instructions: vec![format!(
-                            "Vendor unlock approval is required before unlocking: {reason}"
-                        )],
-                        journal,
-                    });
-                }
+            if let UnlockPolicy::Blocked { reason } = &recipe.unlock_policy {
+                return refuse_ff(
+                    &mut journal,
+                    "first-flight-unlock-policy",
+                    format!("Bootloader unlock blocked by vendor/carrier policy: {reason} (S10)."),
+                    journal_path,
+                );
             }
         }
 
@@ -566,101 +852,30 @@ pub fn execute_first_flight_install(
 
         if needs_unlock {
             let unlock_step = "first-flight-unlock";
-            let (unlock_spec, pre_detail) = match recipe.unlock_method {
-                BootloaderUnlockMethod::FastbootFlashingUnlock => {
-                    if !config.unlock_confirmed_on_device {
-                        return Ok(FirstFlightOutcome::UnlockGuidanceRequired {
-                            codename: recipe.codename.clone(),
-                            instructions: vec![
-                                "On your phone's bootloader screen, select 'Unlock the bootloader' using Volume keys and press Power to confirm (this erases all user data).".to_string(),
-                                "Tick 'I have confirmed bootloader unlock on my phone' and resume.".to_string(),
-                            ],
-                            journal,
-                        });
-                    }
-                    let spec = CommandSpec::fastboot_flashing_unlock(Some(&fastboot_target))
-                        .map_err(|err| {
-                            ExecutorError::DestructiveStepRequiresDryRun(err.to_string())
-                        })?;
-                    (
-                        spec,
-                        "Sending guided fastboot flashing unlock (S7: never relocked automatically)"
-                            .to_string(),
-                    )
+            let (unlock_spec, pre_detail) = match adapter.resolve_fastboot_unlock(
+                transport,
+                &fastboot_target,
+                &recipe.unlock_policy,
+                config,
+            )? {
+                AdapterUnlockDecision::Execute { spec, pre_detail } => (spec, pre_detail),
+                AdapterUnlockDecision::Guidance(instructions) => {
+                    return Ok(FirstFlightOutcome::UnlockGuidanceRequired {
+                        codename: recipe.codename.clone(),
+                        instructions,
+                        journal,
+                    });
                 }
-                BootloaderUnlockMethod::MotorolaOemUnlockKey => {
-                    let unlock_data =
-                        match extract_motorola_unlock_data(transport, Some(&fastboot_target)) {
-                            Ok(data) => data,
-                            Err(ProbeError::Transport(
-                                err @ (TransportError::Disconnected | TransportError::Timeout),
-                            )) => {
-                                return Ok(FirstFlightOutcome::Interrupted {
-                                    step_id: unlock_step.to_string(),
-                                    phase: StepPhase::Pending,
-                                    reason: format!(
-                                    "USB connection interrupted reading Motorola unlock data: {err}"
-                                ),
-                                    journal,
-                                });
-                            }
-                            Err(err) => {
-                                return refuse_ff(
-                                    &mut journal,
-                                    unlock_step,
-                                    format!("Failed reading Motorola unlock data: {err}"),
-                                    journal_path,
-                                );
-                            }
-                        };
-
-                    let Some(key) = config
-                        .motorola_unlock_key
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|k| !k.is_empty())
-                    else {
-                        return Ok(FirstFlightOutcome::UnlockGuidanceRequired {
-                            codename: recipe.codename.clone(),
-                            instructions: vec![
-                                format!(
-                                    "Captured Motorola unlock data token ({} hex/chunk chars; raw value redacted for privacy).",
-                                    unlock_data.len()
-                                ),
-                                "Submit your device unlock data on Motorola's official bootloader unlock portal to receive your 16-32 character unlock key (S10: RomPilot never bypasses vendor authorization).".to_string(),
-                                "Enter your official Motorola unlock key, confirm data erasure on your device, and resume First Flight.".to_string(),
-                            ],
-                            journal,
-                        });
-                    };
-
-                    if !config.unlock_confirmed_on_device {
-                        return Ok(FirstFlightOutcome::UnlockGuidanceRequired {
-                            codename: recipe.codename.clone(),
-                            instructions: vec![
-                                "Official Motorola unlock key supplied. Confirm on your phone that unlocking erases all user data.".to_string(),
-                                "Tick 'I have confirmed bootloader unlock on my phone' and resume.".to_string(),
-                            ],
-                            journal,
-                        });
-                    }
-
-                    let spec = match CommandSpec::fastboot_oem_unlock(Some(&fastboot_target), key) {
-                        Ok(s) => s,
-                        Err(err) => {
-                            return refuse_ff(
-                                &mut journal,
-                                unlock_step,
-                                format!("Invalid Motorola unlock key: {err}"),
-                                journal_path,
-                            );
-                        }
-                    };
-                    (
-                        spec,
-                        "Sending official Motorola OEM unlock key (S7: never relocked automatically)"
-                            .to_string(),
-                    )
+                AdapterUnlockDecision::Interrupted(reason) => {
+                    return Ok(FirstFlightOutcome::Interrupted {
+                        step_id: unlock_step.to_string(),
+                        phase: StepPhase::Pending,
+                        reason,
+                        journal,
+                    });
+                }
+                AdapterUnlockDecision::Refused(reason) => {
+                    return refuse_ff(&mut journal, unlock_step, reason, journal_path);
                 }
             };
 
@@ -787,8 +1002,8 @@ pub fn execute_first_flight_install(
                 );
             };
 
-            let flash_spec = match CommandSpec::fastboot_flash_image(
-                Some(&fastboot_target),
+            let flash_spec = match adapter.build_boot_partition_flash_spec(
+                &fastboot_target,
                 &img.spec.partition,
                 staged_path_str,
                 img.spec.allow_critical_partition,
@@ -1232,6 +1447,48 @@ pub fn execute_first_flight_install(
         );
     }
 
+    let boot_completed_spec =
+        CommandSpec::adb_getprop_for(Some(&booted_target), "sys.boot_completed")
+            .map_err(|err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()))?;
+    match transport.execute(&boot_completed_spec) {
+        Ok(out) if out.stdout.trim() == "1" => {}
+        Ok(out) => {
+            return recover_to_stock_or_refuse(
+                transport,
+                registry,
+                &recipe.codename,
+                expected_model,
+                expected_sku,
+                &stock_spec.version,
+                stock_dir,
+                config,
+                &mut journal,
+                verify_step,
+                format!(
+                    "Booted device reported sys.boot_completed='{}' (expected '1')",
+                    out.stdout.trim()
+                ),
+                journal_path,
+            );
+        }
+        Err(err) => {
+            return recover_to_stock_or_refuse(
+                transport,
+                registry,
+                &recipe.codename,
+                expected_model,
+                expected_sku,
+                &stock_spec.version,
+                stock_dir,
+                config,
+                &mut journal,
+                verify_step,
+                format!("Failed reading sys.boot_completed after boot: {err}"),
+                journal_path,
+            );
+        }
+    }
+
     record_phase(
         &mut journal,
         verify_step,
@@ -1400,6 +1657,7 @@ fn check_fastboot_variant_constraints(
 #[allow(clippy::too_many_arguments)]
 fn ensure_fastboot_or_unlock_guidance(
     transport: &dyn Transport,
+    adapter: FamilyInstallAdapter,
     expected_codename: &str,
     expected_model: &str,
     expected_sku: Option<&str>,
@@ -1476,18 +1734,10 @@ fn ensure_fastboot_or_unlock_guidance(
     }
 
     if probe.profile.bootloader_unlocked != Some(true) {
-        match unlock_policy {
-            UnlockPolicy::Blocked { reason } => {
-                return Ok(FastbootOrGuide::Refused(format!(
-                    "Bootloader unlock blocked by vendor/carrier policy: {reason} (S10)."
-                )));
-            }
-            UnlockPolicy::RequiresVendorApproval { reason } => {
-                return Ok(FastbootOrGuide::UnlockGuidance(vec![format!(
-                    "Vendor approval required before unlock: {reason}"
-                )]));
-            }
-            UnlockPolicy::Allowed => {}
+        if let UnlockPolicy::Blocked { reason } = unlock_policy {
+            return Ok(FastbootOrGuide::Refused(format!(
+                "Bootloader unlock blocked by vendor/carrier policy: {reason} (S10)."
+            )));
         }
 
         if probe
@@ -1502,6 +1752,12 @@ fn ensure_fastboot_or_unlock_guidance(
                 "Enable the 'OEM unlocking' toggle manually (S10: RomPilot never bypasses vendor toggles).".to_string(),
                 "Keep the USB cable attached and re-run First Flight.".to_string(),
             ]));
+        }
+
+        if !config.dry_run {
+            if let Some(guidance) = adapter.adb_preflight_guidance(unlock_policy, config) {
+                return Ok(FastbootOrGuide::UnlockGuidance(guidance));
+            }
         }
     }
 
@@ -1888,6 +2144,13 @@ mod tests {
                             }
                         }
                         "ro.serialno" | "ro.boot.serialno" => "BLUEJAYUSB",
+                        "sys.boot_completed" => {
+                            if mode == Mode::BootedCustomRom && self.fail_boot_after_sideload {
+                                "0"
+                            } else {
+                                "1"
+                            }
+                        }
                         _ => "",
                     };
                     Ok(CommandOutput {
@@ -1963,11 +2226,13 @@ mod tests {
                         stderr: "OKAY\n".to_string(),
                     })
                 }
-                TransportAction::FastbootFlashPartition => Ok(CommandOutput {
-                    status_code: 0,
-                    stdout: String::new(),
-                    stderr: "OKAY\n".to_string(),
-                }),
+                TransportAction::FastbootFlashPartition | TransportAction::FastbootFlashVbmeta => {
+                    Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: String::new(),
+                        stderr: "OKAY\n".to_string(),
+                    })
+                }
                 TransportAction::FastbootRebootRecovery => {
                     *self.mode.borrow_mut() = Mode::RecoverySideload;
                     Ok(CommandOutput {
@@ -2280,7 +2545,9 @@ mod tests {
                         "sys.oem_unlock_allowed" => "1",
                         "ro.carrier" => self.carrier.as_str(),
                         "ro.boot.project_name" => self.project_name.as_str(),
+                        "ro.boot.hwc" => "NA",
                         "ro.serialno" | "ro.boot.serialno" => "MOTODEV01",
+                        "sys.boot_completed" => "1",
                         _ => "",
                     };
                     Ok(CommandOutput {
@@ -2363,11 +2630,13 @@ mod tests {
                         stderr: "OKAY\n".to_string(),
                     })
                 }
-                TransportAction::FastbootFlashPartition => Ok(CommandOutput {
-                    status_code: 0,
-                    stdout: String::new(),
-                    stderr: "OKAY\n".to_string(),
-                }),
+                TransportAction::FastbootFlashPartition | TransportAction::FastbootFlashVbmeta => {
+                    Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: String::new(),
+                        stderr: "OKAY\n".to_string(),
+                    })
+                }
                 TransportAction::FastbootRebootRecovery => {
                     *self.mode.borrow_mut() = Mode::RecoverySideload;
                     Ok(CommandOutput {
@@ -2737,6 +3006,421 @@ mod tests {
             &["boot".to_string()],
         )
         .is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn phase_d_adapter_handles_motorola_approval_xiaomi_wait_and_oneplus_flagless_oem_unlock() {
+        use super::{
+            is_first_flight_step_interrupt_safe, FamilyInstallAdapter, MOTOROLA_UNLOCK_PORTAL_URL,
+            ONEPLUS_KEBAB_INSTALL_URL, XIAOMI_COMMUNITY_URL, XIAOMI_MI_UNLOCK_URL,
+        };
+
+        assert!(!is_first_flight_step_interrupt_safe(
+            "first-flight-sideload-rom"
+        ));
+        assert!(is_first_flight_step_interrupt_safe(
+            "first-flight-verify-rom"
+        ));
+        assert!(is_first_flight_step_interrupt_safe(
+            "first-flight-reboot-system"
+        ));
+
+        let dir = temp_dir("phase-d-adapters");
+        let stock_dir = dir.join("stock");
+        let rom_dir = dir.join("rom");
+        fs::create_dir_all(&stock_dir).expect("stock dir");
+        fs::create_dir_all(&rom_dir).expect("rom dir");
+
+        let stock_boot = b"phase-d-stock-boot";
+        let rom_boot = b"phase-d-rom-boot";
+        let rom_vbmeta = b"phase-d-rom-vbmeta";
+        let rom_dtbo = b"phase-d-rom-dtbo";
+        let rom_recovery = b"phase-d-rom-recovery";
+        let rom_zip = b"phase-d-rom-zip";
+        fs::write(stock_dir.join("boot.img"), stock_boot).expect("write stock boot");
+        fs::write(rom_dir.join("boot.img"), rom_boot).expect("write boot");
+        fs::write(rom_dir.join("vbmeta.img"), rom_vbmeta).expect("write vbmeta");
+        fs::write(rom_dir.join("dtbo.img"), rom_dtbo).expect("write dtbo");
+        fs::write(rom_dir.join("recovery.img"), rom_recovery).expect("write recovery");
+        fs::write(rom_dir.join("rom.zip"), rom_zip).expect("write zip");
+
+        // 1. Motorola (`RequiresVendorApproval` + `MotorolaOemUnlockKey`):
+        // Without key -> falls through to extract_motorola_unlock_data & emits redacted count + reason + URL.
+        // With key + confirmed -> executes `fastboot oem unlock <KEY>` and installs!
+        let dubai_recipe = DeviceRecipe {
+            codename: "dubai".to_string(),
+            models: vec!["XT2203-1".to_string()],
+            skus: vec!["XT2203-1".to_string()],
+            roms: vec![RomEntry {
+                project: "LineageOS".to_string(),
+                version: "24.0".to_string(),
+                sha256: Sha256::digest_hex(rom_zip),
+                min_anti_rollback: Some(1),
+                archive_filename: Some("rom.zip".to_string()),
+                archive_bytes: Some(rom_zip.len() as u64),
+                boot_partitions: vec![
+                    StockPartitionImage {
+                        partition: "vbmeta".to_string(),
+                        image_filename: "vbmeta.img".to_string(),
+                        sha256: Sha256::digest_hex(rom_vbmeta),
+                        bytes: rom_vbmeta.len() as u64,
+                        allow_critical_partition: false,
+                    },
+                    StockPartitionImage {
+                        partition: "dtbo".to_string(),
+                        image_filename: "dtbo.img".to_string(),
+                        sha256: Sha256::digest_hex(rom_dtbo),
+                        bytes: rom_dtbo.len() as u64,
+                        allow_critical_partition: false,
+                    },
+                    StockPartitionImage {
+                        partition: "boot".to_string(),
+                        image_filename: "boot.img".to_string(),
+                        sha256: Sha256::digest_hex(rom_boot),
+                        bytes: rom_boot.len() as u64,
+                        allow_critical_partition: false,
+                    },
+                ],
+            }],
+            actions: vec![
+                RecipeActionKind::UnlockGuidance,
+                RecipeActionKind::FlashPartition,
+                RecipeActionKind::RebootBootloader,
+                RecipeActionKind::VerifyBoot,
+            ],
+            unlock_policy: UnlockPolicy::RequiresVendorApproval {
+                reason: "Request Motorola unlock key from vendor portal.".to_string(),
+            },
+            stock_restore: Some(StockRestoreSpec {
+                version: "dubai-stock-14".to_string(),
+                min_anti_rollback: Some(2),
+                archive_sha256: "a".repeat(64),
+                archive_bytes: 512,
+                target_slot: Some("a".to_string()),
+                partitions: vec![StockPartitionImage {
+                    partition: "boot".to_string(),
+                    image_filename: "boot.img".to_string(),
+                    sha256: Sha256::digest_hex(stock_boot),
+                    bytes: stock_boot.len() as u64,
+                    allow_critical_partition: false,
+                }],
+            }),
+            family: DeviceFamily::Motorola,
+            unlock_method: BootloaderUnlockMethod::MotorolaOemUnlockKey,
+            variant_constraints: VariantConstraints {
+                blocked_carriers: vec!["vzw".to_string()],
+                allowed_regions: vec!["NA".to_string()],
+                blocked_project_ids: Vec::new(),
+            },
+            hardware_attestation: HardwareAttestation::default(),
+            format_version: None,
+        };
+
+        // 2. Xiaomi (`XiaomiCommunityApproval` + `RequiresVendorApproval`):
+        let xiaomi_recipe = DeviceRecipe {
+            codename: "marble".to_string(),
+            models: vec!["23049PCD8G".to_string()],
+            skus: vec!["MARBLE-GL".to_string()],
+            roms: vec![RomEntry {
+                project: "LineageOS".to_string(),
+                version: "24.0".to_string(),
+                sha256: Sha256::digest_hex(rom_zip),
+                min_anti_rollback: Some(1),
+                archive_filename: Some("rom.zip".to_string()),
+                archive_bytes: Some(rom_zip.len() as u64),
+                boot_partitions: vec![StockPartitionImage {
+                    partition: "boot".to_string(),
+                    image_filename: "boot.img".to_string(),
+                    sha256: Sha256::digest_hex(rom_boot),
+                    bytes: rom_boot.len() as u64,
+                    allow_critical_partition: false,
+                }],
+            }],
+            actions: vec![
+                RecipeActionKind::UnlockGuidance,
+                RecipeActionKind::FlashPartition,
+                RecipeActionKind::VerifyBoot,
+            ],
+            unlock_policy: UnlockPolicy::RequiresVendorApproval {
+                reason: "Xiaomi Community Global approval required.".to_string(),
+            },
+            stock_restore: dubai_recipe.stock_restore.clone(),
+            family: DeviceFamily::Xiaomi,
+            unlock_method: BootloaderUnlockMethod::XiaomiCommunityApproval,
+            variant_constraints: VariantConstraints {
+                blocked_carriers: Vec::new(),
+                allowed_regions: vec!["NA".to_string()],
+                blocked_project_ids: Vec::new(),
+            },
+            hardware_attestation: HardwareAttestation::default(),
+            format_version: None,
+        };
+
+        // 3. OnePlus Global (`kebab` + `FastbootOemUnlock`):
+        let kebab_recipe = DeviceRecipe {
+            codename: "kebab".to_string(),
+            models: vec!["KB2005".to_string()],
+            skus: vec!["KB2005".to_string()],
+            roms: vec![RomEntry {
+                project: "LineageOS".to_string(),
+                version: "24.0".to_string(),
+                sha256: Sha256::digest_hex(rom_zip),
+                min_anti_rollback: Some(1),
+                archive_filename: Some("rom.zip".to_string()),
+                archive_bytes: Some(rom_zip.len() as u64),
+                boot_partitions: vec![
+                    StockPartitionImage {
+                        partition: "dtbo".to_string(),
+                        image_filename: "dtbo.img".to_string(),
+                        sha256: Sha256::digest_hex(rom_dtbo),
+                        bytes: rom_dtbo.len() as u64,
+                        allow_critical_partition: false,
+                    },
+                    StockPartitionImage {
+                        partition: "vbmeta".to_string(),
+                        image_filename: "vbmeta.img".to_string(),
+                        sha256: Sha256::digest_hex(rom_vbmeta),
+                        bytes: rom_vbmeta.len() as u64,
+                        allow_critical_partition: false,
+                    },
+                    StockPartitionImage {
+                        partition: "recovery".to_string(),
+                        image_filename: "recovery.img".to_string(),
+                        sha256: Sha256::digest_hex(rom_recovery),
+                        bytes: rom_recovery.len() as u64,
+                        allow_critical_partition: false,
+                    },
+                ],
+            }],
+            actions: vec![
+                RecipeActionKind::UnlockGuidance,
+                RecipeActionKind::FlashPartition,
+                RecipeActionKind::RebootBootloader,
+                RecipeActionKind::VerifyBoot,
+            ],
+            unlock_policy: UnlockPolicy::Allowed,
+            stock_restore: dubai_recipe.stock_restore.clone(),
+            family: DeviceFamily::OnePlusGlobal,
+            unlock_method: BootloaderUnlockMethod::FastbootOemUnlock,
+            variant_constraints: VariantConstraints {
+                blocked_carriers: vec!["tmo".to_string()],
+                allowed_regions: vec!["NA".to_string()],
+                blocked_project_ids: vec!["KB2007".to_string()],
+            },
+            hardware_attestation: HardwareAttestation::default(),
+            format_version: None,
+        };
+
+        assert!(!FamilyInstallAdapter::from_recipe(&dubai_recipe)
+            .workflow_summary()
+            .is_empty());
+        assert!(FamilyInstallAdapter::from_recipe(&xiaomi_recipe).requires_external_vendor_tool());
+        assert!(!FamilyInstallAdapter::from_recipe(&kebab_recipe)
+            .workflow_summary()
+            .is_empty());
+
+        let registry = signed_ff_test_registry(vec![dubai_recipe, xiaomi_recipe, kebab_recipe]);
+
+        // Test Motorola RequiresVendorApproval without key (from ADB mode -> reboots, extracts data, returns portal URL + reason + redacted count).
+        let dubai_mock = MotoAndCarrierMock {
+            codename: "dubai".to_string(),
+            model: "XT2203-1".to_string(),
+            sku: "XT2203-1".to_string(),
+            carrier: "retus".to_string(),
+            project_name: String::new(),
+            mode: RefCell::new(Mode::AdbSystem),
+            unlocked: RefCell::new(false),
+            commands: RefCell::new(Vec::new()),
+        };
+        let dubai_cfg_no_key = FirstFlightConfig {
+            project: "LineageOS".to_string(),
+            version: "24.0".to_string(),
+            erasure_consent_granted: true,
+            dry_run: false,
+            target: None,
+            allow_adb_reboot_to_bootloader: true,
+            unlock_confirmed_on_device: true,
+            motorola_unlock_key: None,
+        };
+        let dubai_guide = execute_first_flight_install(
+            &dubai_mock,
+            &registry,
+            "dubai",
+            "XT2203-1",
+            Some("XT2203-1"),
+            &stock_dir,
+            &rom_dir,
+            &dubai_cfg_no_key,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("dubai without key guides");
+        if let FirstFlightOutcome::UnlockGuidanceRequired { instructions, .. } = dubai_guide {
+            let joined = instructions.join("\n");
+            assert!(joined.contains("33 hex/chunk chars"));
+            assert!(joined.contains("Request Motorola unlock key from vendor portal."));
+            assert!(joined.contains(MOTOROLA_UNLOCK_PORTAL_URL));
+        } else {
+            panic!("expected UnlockGuidanceRequired for dubai without key, got {dubai_guide:?}");
+        }
+
+        // Now supply Motorola key + confirmed -> executes oem unlock <KEY> and installs!
+        let dubai_installed = execute_first_flight_install(
+            &dubai_mock,
+            &registry,
+            "dubai",
+            "XT2203-1",
+            Some("XT2203-1"),
+            &stock_dir,
+            &rom_dir,
+            &FirstFlightConfig {
+                motorola_unlock_key: Some("MOTO99SIMKEY12345678".to_string()),
+                ..dubai_cfg_no_key.clone()
+            },
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("dubai with key installs");
+        assert!(matches!(
+            dubai_installed,
+            FirstFlightOutcome::Installed {
+                unlocked_during_run: true,
+                ..
+            }
+        ));
+
+        // Test Xiaomi: locked -> non-bypassable guidance with prerequisites & URLs (0 writes).
+        let xiaomi_locked_mock = MotoAndCarrierMock {
+            codename: "marble".to_string(),
+            model: "23049PCD8G".to_string(),
+            sku: "MARBLE-GL".to_string(),
+            carrier: String::new(),
+            project_name: String::new(),
+            mode: RefCell::new(Mode::Fastboot),
+            unlocked: RefCell::new(false),
+            commands: RefCell::new(Vec::new()),
+        };
+        let xiaomi_guide = execute_first_flight_install(
+            &xiaomi_locked_mock,
+            &registry,
+            "marble",
+            "23049PCD8G",
+            Some("MARBLE-GL"),
+            &stock_dir,
+            &rom_dir,
+            &dubai_cfg_no_key,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("locked xiaomi returns guidance");
+        if let FirstFlightOutcome::UnlockGuidanceRequired { instructions, .. } = xiaomi_guide {
+            let joined = instructions.join("\n");
+            assert!(joined.contains("30 days"));
+            assert!(joined.contains("mobile data"));
+            assert!(joined.contains("GMT+8"));
+            assert!(joined.contains("annual"));
+            assert!(joined.contains(XIAOMI_MI_UNLOCK_URL));
+            assert!(joined.contains(XIAOMI_COMMUNITY_URL));
+        } else {
+            panic!("expected UnlockGuidanceRequired for locked xiaomi");
+        }
+        assert!(xiaomi_locked_mock
+            .commands
+            .borrow()
+            .iter()
+            .all(|c| c.is_read_only()));
+
+        // Pre-unlocked Xiaomi proceeds cleanly to Installed!
+        *xiaomi_locked_mock.unlocked.borrow_mut() = true;
+        let xiaomi_installed = execute_first_flight_install(
+            &xiaomi_locked_mock,
+            &registry,
+            "marble",
+            "23049PCD8G",
+            Some("MARBLE-GL"),
+            &stock_dir,
+            &rom_dir,
+            &dubai_cfg_no_key,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("pre-unlocked xiaomi installs");
+        assert!(matches!(
+            xiaomi_installed,
+            FirstFlightOutcome::Installed {
+                unlocked_during_run: false,
+                ..
+            }
+        ));
+
+        // Test OnePlus Global `kebab` (`FastbootOemUnlock`):
+        // Unconfirmed -> guidance with `copy-partitions` notice & URL; confirmed -> flagless `fastboot oem unlock`.
+        let kebab_mock = MotoAndCarrierMock {
+            codename: "kebab".to_string(),
+            model: "KB2005".to_string(),
+            sku: "KB2005".to_string(),
+            carrier: "open".to_string(),
+            project_name: "KB2005".to_string(),
+            mode: RefCell::new(Mode::Fastboot),
+            unlocked: RefCell::new(false),
+            commands: RefCell::new(Vec::new()),
+        };
+        let kebab_guide = execute_first_flight_install(
+            &kebab_mock,
+            &registry,
+            "kebab",
+            "KB2005",
+            Some("KB2005"),
+            &stock_dir,
+            &rom_dir,
+            &FirstFlightConfig {
+                unlock_confirmed_on_device: false,
+                ..dubai_cfg_no_key.clone()
+            },
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("unconfirmed kebab guides");
+        if let FirstFlightOutcome::UnlockGuidanceRequired { instructions, .. } = kebab_guide {
+            let joined = instructions.join("\n");
+            assert!(joined.contains("copy-partitions"));
+            assert!(joined.contains(ONEPLUS_KEBAB_INSTALL_URL));
+            assert!(joined.contains("fastboot oem unlock"));
+        } else {
+            panic!("expected UnlockGuidanceRequired for unconfirmed kebab");
+        }
+
+        let kebab_installed = execute_first_flight_install(
+            &kebab_mock,
+            &registry,
+            "kebab",
+            "KB2005",
+            Some("KB2005"),
+            &stock_dir,
+            &rom_dir,
+            &dubai_cfg_no_key,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("confirmed kebab installs");
+        assert!(matches!(
+            kebab_installed,
+            FirstFlightOutcome::Installed {
+                ref boot_partitions_written,
+                unlocked_during_run: true,
+                ..
+            } if boot_partitions_written == &vec!["dtbo", "vbmeta", "recovery"]
+        ));
+        let unlock_cmd = kebab_mock
+            .commands
+            .borrow()
+            .iter()
+            .find(|c| c.action_kind() == TransportAction::FastbootOemUnlock)
+            .cloned()
+            .expect("flagless oem unlock executed");
+        assert_eq!(unlock_cmd.args(), &["-s", "MOTODEV01", "oem", "unlock"]);
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -11,7 +11,7 @@ import {
   UsbCableIcon,
   WifiIcon,
 } from '../components/Icons';
-import { t, type UiLocale } from '../i18n';
+import { formatI18n, t, type UiLocale } from '../i18n';
 import {
   buildOfflinePreviewLifelineSnapshot,
   buildOfflinePreviewScan,
@@ -98,6 +98,7 @@ export interface ConnectScanScreenProps {
   scanResult: ScoutScanViewState | null;
   onScanResultChange: (result: ScoutScanViewState | null) => void;
   onSensitiveTokensChange: (tokens: string[]) => void;
+  onDeviceConnectedChange?: (connected: boolean) => void;
   onNavigateTab?: (tab: WorkspaceTab) => void;
 }
 
@@ -130,6 +131,7 @@ export function ConnectScanScreen({
   scanResult,
   onScanResultChange,
   onSensitiveTokensChange,
+  onDeviceConnectedChange,
   onNavigateTab,
 }: ConnectScanScreenProps) {
   const [qrSession, setQrSession] = useState<QrSessionState | null>(null);
@@ -241,6 +243,10 @@ export function ConnectScanScreen({
       window.clearInterval(intervalId);
     };
   }, [pollDiscoveryOnce]);
+
+  useEffect(() => {
+    onDeviceConnectedChange?.(Boolean(discovery && discovery.data.devices.length > 0));
+  }, [discovery, onDeviceConnectedChange]);
 
   async function handleGenerateQr() {
     setIsPairingBusy(true);
@@ -568,7 +574,7 @@ export function ConnectScanScreen({
           </h2>
           <span className="pill pill-safe">
             <span className="live-dot live-dot-active" />
-            <span>2s Auto-Poll</span>
+            <span>{t(locale, 'connectAutoPollPill')}</span>
           </span>
         </div>
         <p className="panel-hint">
@@ -584,7 +590,9 @@ export function ConnectScanScreen({
             disabled={isScanning || (!useSimulator && !canScanSelected)}
           >
             <CheckCircleIcon size={15} />
-            <span>{isScanning ? 'Scanning…' : 'Scan Selected Device'}</span>
+            <span>
+              {isScanning ? t(locale, 'connectScanningButton') : t(locale, 'connectScanButton')}
+            </span>
           </button>
           <button
             type="button"
@@ -593,7 +601,11 @@ export function ConnectScanScreen({
             disabled={isInspectingUsb}
           >
             <TerminalIcon size={15} />
-            <span>{isInspectingUsb ? 'Inspecting USB…' : 'Inspect USB Bootloader (Read-Only)'}</span>
+            <span>
+              {isInspectingUsb
+                ? t(locale, 'connectInspectingUsbButton')
+                : t(locale, 'connectUsbFastbootButton')}
+            </span>
           </button>
           {useSimulator && (
             <button
@@ -602,7 +614,7 @@ export function ConnectScanScreen({
               onClick={() => void handleScanSelectedDevice(true)}
               disabled={isScanning}
             >
-              Run Simulator Scout Scan
+              {t(locale, 'connectSimScanButton')}
             </button>
           )}
         </div>
@@ -645,7 +657,11 @@ export function ConnectScanScreen({
 
               <div className="discovery-columns">
                 <div>
-                  <h3>ADB Devices ({discovery.data.devices.length})</h3>
+                  <h3>
+                    {formatI18n(locale, 'connectAdbDevicesHeading', {
+                      count: discovery.data.devices.length,
+                    })}
+                  </h3>
                   {discovery.data.devices.length === 0 ? (
                     <p className="panel-hint">
                       Nothing detected yet. Plug in a USB data cable and tap Allow, or pair over
@@ -694,7 +710,11 @@ export function ConnectScanScreen({
                 </div>
 
                 <div>
-                  <h3>mDNS Services ({discovery.data.mdns_services.length})</h3>
+                  <h3>
+                    {formatI18n(locale, 'connectMdnsServicesHeading', {
+                      count: discovery.data.mdns_services.length,
+                    })}
+                  </h3>
                   {discovery.data.mdns_services.length === 0 ? (
                     <p className="panel-hint">No mDNS services listed.</p>
                   ) : (
@@ -938,7 +958,11 @@ export function ConnectScanScreen({
 
               {scanResult.data.report.evidence.length > 0 && (
                 <div className="subblock">
-                  <h3>Verdict Evidence ({scanResult.data.report.evidence.length})</h3>
+                  <h3>
+                    {formatI18n(locale, 'connectEvidenceHeading', {
+                      count: scanResult.data.report.evidence.length,
+                    })}
+                  </h3>
                   <ul className="evidence-list">
                     {scanResult.data.report.evidence.map((item, idx) => (
                       <li key={`${item.source}-${item.key}-${idx}`}>
@@ -954,7 +978,11 @@ export function ConnectScanScreen({
 
               {scanResult.data.report.warnings.length > 0 && (
                 <div className="subblock">
-                  <h3>Warnings ({scanResult.data.report.warnings.length})</h3>
+                  <h3>
+                    {formatI18n(locale, 'connectWarningsHeading', {
+                      count: scanResult.data.report.warnings.length,
+                    })}
+                  </h3>
                   <ul className="evidence-list">
                     {scanResult.data.report.warnings.map((warning, idx) => (
                       <li key={`${idx}-${warning}`}>{warning}</li>
@@ -964,7 +992,7 @@ export function ConnectScanScreen({
               )}
 
               <div className="subblock">
-                <h3>Export Report</h3>
+                <h3>{t(locale, 'connectExportReportHeading')}</h3>
                 <div className="actions-row">
                   <button
                     type="button"
@@ -1162,7 +1190,7 @@ export function ConnectScanScreen({
 
         <div className="pairing-layout">
           <div className="pairing-panel">
-            <h3>Pair by QR Code</h3>
+            <h3>{t(locale, 'connectPairQrHeading')}</h3>
             <p className="panel-hint">
               On Android: Developer options &rarr; Wireless debugging &rarr; Pair device with QR
               code.
@@ -1174,7 +1202,7 @@ export function ConnectScanScreen({
                 onClick={() => void handleGenerateQr()}
                 disabled={isPairingBusy}
               >
-                Generate Pairing QR
+                {t(locale, 'connectGenerateQrButton')}
               </button>
               <button
                 type="button"
@@ -1182,7 +1210,7 @@ export function ConnectScanScreen({
                 onClick={() => void handlePairWithQr()}
                 disabled={isPairingBusy || !qrSession}
               >
-                Find &amp; Pair QR Phone
+                {t(locale, 'connectPairQrButton')}
               </button>
             </div>
 
@@ -1211,7 +1239,7 @@ export function ConnectScanScreen({
           </div>
 
           <div className="pairing-panel">
-            <h3>Pair with 6-Digit Code</h3>
+            <h3>{t(locale, 'connectPairCodeHeading')}</h3>
             <p className="panel-hint">
               Developer options &rarr; Wireless debugging &rarr; Pair device with pairing code.
               {useSimulator &&
@@ -1256,7 +1284,7 @@ export function ConnectScanScreen({
 
               <div className="actions-row">
                 <button type="submit" className="primary-button" disabled={isPairingBusy}>
-                  Pair with Code
+                  {t(locale, 'connectPairCodeButton')}
                 </button>
                 {useSimulator && (
                   <button
@@ -1268,7 +1296,7 @@ export function ConnectScanScreen({
                       setConnectEndpoint('');
                     }}
                   >
-                    Fill Simulator Defaults
+                    {t(locale, 'connectFillSimButton')}
                   </button>
                 )}
               </div>

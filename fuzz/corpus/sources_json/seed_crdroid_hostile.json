@@ -1,0 +1,21 @@
+{
+  "response": [
+    {
+      "filename": "crDroidAndroid-15.0-20261212-bluejay-v11.0.zip",
+      "url": "https://sourceforge.net/projects/crdroid/files/bluejay/11.x/crDroid.zip/download",
+      "download": "https://sourceforge.net/projects/crdroid/files/bluejay/11.x/crDroid.zip/download",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 1200000000,
+      "timestamp": 1765500000,
+      "version": "11.0",
+      "os_sdk_level": 35,
+      "buildtype": "Official"
+    },
+    {
+      "filename": "evil-http.zip",
+      "download": "https://t.me/s/evil_channel/1",
+      "sha256": "not-a-sha256",
+      "version": "0"
+    }
+  ]
+}

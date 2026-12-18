@@ -9,7 +9,7 @@ use probe::{
     build_incident_triage_report, BetaInstallLedger, BetaOutcomeInput, BetaOutcomeKind,
     BetaSuccessRateReport, IncidentSeverity, IncidentTriageRequest, ProbeError,
 };
-use registry::{DeviceFamily, Registry};
+use registry::{BootloaderUnlockMethod, DeviceFamily, Registry};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -36,8 +36,8 @@ struct FamilyFixture {
     rom_dir: PathBuf,
 }
 
-/// Runs `opt_in_installs` (default 100) simulated opt-in beta runs across Pixel, Motorola, and
-/// OnePlus Global alongside Incident Playbook & P0-freeze checks without touching real hardware.
+/// Runs `opt_in_installs` (default 100) simulated opt-in beta runs across Pixel, Motorola,
+/// OnePlus Global, and Xiaomi alongside Incident Playbook & P0-freeze checks without touching real hardware.
 pub fn run_sim_public_beta_suite(
     opt_in_installs: usize,
 ) -> Result<SimPublicBetaSuiteReport, String> {
@@ -86,6 +86,7 @@ fn run_public_beta_in_dir(
         prepare_family_fixture(root_dir, DeviceFamily::Pixel, "pixel")?,
         prepare_family_fixture(root_dir, DeviceFamily::Motorola, "motorola")?,
         prepare_family_fixture(root_dir, DeviceFamily::OnePlusGlobal, "oneplus")?,
+        prepare_family_fixture(root_dir, DeviceFamily::Xiaomi, "xiaomi")?,
     ];
 
     let mut ledger = BetaInstallLedger::new();
@@ -111,15 +112,18 @@ fn run_public_beta_in_dir(
             DeviceFamily::Pixel => "pixel",
             DeviceFamily::Motorola => "motorola",
             DeviceFamily::OnePlusGlobal => "one_plus_global",
+            DeviceFamily::Xiaomi => "xiaomi",
         };
         let inject_drop = idx % 20 == 10;
         let inject_boot_fail = !inject_drop && idx % 33 == 32;
         let _ = std::fs::remove_file(&journal_path);
 
+        let start_locked =
+            fix.spec.unlock_method != BootloaderUnlockMethod::XiaomiCommunityApproval;
         let transport = SimFleetTransport::new(
             family_spec(fix.spec.family),
             FleetTransportOpts {
-                start_locked: true,
+                start_locked,
                 drop_next_sideload: inject_drop,
                 fail_boot_after_write: inject_boot_fail,
                 ..Default::default()
@@ -211,6 +215,7 @@ fn run_public_beta_in_dir(
             "Simulated P0 boot check loop on /home/betatester/BETASERIAL77.img via 10.0.0.22:5555"
                 .to_string(),
         sensitive_tokens: vec!["BETASERIAL77".to_string()],
+        ..Default::default()
     };
     let incident_consent_refused = matches!(
         build_incident_triage_report(&incident_req),

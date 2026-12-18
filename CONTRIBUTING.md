@@ -125,30 +125,75 @@ The automated review fails a safety-critical pull request whose evidence section
 ## Device recipes
 
 > [!WARNING]
-> A wrong recipe can hard-brick many phones. The schema is finalised in `v0.2`; until then, open a *Device support request* instead of a pull request.
+> A wrong recipe can hard-brick many phones. Draft recipes are unsigned JSON files under [`registry/recipes/`](registry/recipes/README.md) (`<codename>.json`) matching [`registry/recipe.schema.json`](registry/recipe.schema.json) (`1.0.0`, `"additionalProperties": false`) and [`registry/recipes/REVIEW_CHECKLIST.md`](registry/recipes/REVIEW_CHECKLIST.md); brand-wide unlock rules live under `registry/brands/<brand>.json` matching [`registry/brand-policy.schema.json`](registry/brand-policy.schema.json).
 
-A recipe will need:
+A recipe pull request will need:
 
-- [ ] Exact codename and model numbers, including carrier and region limits
-- [ ] A primary source for unlocking and for the ROM
-- [ ] Download URL and SHA-256 for the ROM **and** the stock restore image
-- [ ] Firmware prerequisites and anti-rollback minimum
-- [ ] Tester, date and result on a physical unit (otherwise it is marked experimental)
+- [ ] Exact `codename`, `models`, and `skus`, plus carrier/region limits in `variant_constraints`
+- [ ] Primary `https://` source URLs and `YYYY-MM-DD` UTC retrieval dates on every fact in `hardware_attestation.notes` (no forum scraping or bulk wiki vendoring)
+- [ ] Verified SHA-256 digests and exact byte sizes for `roms[]`, `boot_partitions[]`, and (when available) `stock_restore` — never invent missing hashes
+- [ ] S8 critical partitions omitted unless `allow_critical_partition: true` is justified in a reviewed recipe
+- [ ] `"experimental": true`, `"hardware_attested": false`, `"tested_units": 0`, and `"unsigned: owner signs offline"` until physical unit attestation & offline owner signing
 
-Draft shape, with placeholders only:
+Draft JSON shape (placeholders only — matches [`registry/recipe.schema.json`](registry/recipe.schema.json)):
 
-```yaml
-codename: <codename>
-models: [<model-number>]
-experimental: true
-unlock: { method: <typed-method>, source: <url> }
-firmware: { minimum: <version>, anti_rollback: <index-or-unknown> }
-rom: { url: <url>, sha256: <sha256>, source: <url> }
-stock: { url: <url>, sha256: <sha256> }
-tested: []
+```json
+{
+  "format_version": "1.0.0",
+  "codename": "<codename>",
+  "models": ["<model-number>"],
+  "skus": ["<hardware-sku>"],
+  "family": "pixel",
+  "unlock_method": "fastboot_flashing_unlock",
+  "unlock_policy": {
+    "kind": "allowed"
+  },
+  "variant_constraints": {
+    "blocked_carriers": ["<carrier>"],
+    "allowed_regions": ["<region>"],
+    "blocked_project_ids": ["<carrier-sku>"]
+  },
+  "roms": [
+    {
+      "project": "LineageOS",
+      "version": "<version>",
+      "sha256": "<64-char-lowercase-sha256>",
+      "archive_filename": "<rom-archive.zip>",
+      "archive_bytes": 1,
+      "boot_partitions": [
+        {
+          "partition": "boot",
+          "image_filename": "boot.img",
+          "sha256": "<64-char-lowercase-sha256>",
+          "bytes": 1,
+          "allow_critical_partition": false
+        }
+      ]
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved YYYY-MM-DD UTC | Primary sources: https://..."
+  }
+}
 ```
 
-Recipes are data. They select typed actions and never contain shell commands.
+Validate any registry or brand change before pushing:
+
+```bash
+python3 -B scripts/validate_registry.py --self-test
+python3 -B scripts/validate_registry.py
+```
+
+Recipes are data. They select typed actions (`RecipeActionKind`) and never contain shell commands.
 
 ## Review
 
