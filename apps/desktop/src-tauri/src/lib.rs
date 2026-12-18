@@ -4506,12 +4506,12 @@ mod tests {
             "default/nightly desktop builds must report real_flash_enabled == false"
         );
 
-        let cargo_toml = include_str!("../Cargo.toml");
+        let cargo_toml = include_str!("../Cargo.toml").replace("\r\n", "\n");
         assert!(cargo_toml.contains("default = []"));
         assert!(cargo_toml.contains("executor = { workspace = true, optional = true }"));
         assert!(cargo_toml.contains("test-flash = [\"dep:executor\"]"));
 
-        let desktop_lib = include_str!("lib.rs");
+        let desktop_lib = include_str!("lib.rs").replace("\r\n", "\n");
         let marker = "#[cfg(all(not(any(test, feature = \"dev-sim\")), not(feature = \"test-flash\")))]\nfn configure_invoke_handler";
         let start = desktop_lib
             .find(marker)

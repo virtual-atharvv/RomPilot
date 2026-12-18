@@ -28,7 +28,7 @@ fn bluejay_profile() -> DeviceProfile {
         battery_percent: Some(90),
         ab_slots: Some(true),
         anti_rollback_index: Some(4),
-        transport_mode: TransportMode::UsbFastboot,
+        transport_mode: TransportMode::Fastboot,
         properties,
     }
 }

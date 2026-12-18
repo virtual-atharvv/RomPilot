@@ -45,3 +45,14 @@ gh api repos/virtual-atharvv/RomPilot/rulesets/<RULESET_ID>
 
 ## Deliberate-failure verification check (`01_STABILIZE.md` Task 6)
 After importing the ruleset, verify that a test PR with a failing check (for example, failing formatting or unit test) cannot be merged into `main`, then close that test PR without merging.
+
+## Code security & Dependency Graph (`O3`)
+Checking `gh api repos/virtual-atharvv/RomPilot --jq '.security_and_analysis'` and `/dependency-graph/sbom`:
+- `secret_scanning`: **enabled**
+- `secret_scanning_push_protection`: **enabled**
+- `dependabot_security_updates`: **disabled**
+- `dependency-graph/sbom`: **404 Not Found** (`Dependency graph` disabled)
+
+Owner setup in **Settings -> Code security**:
+1. Enable **Dependency graph** (activates GitHub `actions/dependency-review-action` enforcement on pull requests in [`.github/workflows/build_pull_request.yml`](../../.github/workflows/build_pull_request.yml); until then `cargo-deny` and `rustsec/audit-check` still run strictly).
+2. Enable **Dependabot alerts** (and optionally **Dependabot security updates**).

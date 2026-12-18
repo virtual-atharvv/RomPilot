@@ -107,7 +107,7 @@ Without recipes every phone is `UnknownDevice`. This phase makes the verdict use
 - [x] Threat model refresh: Android Scout, signer CLI, sources, Telegram path, updater — **Built:** [`docs/security/threat-model.md`](../security/threat-model.md) (`T1`–`T10`, STRIDE, opt-in privacy)
 - [x] Review Tauri capabilities and CSP for minimum permission — **Built:** [`apps/desktop/src-tauri/capabilities/default.json`](../../apps/desktop/src-tauri/capabilities/default.json) (`core:{app,event,window,webview}:default` only) and hardened CSP in [`tauri.conf.json`](../../apps/desktop/src-tauri/tauri.conf.json)
 
-**Owner:** secret scanning and push protection (O3). **External:** security review (V16).
+**Owner:** Dependency graph and Dependabot alerts (O3; `secret_scanning` & `secret_scanning_push_protection` verified enabled via API). **External:** security review (V16).
 **Build exit:** built and locally verified via offline corpus tests (`3/3`) & CI YAML/TOML/JSON/SHA checks; live scheduled CI fuzzer & `cargo-deny`/`audit` runs verify on GitHub PR (`O3` & `V16` remain open).
 
 ### Phase F: public beta build (v0.9)
@@ -166,7 +166,7 @@ When you un-park: V17, V1 to V5, buy the reference phone, then V7, V9, V10, V11 
 |---|---|
 | O1 | Offline key ceremony; commit the registry and updater public keys |
 | O2 | Import `.github/rulesets/protect-main.json` |
-| O3 | Enable secret scanning, push protection and Dependabot alerts |
+| O3 | Enable Dependency graph and Dependabot alerts (`secret_scanning` & `secret_scanning_push_protection` already enabled) |
 | O4 | GitHub App and secrets for release automation |
 | O5 | Buy a spare, carrier-free, unlockable reference phone |
 | O6 | Windows code-signing route (check free open-source programmes first) |
