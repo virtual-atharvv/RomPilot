@@ -5,20 +5,17 @@ Hard truth: there is a lot of code and no evidence yet that anyone wants it. A o
 ## Hypothesis
 People who get ROMs from community channels cannot tell whether a file is right for their exact variant, and fear bricking. **"Drop it in, know before you flash."** Untested.
 
-## Two weeks before more features
-- Talk to 15 people who flashed or bricked a phone recently. Ask what they did last time, not whether they like the idea.
-- Check 30 real files for them by hand. Note what they could not have known alone.
-- Ask 3 ROM maintainers whether they would publish a signed manifest.
-- Post only where group admins allow it.
+## Status on `main`
+- **Software & prep kit merged (`main`):** Shareable `<FILE>`/`[IP_REDACTED]` check & scout reports, per-codename Public Device Readiness Page generator (`VerdictScreen`, `crates/probe::report`), offline strictly non-uploading `LocalCheckMetrics` (`crates/probe::metrics`, resettable in UI), `"Signed by <publisher> — NOT vouched safe"` maintainer badge copy (`SourcesScreen`), and [`docs/validation/`](../validation/interview-script.md) prep kit.
 
-## Continue if
-At least 8 of 15 describe a real wrong-file problem, 5 come back with a second file, and 1 maintainer says yes. Otherwise change the wedge or keep it a portfolio project.
+## Open validation sprint (before adding new roadmap features)
+- `[VALIDATION]` Talk to `15` people who recently flashed or bricked a phone using [`docs/validation/interview-script.md`](../validation/interview-script.md) (ask about their last flash, never whether they like RomPilot; success bar: `>= 8/15` describe a real wrong-file problem).
+- `[VALIDATION]` Hand-check `30` real user-supplied ROM files with `Drop & Check` and record verdict, missing evidence, and returning-user counts in [`docs/validation/file-check-tracker.csv`](../validation/file-check-tracker.csv) (success bar: `>= 5` return with a second file).
+- `[VALIDATION]` Ask `3` ROM maintainers if they would publish a signed `rompilot.json` using [`docs/validation/outreach-templates.md`](../validation/outreach-templates.md) (success bar: `>= 1` maintainer `"yes"`, feeding `[EXTERNAL]` Path B onboarding in Step 4).
+- `[VALIDATION]` Request group-admin permission and share outreach posts strictly in compliant Android communities per [`docs/validation/outreach-templates.md`](../validation/outreach-templates.md).
 
 ## Metrics
-North star: **files checked per week by returning users**. Also: share refused with a reason, wrong "fits" results (target 0), scans per new device, install success per recipe, unrecovered bricks (target 0).
-
-## Growth
-A shareable, redacted check report; a public device page per codename; maintainer badges meaning "signed by this publisher", never "safe".
+North star: **files checked per week by returning users**. Track locally (`LocalCheckMetrics` + field sprint tracker): share refused with a reason, wrong "fits" results (target `0`), scans per new device, install success per recipe, and unrecovered bricks (target `0`).
 
 ## Moat and money
 The moat is real-device fixtures, reviewed recipes and maintainer relationships, not code. Start with sponsorship. Test a paid tool for refurbishers reviving old phones. Never sell a verdict or a ranking.

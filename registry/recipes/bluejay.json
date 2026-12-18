@@ -1,0 +1,77 @@
+{
+  "format_version": "1.0.0",
+  "codename": "bluejay",
+  "models": [
+    "Pixel 6a",
+    "GX7AS",
+    "G1AZG",
+    "GB17L"
+  ],
+  "skus": [
+    "GX7AS",
+    "G1AZG",
+    "GB17L"
+  ],
+  "family": "pixel",
+  "unlock_method": "fastboot_flashing_unlock",
+  "unlock_policy": {
+    "kind": "allowed"
+  },
+  "variant_constraints": {
+    "blocked_carriers": [
+      "verizon"
+    ],
+    "allowed_regions": [
+      "ROW",
+      "EMEA+",
+      "JP"
+    ],
+    "blocked_project_ids": [
+      "GB62Z"
+    ]
+  },
+  "roms": [
+    {
+      "project": "LineageOS",
+      "version": "24.0",
+      "sha256": "d28a6cd6a02ea1816ca6b7a80e9fafdb2b0bb914db4ccba77b96f201039d433f",
+      "archive_filename": "lineage-24.0-20261212-nightly-bluejay-signed.zip",
+      "archive_bytes": 1442246519,
+      "boot_partitions": [
+        {
+          "partition": "boot",
+          "image_filename": "boot.img",
+          "sha256": "fbf23f750c02d0aea355b7d0bce5c0de2e28da9c91e085d1aa62209435318d4e",
+          "bytes": 67108864,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "dtbo",
+          "image_filename": "dtbo.img",
+          "sha256": "2182503343e5c66cd4c9df36432fde43afb43ba2a36dfef2564d30d12c177626",
+          "bytes": 16777216,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "vendor_boot",
+          "image_filename": "vendor_boot.img",
+          "sha256": "f85c8d2ee9b96628e049b52c1591fe2931c1e0fad5e8e9abd458a73e97c36cb6",
+          "bytes": 67108864,
+          "allow_critical_partition": false
+        }
+      ]
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-18 UTC | Facts & primary sources: codename/device metadata (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/bluejay.yml); carrier-free SKUs GX7AS/G1AZG/GB17L & Verizon GB62Z exclusion (https://support.google.com/pixelphone/answer/7158570?hl=en); Android 17 stock firmware req, unlock command `fastboot flashing unlock`, boot+dtbo additional partitions & vendor_boot recovery (https://wiki.lineageos.org/devices/bluejay/install); May 2025 bootloader anti-rollback warning & two-slot bootloader sync requirement (https://developers.google.com/android/images); official LineageOS 24.0 20261212 zip & partition SHA-256/byte sizes (https://download.lineageos.org/api/v2/devices/bluejay/builds). No stock_restore hash included because static factory image SHA-256 table did not render without JS."
+  }
+}
