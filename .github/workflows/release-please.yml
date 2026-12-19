@@ -1,8 +1,10 @@
 name: Release Please
 
+# Manual dispatch only (`main` only): automatic `on: push: branches: [main]` creates
+# a `release-please--branches--main` bot branch on every `dev -> main` merge and fails
+# while GitHub Actions PR creation / Owner O4 automation is disabled.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: release-please-${{ github.ref }}
@@ -14,10 +16,11 @@ permissions:
 
 jobs:
   release-please:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      # Uses GITHUB_TOKEN (never a static PAT); after merging the Release PR,
-      # push or dispatch the vX.Y.Z tag on release.yml per release-checklist-and-rollback.md.
+      # Requires Owner O4 (`Allow GitHub Actions to create and approve pull requests` or App token).
+      # After merging the Release PR, tag `vX.Y.Z` on `main` per release-checklist-and-rollback.md.
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
