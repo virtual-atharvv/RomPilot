@@ -1543,6 +1543,7 @@ impl Transport for SimLifelineUsbTransport {
                     "ro.boot.flash.locked" => if self.unlocked { "0" } else { "1" }.to_string(),
                     "ro.build.ab_update" => "true".to_string(),
                     "ro.serialno" | "ro.boot.serialno" => self.serial.clone(),
+                    "sys.boot_completed" => "1".to_string(),
                     _ => String::new(),
                 };
                 Ok(CommandOutput {
@@ -2161,6 +2162,15 @@ impl Transport for SimFirstFlightUsbTransport {
                         }
                     }
                     "ro.serialno" | "ro.boot.serialno" => self.serial.clone(),
+                    "sys.boot_completed" => {
+                        if stage == SimFfDeviceStage::BootedLineage
+                            && self.fail_boot_after_rom_write
+                        {
+                            "0".to_string()
+                        } else {
+                            "1".to_string()
+                        }
+                    }
                     _ => String::new(),
                 };
                 Ok(CommandOutput {

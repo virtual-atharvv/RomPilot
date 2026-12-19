@@ -1,0 +1,1 @@
+Read-only offline phone check for custom ROM readiness. Zero permissions.

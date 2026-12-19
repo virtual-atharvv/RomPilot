@@ -1,0 +1,71 @@
+{
+  "format_version": "1.0.0",
+  "codename": "cupid",
+  "models": [
+    "2201123C",
+    "2201123G"
+  ],
+  "skus": [],
+  "family": "xiaomi",
+  "unlock_method": "xiaomi_community_approval",
+  "unlock_policy": {
+    "kind": "requires_vendor_approval",
+    "reason": "Xiaomi HyperOS/MIUI bootloader unlock requires an approved Mi Account (>=30 days old with SIM mobile-data binding), daily GMT+8 quota / annual device cap (max 4 unique devices/yr: 1 HyperOS + 3 MIUI, 1/30 days), and Mi Unlock Tool wait (up to 30 days). Retrieved 2026-12-18 UTC from https://wiki.lineageos.org/devices/cupid/install and https://c.mi.com/."
+  },
+  "variant_constraints": {
+    "blocked_carriers": [],
+    "allowed_regions": [],
+    "blocked_project_ids": []
+  },
+  "roms": [
+    {
+      "project": "LineageOS",
+      "version": "24.0",
+      "sha256": "028787b1402e0c1aa7ccee7c6c1e7150a7d337b805b07cc852091f42db348c31",
+      "archive_filename": "lineage-24.0-20261217-nightly-cupid-signed.zip",
+      "archive_bytes": 1795346920,
+      "boot_partitions": [
+        {
+          "partition": "boot",
+          "image_filename": "boot.img",
+          "sha256": "727beab1fbb49556e21593a9d3b650a2deaf96a1eb9880bebe0d2f5d2767aafe",
+          "bytes": 201326592,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "dtbo",
+          "image_filename": "dtbo.img",
+          "sha256": "9ac829dbb3e91f2708e97a3fb34df86b03fb2b309730280c7725b687fa0e9e4f",
+          "bytes": 25165824,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "vendor_boot",
+          "image_filename": "vendor_boot.img",
+          "sha256": "30ace8db88f54588a9f7f5f3e37c73ef10aa11186e3543e382531ca4c8828ad1",
+          "bytes": 100663296,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "recovery",
+          "image_filename": "recovery.img",
+          "sha256": "6b222bab093d9a99350518bddd42dcbe772dc5c8c90b7ad966a5d4c5ae5b746a",
+          "bytes": 104857600,
+          "allow_critical_partition": false
+        }
+      ]
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-18 UTC | Facts and primary sources: Xiaomi 12 codename cupid, arm64 A/B, and models 2201123C / 2201123G (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/cupid.yml); stock Android 15 firmware prerequisite (ships_fw: true), boot/dtbo/vendor_boot/recovery partitions, and Xiaomi HyperOS/MIUI bootloader approval wait and quotas (https://wiki.lineageos.org/devices/cupid/install); official Xiaomi unlock portals checked (https://en.miui.com/unlock/ and https://c.mi.com/); LineageOS 24.0 20261217 zip and partition SHA-256/byte sizes (https://download.lineageos.org/api/v2/devices/cupid/builds). Note: stock_restore omitted until verified primary-source fastboot stock hash exists."
+  }
+}

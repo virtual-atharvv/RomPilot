@@ -1,0 +1,6 @@
+# malformed payload_properties
+=missing_key
+FILE_HASH=
+FILE_SIZE=not_a_number
+POWERWASH=true
+key_without_equals

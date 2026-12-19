@@ -594,10 +594,10 @@ export function DropCheckScreen({
                   }
                 >
                   {result.report.may_flash_guided
-                    ? 'Guided Lane Allowed (Step 5+)'
+                    ? t(locale, 'dropCheckGuidedAllowed')
                     : result.report.may_flash_expert_only
-                      ? 'Expert Lane Only (Unlocked + Stock Required)'
-                      : 'Refused — No Override'}
+                      ? t(locale, 'dropCheckExpertOnly')
+                      : t(locale, 'dropCheckRefused')}
                 </span>
                 {usedOfflineTarget && (
                   <span className="pill pill-warn">Offline Manual Codename Only</span>

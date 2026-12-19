@@ -105,7 +105,14 @@ pub fn inspect_zip_file(
             .by_index(idx)
             .map_err(|err| ArchiveGuardError::CorruptArchive(err.to_string()))?;
 
-        let raw_name = entry.name().to_string();
+        let raw_name = entry
+            .name()
+            .map_err(|err| {
+                ArchiveGuardError::UnsafeEntry(format!(
+                    "zip entry {idx} has invalid name encoding: {err}"
+                ))
+            })?
+            .into_owned();
         let is_dir = entry.is_dir();
         if entry.is_symlink() || unix_mode_is_symlink(entry.unix_mode()) {
             return Err(ArchiveGuardError::UnsafeEntry(format!(

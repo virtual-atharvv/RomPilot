@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use transport::{CommandSpec, ProcessTransport, Transport, TransportError};
+use transport::{CommandSpec, LogicalPartitionOp, ProcessTransport, Transport, TransportError};
 
 const FORBIDDEN_WRITE_VERBS: &[&str] = &[
     "sideload",
@@ -273,6 +273,33 @@ fn scout_rejects_all_write_and_unallowlisted_commands_without_spawning() {
         CommandSpec::fastboot_reboot(None).expect("fastboot reboot spec"),
         CommandSpec::fastboot_oem_get_unlock_data(None).expect("oem get_unlock_data spec"),
         CommandSpec::fastboot_oem_unlock(None, "ABCDEF1234567890").expect("oem unlock spec"),
+        CommandSpec::fastboot_oem_unlock_flagless(None).expect("flagless oem unlock spec"),
+        CommandSpec::fastboot_reboot_fastboot(None).expect("fastboot reboot fastboot spec"),
+        CommandSpec::fastboot_flash_vbmeta(None, "vbmeta", "/tmp/vbmeta.img", false, false, false)
+            .expect("fastboot flash vbmeta plain spec"),
+        CommandSpec::fastboot_flash_vbmeta(None, "vbmeta_a", "/tmp/vbmeta.img", true, true, false)
+            .expect("fastboot flash vbmeta flags spec"),
+        CommandSpec::fastboot_logical_partition_op(
+            None,
+            LogicalPartitionOp::Create,
+            "system_a",
+            Some(1024),
+        )
+        .expect("create logical partition spec"),
+        CommandSpec::fastboot_logical_partition_op(
+            None,
+            LogicalPartitionOp::Resize,
+            "system_a",
+            Some(2048),
+        )
+        .expect("resize logical partition spec"),
+        CommandSpec::fastboot_logical_partition_op(
+            None,
+            LogicalPartitionOp::Delete,
+            "system_a",
+            None,
+        )
+        .expect("delete logical partition spec"),
     ];
 
     for spec in cases {
@@ -335,6 +362,40 @@ fn scout_covers_usb_path_allowing_targeted_readonly_and_blocking_writes() {
             .expect("usb oem get_unlock_data spec"),
         CommandSpec::fastboot_oem_unlock(Some(usb_serial), "ABCDEF1234567890")
             .expect("usb oem unlock spec"),
+        CommandSpec::fastboot_oem_unlock_flagless(Some(usb_serial))
+            .expect("usb flagless oem unlock spec"),
+        CommandSpec::fastboot_reboot_fastboot(Some(usb_serial))
+            .expect("usb fastboot reboot fastboot spec"),
+        CommandSpec::fastboot_flash_vbmeta(
+            Some(usb_serial),
+            "vbmeta",
+            "/tmp/vbmeta.img",
+            true,
+            true,
+            false,
+        )
+        .expect("usb fastboot flash vbmeta spec"),
+        CommandSpec::fastboot_logical_partition_op(
+            Some(usb_serial),
+            LogicalPartitionOp::Create,
+            "system_a",
+            Some(1024),
+        )
+        .expect("usb create logical partition spec"),
+        CommandSpec::fastboot_logical_partition_op(
+            Some(usb_serial),
+            LogicalPartitionOp::Resize,
+            "system_a",
+            Some(2048),
+        )
+        .expect("usb resize logical partition spec"),
+        CommandSpec::fastboot_logical_partition_op(
+            Some(usb_serial),
+            LogicalPartitionOp::Delete,
+            "system_a",
+            None,
+        )
+        .expect("usb delete logical partition spec"),
     ];
     for spec in usb_write_specs {
         assert!(
@@ -416,4 +477,54 @@ fn static_write_scanner_flags_synthetic_violations_and_allows_safe_code() {
         }
     "#;
     assert!(scan_non_test_source("safe.rs", safe).is_ok());
+}
+
+#[test]
+fn desktop_default_build_disables_all_write_features_and_step5_handlers() {
+    let root = workspace_root().expect("workspace root should resolve");
+    let cargo_toml = fs::read_to_string(root.join("apps/desktop/src-tauri/Cargo.toml"))
+        .expect("read desktop Cargo.toml")
+        .replace("\r\n", "\n");
+    assert!(
+        cargo_toml.contains("default = []"),
+        "desktop default features must stay empty (writes disabled)"
+    );
+    assert!(
+        cargo_toml.contains("executor = { workspace = true, optional = true }"),
+        "executor must remain optional in desktop Cargo.toml"
+    );
+    assert!(
+        cargo_toml.contains("test-flash = [\"dep:executor\"]"),
+        "test-flash must be opt-in only"
+    );
+
+    let desktop_lib = fs::read_to_string(root.join("apps/desktop/src-tauri/src/lib.rs"))
+        .expect("read desktop lib.rs")
+        .replace("\r\n", "\n");
+    assert!(
+        desktop_lib.contains("real_flash_enabled: cfg!(feature = \"test-flash\")"),
+        "RuntimeModeDto.real_flash_enabled must reflect cfg!(feature = \"test-flash\")"
+    );
+
+    let marker =
+        "#[cfg(all(not(any(test, feature = \"dev-sim\")), not(feature = \"test-flash\")))]\nfn configure_invoke_handler";
+    let start = desktop_lib
+        .find(marker)
+        .expect("default release configure_invoke_handler block must exist");
+    let after_start = &desktop_lib[start..];
+    let end = after_start
+        .find("\n/// Launches")
+        .expect("configure_invoke_handler block terminates before run()");
+    let default_handler_block = &after_start[..end];
+    for forbidden_cmd in [
+        "run_step5_dry_run_preflight",
+        "run_step5_stock_recovery",
+        "run_step5_guided_execution",
+        "run_step5_expert_execution",
+    ] {
+        assert!(
+            !default_handler_block.contains(forbidden_cmd),
+            "default build invoke_handler must NOT expose {forbidden_cmd}"
+        );
+    }
 }

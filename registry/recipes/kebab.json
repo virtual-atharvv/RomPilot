@@ -9,7 +9,7 @@
   ],
   "skus": [],
   "family": "one_plus_global",
-  "unlock_method": "fastboot_flashing_unlock",
+  "unlock_method": "fastboot_oem_unlock",
   "unlock_policy": {
     "kind": "allowed"
   },
@@ -71,6 +71,6 @@
     "experimental": true,
     "hardware_attested": false,
     "tested_units": 0,
-    "notes": "unsigned: owner signs offline | Retrieved 2026-12-18 UTC | Facts & primary sources: kebab variant 1 global models KB2000/KB2001/KB2003/KB2005 vs T-Mobile KB2007 exclusion (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/kebab_variant1.yml & https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/kebab_variant2.yml); Android 13/14 stock firmware requirement, `fastboot oem unlock`, dtbo+vbmeta additional partitions, recovery partition, and ab_copy_partitions copy-partitions-20261011-signed.zip prereq (https://wiki.lineageos.org/devices/kebab/install/variant1/); OnePlus official specs URL check (https://www.oneplus.com/global/8t/specs & https://www.oneplus.in/8t/specs); LineageOS 24.0 20261211 zip & partition SHA-256/byte sizes (https://download.lineageos.org/api/v2/devices/kebab/builds). Note: schema `1.0.0` `unlock_method` currently permits only `fastboot_flashing_unlock` or `motorola_oem_unlock_key`, so `fastboot oem unlock` is noted explicitly here until schema evolution; no copy-partitions or stock_restore SHA-256 hashes invented."
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-18 UTC | Facts & primary sources: kebab variant 1 global models KB2000/KB2001/KB2003/KB2005 vs T-Mobile KB2007 exclusion (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/kebab_variant1.yml & https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/kebab_variant2.yml); Android 13/14 stock firmware requirement, `fastboot oem unlock` (`unlock_method: fastboot_oem_unlock`), dtbo+vbmeta additional partitions, recovery partition, and ab_copy_partitions copy-partitions-20261011-signed.zip prereq (https://wiki.lineageos.org/devices/kebab/install/variant1/); OnePlus official specs URL check (https://www.oneplus.com/global/8t/specs & https://www.oneplus.in/8t/specs); LineageOS 24.0 20261211 zip & partition SHA-256/byte sizes (https://download.lineageos.org/api/v2/devices/kebab/builds). Note: no copy-partitions or stock_restore SHA-256 hashes invented."
   }
 }

@@ -86,11 +86,22 @@ pub enum TransportAction {
     FastbootOemGetUnlockData,
     FastbootOemUnlock,
     FastbootFlashPartition,
+    FastbootFlashVbmeta,
+    FastbootLogicalPartition,
     FastbootSetActive,
     FastbootRebootBootloader,
+    FastbootRebootFastboot,
     FastbootRebootRecovery,
     FastbootReboot,
     Other,
+}
+
+/// Typed dynamic partition operation executed in userspace `fastbootd` (S8, S11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LogicalPartitionOp {
+    Create,
+    Delete,
+    Resize,
 }
 
 /// External CLI tool invoked by the transport layer.
@@ -448,6 +459,42 @@ impl CommandSpec {
         })
     }
 
+    /// Builds a flagless `fastboot [-s <target>] oem unlock` specification (OnePlus Global; S7 never relocks).
+    ///
+    /// Intentionally NOT allowlisted in [`Self::validate_scout_safe`].
+    pub fn fastboot_oem_unlock_flagless(target: Option<&str>) -> Result<Self, TransportError> {
+        let mut args = Vec::with_capacity(4);
+        if let Some(serial) = target {
+            validate_target(serial)?;
+            args.push("-s".to_string());
+            args.push(serial.to_string());
+        }
+        args.push("oem".to_string());
+        args.push("unlock".to_string());
+        Ok(Self {
+            program: TransportProgram::Fastboot,
+            args,
+            read_only: false,
+        })
+    }
+
+    /// Builds a `fastboot [-s <target>] reboot fastboot` specification for userspace `fastbootd`.
+    pub fn fastboot_reboot_fastboot(target: Option<&str>) -> Result<Self, TransportError> {
+        let mut args = Vec::with_capacity(4);
+        if let Some(serial) = target {
+            validate_target(serial)?;
+            args.push("-s".to_string());
+            args.push(serial.to_string());
+        }
+        args.push("reboot".to_string());
+        args.push("fastboot".to_string());
+        Ok(Self {
+            program: TransportProgram::Fastboot,
+            args,
+            read_only: false,
+        })
+    }
+
     /// Builds a `fastboot [-s <target>] reboot recovery` specification.
     pub fn fastboot_reboot_recovery(target: Option<&str>) -> Result<Self, TransportError> {
         let mut args = Vec::with_capacity(4);
@@ -554,9 +601,118 @@ impl CommandSpec {
         })
     }
 
+    /// Builds a `fastboot [-s <target>] [--disable-verity] [--disable-verification] flash <vbmeta> <image_path>` specification.
+    ///
+    /// Validates `partition` (`vbmeta` or `vbmeta_*`), enforces S8 critical-partition checks, validates
+    /// `image_path`, and pushes `--disable-verity` / `--disable-verification` strictly when requested.
+    pub fn fastboot_flash_vbmeta(
+        target: Option<&str>,
+        partition: &str,
+        image_path: &str,
+        disable_verity: bool,
+        disable_verification: bool,
+        allow_critical_partition: bool,
+    ) -> Result<Self, TransportError> {
+        validate_partition_name(partition)?;
+        if is_critical_bootloader_or_modem_partition(partition) && !allow_critical_partition {
+            return Err(TransportError::CriticalPartitionBlocked(
+                partition.to_string(),
+            ));
+        }
+        if !is_vbmeta_partition(partition) {
+            return Err(TransportError::InvalidArgument(format!(
+                "vbmeta flash partition must be 'vbmeta' or 'vbmeta_*', got '{partition}'"
+            )));
+        }
+        validate_local_path_arg(image_path)?;
+        let mut args = Vec::with_capacity(7);
+        if let Some(serial) = target {
+            validate_target(serial)?;
+            args.push("-s".to_string());
+            args.push(serial.to_string());
+        }
+        if disable_verity {
+            args.push("--disable-verity".to_string());
+        }
+        if disable_verification {
+            args.push("--disable-verification".to_string());
+        }
+        args.push("flash".to_string());
+        args.push(partition.to_string());
+        args.push(image_path.to_string());
+        Ok(Self {
+            program: TransportProgram::Fastboot,
+            args,
+            read_only: false,
+        })
+    }
+
+    /// Builds a typed `fastbootd` dynamic partition command (`create`/`delete`/`resize-logical-partition`).
+    ///
+    /// Unconditionally refuses S8 critical partitions (`super`, `bootloader`, `modem`, etc.).
+    pub fn fastboot_logical_partition_op(
+        target: Option<&str>,
+        op: LogicalPartitionOp,
+        partition: &str,
+        size_bytes: Option<u64>,
+    ) -> Result<Self, TransportError> {
+        validate_partition_name(partition)?;
+        if is_critical_bootloader_or_modem_partition(partition) {
+            return Err(TransportError::CriticalPartitionBlocked(
+                partition.to_string(),
+            ));
+        }
+        let mut args = Vec::with_capacity(5);
+        if let Some(serial) = target {
+            validate_target(serial)?;
+            args.push("-s".to_string());
+            args.push(serial.to_string());
+        }
+        match (op, size_bytes) {
+            (LogicalPartitionOp::Create, Some(bytes)) if bytes > 0 => {
+                args.push("create-logical-partition".to_string());
+                args.push(partition.to_string());
+                args.push(bytes.to_string());
+            }
+            (LogicalPartitionOp::Resize, Some(bytes)) if bytes > 0 => {
+                args.push("resize-logical-partition".to_string());
+                args.push(partition.to_string());
+                args.push(bytes.to_string());
+            }
+            (LogicalPartitionOp::Create | LogicalPartitionOp::Resize, _) => {
+                return Err(TransportError::InvalidArgument(
+                    "create-logical-partition and resize-logical-partition require size_bytes > 0"
+                        .to_string(),
+                ));
+            }
+            (LogicalPartitionOp::Delete, None) => {
+                args.push("delete-logical-partition".to_string());
+                args.push(partition.to_string());
+            }
+            (LogicalPartitionOp::Delete, Some(_)) => {
+                return Err(TransportError::InvalidArgument(
+                    "delete-logical-partition must not supply size_bytes".to_string(),
+                ));
+            }
+        }
+        Ok(Self {
+            program: TransportProgram::Fastboot,
+            args,
+            read_only: false,
+        })
+    }
+
     /// Returns the typed [`TransportAction`] classification of this command specification.
     pub fn action_kind(&self) -> TransportAction {
         let refs: Vec<&str> = self.args.iter().map(String::as_str).collect();
+        if self.program == TransportProgram::Fastboot {
+            if let Some((_, saw_vbmeta_flag, part, _)) = parse_fastboot_flash_slice(&refs) {
+                if saw_vbmeta_flag || is_vbmeta_partition(part) {
+                    return TransportAction::FastbootFlashVbmeta;
+                }
+                return TransportAction::FastbootFlashPartition;
+            }
+        }
         match (self.program, refs.as_slice()) {
             (TransportProgram::Adb, ["devices"]) | (TransportProgram::Adb, ["devices", "-l"]) => {
                 TransportAction::AdbDevices
@@ -602,13 +758,19 @@ impl CommandSpec {
             | (TransportProgram::Fastboot, ["-s", _, "oem", "get_unlock_data"]) => {
                 TransportAction::FastbootOemGetUnlockData
             }
-            (TransportProgram::Fastboot, ["oem", "unlock", _])
+            (TransportProgram::Fastboot, ["oem", "unlock"])
+            | (TransportProgram::Fastboot, ["-s", _, "oem", "unlock"])
+            | (TransportProgram::Fastboot, ["oem", "unlock", _])
             | (TransportProgram::Fastboot, ["-s", _, "oem", "unlock", _]) => {
                 TransportAction::FastbootOemUnlock
             }
-            (TransportProgram::Fastboot, ["flash", _, _])
-            | (TransportProgram::Fastboot, ["-s", _, "flash", _, _]) => {
-                TransportAction::FastbootFlashPartition
+            (TransportProgram::Fastboot, ["create-logical-partition", _, _])
+            | (TransportProgram::Fastboot, ["-s", _, "create-logical-partition", _, _])
+            | (TransportProgram::Fastboot, ["resize-logical-partition", _, _])
+            | (TransportProgram::Fastboot, ["-s", _, "resize-logical-partition", _, _])
+            | (TransportProgram::Fastboot, ["delete-logical-partition", _])
+            | (TransportProgram::Fastboot, ["-s", _, "delete-logical-partition", _]) => {
+                TransportAction::FastbootLogicalPartition
             }
             (TransportProgram::Fastboot, ["set_active", _])
             | (TransportProgram::Fastboot, ["-s", _, "set_active", _]) => {
@@ -617,6 +779,10 @@ impl CommandSpec {
             (TransportProgram::Fastboot, ["reboot-bootloader"])
             | (TransportProgram::Fastboot, ["-s", _, "reboot-bootloader"]) => {
                 TransportAction::FastbootRebootBootloader
+            }
+            (TransportProgram::Fastboot, ["reboot", "fastboot"])
+            | (TransportProgram::Fastboot, ["-s", _, "reboot", "fastboot"]) => {
+                TransportAction::FastbootRebootFastboot
             }
             (TransportProgram::Fastboot, ["reboot", "recovery"])
             | (TransportProgram::Fastboot, ["-s", _, "reboot", "recovery"]) => {
@@ -640,14 +806,11 @@ impl CommandSpec {
 
     /// Returns `(target, partition, image_path)` if this is a `fastboot flash` command.
     pub fn fastboot_flash_args(&self) -> Option<(Option<&str>, &str, &str)> {
-        let refs: Vec<&str> = self.args.iter().map(String::as_str).collect();
-        match (self.program, refs.as_slice()) {
-            (TransportProgram::Fastboot, ["flash", part, img]) => Some((None, *part, *img)),
-            (TransportProgram::Fastboot, ["-s", target, "flash", part, img]) => {
-                Some((Some(*target), *part, *img))
-            }
-            _ => None,
+        if self.program != TransportProgram::Fastboot {
+            return None;
         }
+        let refs: Vec<&str> = self.args.iter().map(String::as_str).collect();
+        parse_fastboot_flash_slice(&refs).map(|(target, _, part, img)| (target, part, img))
     }
 
     /// Returns the requested slot (`"a"` or `"b"`) if this is a `fastboot set_active` command.
@@ -791,7 +954,9 @@ impl CommandSpec {
             }
             if matches!(
                 action,
-                TransportAction::FastbootFlashPartition | TransportAction::AdbSideload
+                TransportAction::FastbootFlashPartition
+                    | TransportAction::FastbootFlashVbmeta
+                    | TransportAction::AdbSideload
             ) && idx + 1 == self.args.len()
             {
                 let leaf = Path::new(arg)
@@ -1434,6 +1599,143 @@ pub fn is_critical_bootloader_or_modem_partition(partition: &str) -> bool {
     CRITICAL_PARTITIONS_S8.contains(&base)
 }
 
+fn is_vbmeta_partition(partition: &str) -> bool {
+    partition == "vbmeta" || partition.starts_with("vbmeta_")
+}
+
+fn parse_fastboot_flash_slice<'a>(
+    refs: &[&'a str],
+) -> Option<(Option<&'a str>, bool, &'a str, &'a str)> {
+    let (target, mut rest) = match refs {
+        ["-s", t, tail @ ..] => (Some(*t), tail),
+        _ => (None, refs),
+    };
+    let mut saw_vbmeta_flag = false;
+    while let Some((&head, tail)) = rest.split_first() {
+        if head == "--disable-verity" || head == "--disable-verification" {
+            saw_vbmeta_flag = true;
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+    let ["flash", after_flash @ ..] = rest else {
+        return None;
+    };
+    let mut tail = after_flash;
+    while let Some((&head, next_tail)) = tail.split_first() {
+        if head == "--disable-verity" || head == "--disable-verification" {
+            saw_vbmeta_flag = true;
+            tail = next_tail;
+        } else {
+            break;
+        }
+    }
+    match tail {
+        [part, img] => Some((target, saw_vbmeta_flag, *part, *img)),
+        _ => None,
+    }
+}
+
+const ALLOWED_UPDATE_INSTALLER_EXTENSIONS: &[&str] =
+    &["appimage", "deb", "rpm", "exe", "msi", "dmg"];
+
+fn validate_verified_update_installer_path(
+    staged_path: &Path,
+    consent_granted: bool,
+) -> Result<(), TransportError> {
+    if !consent_granted {
+        return Err(TransportError::InvalidArgument(
+            "explicit user confirmation is required before launching a staged update installer"
+                .to_string(),
+        ));
+    }
+    if staged_path.as_os_str().is_empty() || !staged_path.is_absolute() {
+        return Err(TransportError::InvalidArgument(
+            "staged update installer path must be an absolute path".to_string(),
+        ));
+    }
+    if staged_path
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(TransportError::InvalidArgument(
+            "staged update installer path must not contain '..' traversal segments".to_string(),
+        ));
+    }
+    let path_str = staged_path.to_str().ok_or_else(|| {
+        TransportError::InvalidArgument(
+            "staged update installer path must be valid UTF-8".to_string(),
+        )
+    })?;
+    validate_local_path_arg(path_str)?;
+
+    let ext = staged_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .ok_or_else(|| {
+            TransportError::InvalidArgument(
+                "staged update installer must have an approved OS installer extension".to_string(),
+            )
+        })?;
+    if !ALLOWED_UPDATE_INSTALLER_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(TransportError::InvalidArgument(format!(
+            "unsupported update installer extension '.{ext}'"
+        )));
+    }
+
+    let meta = std::fs::symlink_metadata(staged_path).map_err(|err| {
+        TransportError::SpawnFailed(format!(
+            "cannot inspect staged update installer '{}': {err}",
+            staged_path.display()
+        ))
+    })?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(TransportError::InvalidArgument(
+            "staged update installer must be a regular non-symlink file".to_string(),
+        ));
+    }
+
+    Ok(())
+}
+
+/// Launches a verified, user-consented OS installer package cleanly without invoking a shell.
+///
+/// Enforces explicit `consent_granted`, absolute non-symlink regular file path, and an allowlisted
+/// installer extension (`.AppImage`, `.deb`, `.rpm`, `.exe`, `.msi`, `.dmg`).
+pub fn launch_verified_update_installer(
+    staged_path: &Path,
+    consent_granted: bool,
+) -> Result<(), TransportError> {
+    validate_verified_update_installer_path(staged_path, consent_granted)?;
+
+    #[cfg(target_os = "macos")]
+    let opener = PathBuf::from("/usr/bin/open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = PathBuf::from("/usr/bin/xdg-open");
+    #[cfg(windows)]
+    let opener = {
+        let sys_root = std::env::var_os("SystemRoot")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let candidate = sys_root.join("explorer.exe");
+        std::fs::canonicalize(&candidate)
+            .map_err(|err| TransportError::SpawnFailed(format!("{}: {err}", candidate.display())))?
+    };
+
+    std::process::Command::new(&opener)
+        .arg(staged_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| TransportError::SpawnFailed(format!("{}: {err}", opener.display())))?;
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2043,5 +2345,287 @@ mod tests {
             .redacted_args
             .iter()
             .any(|a| a == "<STAGED:boot.img>"));
+    }
+
+    #[test]
+    fn phase_c_typed_fastbootd_vbmeta_logical_and_flagless_oem_unlock_work_cleanly() {
+        use super::LogicalPartitionOp;
+
+        // 1. fastboot reboot fastboot (userspace fastbootd)
+        let fb_fastbootd = CommandSpec::fastboot_reboot_fastboot(Some("USB123"))
+            .expect("reboot fastboot should succeed");
+        assert!(!fb_fastbootd.read_only);
+        assert_eq!(
+            fb_fastbootd.action_kind(),
+            TransportAction::FastbootRebootFastboot
+        );
+        assert_eq!(fb_fastbootd.args(), &["-s", "USB123", "reboot", "fastboot"]);
+        assert!(fb_fastbootd.validate_scout_safe().is_err());
+
+        // 2. fastboot_oem_unlock_flagless (OnePlus Global)
+        let op_unlock = CommandSpec::fastboot_oem_unlock_flagless(Some("OPUSB01"))
+            .expect("flagless oem unlock should succeed");
+        assert!(!op_unlock.read_only);
+        assert_eq!(op_unlock.action_kind(), TransportAction::FastbootOemUnlock);
+        assert_eq!(op_unlock.args(), &["-s", "OPUSB01", "oem", "unlock"]);
+        assert_eq!(
+            op_unlock.redacted_display_args(),
+            vec!["-s", "<TARGET>", "oem", "unlock"]
+        );
+        assert!(op_unlock.validate_scout_safe().is_err());
+
+        // 3. fastboot_flash_vbmeta validates partition/path and emits optional AVB flags only when requested
+        let vb_plain = CommandSpec::fastboot_flash_vbmeta(
+            None,
+            "vbmeta",
+            "/tmp/stage/vbmeta.img",
+            false,
+            false,
+            false,
+        )
+        .expect("plain vbmeta flash should succeed");
+        assert!(!vb_plain.read_only);
+        assert_eq!(vb_plain.action_kind(), TransportAction::FastbootFlashVbmeta);
+        assert_eq!(
+            vb_plain.args(),
+            &["flash", "vbmeta", "/tmp/stage/vbmeta.img"]
+        );
+        assert_eq!(
+            vb_plain.fastboot_flash_args(),
+            Some((None, "vbmeta", "/tmp/stage/vbmeta.img"))
+        );
+
+        let vb_flags = CommandSpec::fastboot_flash_vbmeta(
+            Some("USB123"),
+            "vbmeta_system_a",
+            "/home/alice/stage/vbmeta_system.img",
+            true,
+            true,
+            false,
+        )
+        .expect("flagged vbmeta_system_a flash should succeed");
+        assert_eq!(vb_flags.action_kind(), TransportAction::FastbootFlashVbmeta);
+        assert_eq!(
+            vb_flags.args(),
+            &[
+                "-s",
+                "USB123",
+                "--disable-verity",
+                "--disable-verification",
+                "flash",
+                "vbmeta_system_a",
+                "/home/alice/stage/vbmeta_system.img"
+            ]
+        );
+        assert_eq!(
+            vb_flags.fastboot_flash_args(),
+            Some((
+                Some("USB123"),
+                "vbmeta_system_a",
+                "/home/alice/stage/vbmeta_system.img"
+            ))
+        );
+        let vb_redacted = vb_flags.redacted_display_args();
+        assert!(!vb_redacted.iter().any(|a| a.contains("alice")));
+        assert!(vb_redacted
+            .iter()
+            .any(|a| a == "<STAGED:vbmeta_system.img>"));
+
+        assert!(matches!(
+            CommandSpec::fastboot_flash_vbmeta(None, "boot", "/tmp/boot.img", false, false, false),
+            Err(TransportError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            CommandSpec::fastboot_flash_vbmeta(
+                None,
+                "bootloader",
+                "/tmp/bootloader.img",
+                false,
+                false,
+                false
+            ),
+            Err(TransportError::CriticalPartitionBlocked(_))
+        ));
+
+        // 4. fastboot_logical_partition_op validates S8 and sizes strictly
+        let lp_create = CommandSpec::fastboot_logical_partition_op(
+            Some("USB123"),
+            LogicalPartitionOp::Create,
+            "system_a",
+            Some(2_147_483_648),
+        )
+        .expect("create system_a should succeed");
+        assert!(!lp_create.read_only);
+        assert_eq!(
+            lp_create.action_kind(),
+            TransportAction::FastbootLogicalPartition
+        );
+        assert_eq!(
+            lp_create.args(),
+            &[
+                "-s",
+                "USB123",
+                "create-logical-partition",
+                "system_a",
+                "2147483648"
+            ]
+        );
+
+        let lp_resize = CommandSpec::fastboot_logical_partition_op(
+            None,
+            LogicalPartitionOp::Resize,
+            "product_b",
+            Some(1024),
+        )
+        .expect("resize product_b should succeed");
+        assert_eq!(
+            lp_resize.action_kind(),
+            TransportAction::FastbootLogicalPartition
+        );
+        assert_eq!(
+            lp_resize.args(),
+            &["resize-logical-partition", "product_b", "1024"]
+        );
+
+        let lp_delete = CommandSpec::fastboot_logical_partition_op(
+            None,
+            LogicalPartitionOp::Delete,
+            "vendor_a",
+            None,
+        )
+        .expect("delete vendor_a should succeed");
+        assert_eq!(
+            lp_delete.action_kind(),
+            TransportAction::FastbootLogicalPartition
+        );
+        assert_eq!(lp_delete.args(), &["delete-logical-partition", "vendor_a"]);
+
+        // S8 critical partitions unconditionally refused for logical ops (including super/bootloader/modem)
+        for crit in ["super", "bootloader_a", "modem", "persist"] {
+            assert!(matches!(
+                CommandSpec::fastboot_logical_partition_op(
+                    None,
+                    LogicalPartitionOp::Create,
+                    crit,
+                    Some(1024)
+                ),
+                Err(TransportError::CriticalPartitionBlocked(_))
+            ));
+        }
+
+        // Size validation on Create/Resize/Delete
+        assert!(matches!(
+            CommandSpec::fastboot_logical_partition_op(
+                None,
+                LogicalPartitionOp::Create,
+                "system_a",
+                None
+            ),
+            Err(TransportError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            CommandSpec::fastboot_logical_partition_op(
+                None,
+                LogicalPartitionOp::Resize,
+                "system_a",
+                Some(0)
+            ),
+            Err(TransportError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            CommandSpec::fastboot_logical_partition_op(
+                None,
+                LogicalPartitionOp::Delete,
+                "system_a",
+                Some(1024)
+            ),
+            Err(TransportError::InvalidArgument(_))
+        ));
+    }
+
+    #[test]
+    fn launch_verified_update_installer_enforces_consent_regular_file_and_extension() {
+        use super::{launch_verified_update_installer, validate_verified_update_installer_path};
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!("rompilot-upd-launch-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp launch dir");
+
+        let appimage = dir.join("RomPilot_1.0.0_amd64.AppImage");
+        fs::write(&appimage, b"SIMULATED_APPIMAGE_PAYLOAD").expect("write appimage");
+
+        // 1. Missing consent fails closed.
+        assert!(matches!(
+            launch_verified_update_installer(&appimage, false),
+            Err(TransportError::InvalidArgument(_))
+        ));
+
+        // 2. Relative path and '..' traversal fail closed.
+        assert!(matches!(
+            launch_verified_update_installer(std::path::Path::new("RomPilot.AppImage"), true),
+            Err(TransportError::InvalidArgument(_))
+        ));
+        let traversal = dir.join("sub/../RomPilot_1.0.0_amd64.AppImage");
+        assert!(matches!(
+            launch_verified_update_installer(&traversal, true),
+            Err(TransportError::InvalidArgument(_))
+        ));
+
+        // 3. Disallowed / missing / compound-trick extensions fail closed (checks last extension).
+        for bad_name in [
+            "payload.sh",
+            "payload.AppImage.sh",
+            "payload.bin",
+            "payload",
+        ] {
+            let bad_path = dir.join(bad_name);
+            fs::write(&bad_path, b"not-an-installer").expect("write bad ext file");
+            assert!(
+                matches!(
+                    launch_verified_update_installer(&bad_path, true),
+                    Err(TransportError::InvalidArgument(_))
+                ),
+                "disallowed installer filename '{bad_name}' must fail closed"
+            );
+        }
+
+        // 4. Directory with .AppImage name fails closed.
+        let dir_trick = dir.join("fake.AppImage");
+        fs::create_dir_all(&dir_trick).expect("create dir trick");
+        assert!(matches!(
+            launch_verified_update_installer(&dir_trick, true),
+            Err(TransportError::InvalidArgument(_))
+        ));
+
+        // 5. Symlink pointing to valid .AppImage fails closed.
+        #[cfg(unix)]
+        {
+            let link = dir.join("symlink.AppImage");
+            std::os::unix::fs::symlink(&appimage, &link).expect("create symlink");
+            assert!(matches!(
+                launch_verified_update_installer(&link, true),
+                Err(TransportError::InvalidArgument(_))
+            ));
+        }
+
+        // 6. All supported OS installer extensions pass case-insensitive validation when consented.
+        for valid_name in [
+            "RomPilot_1.0.0_amd64.AppImage",
+            "RomPilot_1.0.0_amd64.deb",
+            "RomPilot_1.0.0_x86_64.rpm",
+            "RomPilot_1.0.0_x64-setup.exe",
+            "RomPilot_1.0.0_x64.msi",
+            "RomPilot_1.0.0_universal.DMG",
+        ] {
+            let valid_path = dir.join(valid_name);
+            fs::write(&valid_path, b"INSTALLER_BYTES").expect("write valid installer");
+            assert!(
+                validate_verified_update_installer_path(&valid_path, true).is_ok(),
+                "expected '{valid_name}' to pass path & extension validation"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

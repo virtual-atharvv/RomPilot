@@ -858,6 +858,7 @@ export function DeveloperSimScreen({
               <option value="pixel">Google Pixel</option>
               <option value="motorola">Motorola</option>
               <option value="one_plus_global">OnePlus Global</option>
+              <option value="xiaomi">Xiaomi (Global)</option>
             </select>
           </label>
           <label className="field-label" htmlFor="fleet-fault-select">
@@ -908,7 +909,7 @@ export function DeveloperSimScreen({
             onClick={handleRunFleetSuite}
             disabled={isFleetBusy || tauriCompiledWithoutSim}
           >
-            Run Full 3-Family Fleet Suite
+            {t(locale, 'fleetSuiteFourButton')}
           </button>
         </div>
         {fleetError && (

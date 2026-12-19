@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 concurrency:
   group: release-${{ github.ref }}
@@ -19,7 +20,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Tag must match app version and be on main
@@ -55,7 +56,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Linux dependencies
         if: runner.os == 'Linux'
@@ -63,7 +64,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -72,8 +73,7 @@ jobs:
           rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
           if [ "$RUNNER_OS" = "macOS" ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
 
-      # Pin third-party cache action to immutable commit SHA (# v2).
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # Run dependency install, tests, lints, and core build WITHOUT signing secrets in env.
       - name: Verify web, clippy, and Rust workspace without signing secrets
@@ -211,7 +211,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/signing-meta"
           echo "LINUX_PROVENANCE=true" > "$GITHUB_WORKSPACE/signing-meta/linux.env"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ runner.os }}
           path: |
@@ -223,37 +223,113 @@ jobs:
             target/**/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signing-meta-${{ runner.os }}
           path: signing-meta/*.env
           if-no-files-found: error
 
-  publish:
-    needs: build
+  android-scout:
+    needs: verify
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0"
+
+      - name: Run Android Scout (CanIFlash) JDK tests without secrets
+        run: ./apps/android-scout/test.sh
+
+      # Keystore credentials scoped strictly to this isolated APK build & sign step.
+      - name: Build and sign Android Scout APK
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          REQUIRE_SIGNED_RELEASE: ${{ vars.REQUIRE_SIGNED_RELEASE }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          mkdir -p android-dist signing-meta
+          ks_tmp="${RUNNER_TEMP:-/tmp}/android-release.keystore"
+          trap 'rm -f "$ks_tmp"' EXIT
+
+          has_ks=0; has_pass=0; any_other=0
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] || has_ks=1
+          [ -z "$ANDROID_KEYSTORE_PASS" ] || has_pass=1
+          if [ -n "$ANDROID_KEYSTORE_PASS" ] || [ -n "$ANDROID_KEY_ALIAS" ] || [ -n "$ANDROID_KEY_PASS" ]; then
+            any_other=1
+          fi
+
+          if [ "$has_ks" -eq 0 ] && [ "$any_other" -eq 1 ]; then
+            echo "::error::Partial Android keystore env vars set without ANDROID_KEYSTORE_BASE64; failing closed."
+            exit 1
+          fi
+          if [ "$has_ks" -eq 1 ] && [ "$has_pass" -eq 0 ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 set without ANDROID_KEYSTORE_PASS; failing closed."
+            exit 1
+          fi
+          if [ "$REQUIRE_SIGNED_RELEASE" = "true" ] && [ "$has_ks" -eq 0 ]; then
+            echo "::error::REQUIRE_SIGNED_RELEASE=true but ANDROID_KEYSTORE_BASE64 is missing."
+            exit 1
+          fi
+
+          if [ "$has_ks" -eq 1 ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$ks_tmp"
+            chmod 0600 "$ks_tmp"
+            export ANDROID_KEYSTORE_PATH="$ks_tmp"
+            ./apps/android-scout/build.sh
+            echo "ANDROID_SCOUT_SIGNED=true" > signing-meta/android.env
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 absent; building debug-signed CanIFlash APK for draft release."
+            unset ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASS ANDROID_KEY_ALIAS ANDROID_KEY_PASS
+            ./apps/android-scout/build.sh
+            echo "ANDROID_SCOUT_SIGNED=false" > signing-meta/android.env
+          fi
+          cp apps/android-scout/build/caniflash.apk "android-dist/RomPilot-${TAG_NAME#v}-android-scout.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-android-scout
+          path: android-dist/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signing-meta-android-scout
+          path: signing-meta/android.env
+          if-no-files-found: error
+
+  prepare_draft:
+    needs: [build, android-scout]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
           path: downloaded
           merge-multiple: true
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: signing-meta-*
           path: signing-meta
           merge-multiple: true
-      - name: Flatten, check collisions, and checksum
+
+      - name: Flatten release artifacts and resolve version
+        id: meta
         env:
-          REQUIRE_SIGNED_RELEASE: ${{ vars.REQUIRE_SIGNED_RELEASE }}
-          RELEASE_SIGNING_KEY: ${{ secrets.ROMPILOT_RELEASE_SIGNING_KEY }}
+          TAG_NAME: ${{ github.ref_name }}
         run: |
           mkdir -p dist
           while IFS= read -r -d '' f; do
@@ -262,14 +338,51 @@ jobs:
             [ ! -e "$dest" ] || { echo "::error::Duplicate release artifact basename $base ($f)"; exit 1; }
             cp "$f" "$dest"
           done < <(find downloaded -type f -print0)
+          echo "version=${TAG_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate CycloneDX JSON SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/RomPilot-${{ steps.meta.outputs.version }}-sbom.cdx.json
+          upload-artifact: false
+
+      - name: Generate SPDX JSON SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/RomPilot-${{ steps.meta.outputs.version }}-sbom.spdx.json
+          upload-artifact: false
+
+      - name: Generate package manifests, compute SHA256SUMS, and sign checksums
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          REQUIRE_SIGNED_RELEASE: ${{ vars.REQUIRE_SIGNED_RELEASE }}
+          RELEASE_SIGNING_KEY: ${{ secrets.ROMPILOT_RELEASE_SIGNING_KEY }}
+        run: |
+          ver="${TAG_NAME#v}"
           (cd dist && sha256sum -- * > SHA256SUMS)
+          pkg_dir="${RUNNER_TEMP:-/tmp}/pkg-manifests"
+          rm -rf "$pkg_dir"
+          python3 -B scripts/generate_package_manifests.py \
+            --version "$ver" \
+            --checksums dist/SHA256SUMS \
+            --repo "$GH_REPO" \
+            --out-dir "$pkg_dir"
+          tar -czf "dist/RomPilot-${ver}-package-manifests.tar.gz" -C "$pkg_dir" .
+          rm -f dist/SHA256SUMS
+          (cd dist && sha256sum -- * > SHA256SUMS)
+
           if [ -n "$RELEASE_SIGNING_KEY" ]; then
             key_file="${RUNNER_TEMP:-/tmp}/release-signing.pem"
+            trap 'rm -f "$key_file"' EXIT
             printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key_file"
             chmod 600 "$key_file"
             openssl pkeyutl -sign -rawin -inkey "$key_file" -in dist/SHA256SUMS -out dist/SHA256SUMS.sig
             openssl pkey -in "$key_file" -pubout -out dist/ROMPILOT-RELEASE-PUBKEY.pem
-            rm -f "$key_file"
           elif [ "$REQUIRE_SIGNED_RELEASE" = "true" ]; then
             echo "::error::REQUIRE_SIGNED_RELEASE=true but ROMPILOT_RELEASE_SIGNING_KEY secret is missing."
             exit 1
@@ -277,10 +390,12 @@ jobs:
             echo "::warning::ROMPILOT_RELEASE_SIGNING_KEY absent; SHA256SUMS relies on GitHub build provenance attestation only."
           fi
           cat dist/SHA256SUMS
-      - uses: actions/attest-build-provenance@v4
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
-      - name: Publish tagged release
+
+      - name: Upload draft release for 1-approver review
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -296,11 +411,9 @@ jobs:
 
           if [[ "$TAG_NAME" == *-* ]]; then
             IS_PRERELEASE="true"
-            LATEST_FLAG="false"
             RELEASE_TITLE="RomPilot $TAG_NAME (Pre-release)"
           else
             IS_PRERELEASE="false"
-            LATEST_FLAG="true"
             RELEASE_TITLE="RomPilot $TAG_NAME"
           fi
 
@@ -319,20 +432,60 @@ jobs:
           if gh release view "$TAG_NAME" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" dist/* --repo "$GH_REPO" --clobber
             gh release edit "$TAG_NAME" --repo "$GH_REPO" \
-              --draft=false \
+              --draft=true \
               --prerelease="$IS_PRERELEASE" \
-              --latest="$LATEST_FLAG" \
               --title "$RELEASE_TITLE" \
               --notes-file "$notes_file"
           else
             gh release create "$TAG_NAME" dist/* \
               --repo "$GH_REPO" \
               --verify-tag \
+              --draft \
               --prerelease="$IS_PRERELEASE" \
-              --latest="$LATEST_FLAG" \
               --title "$RELEASE_TITLE" \
               --notes-file "$notes_file"
           fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Requires 1 human approver configured on the `release-approval` GitHub Actions environment.
+  publish_release:
+    needs: [verify, build, android-scout, prepare_draft]
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Publish approved draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG_NAME" == *-* ]]; then
+            IS_PRERELEASE="true"
+            LATEST_FLAG="false"
+          else
+            IS_PRERELEASE="false"
+            LATEST_FLAG="true"
+          fi
+          gh release view "$TAG_NAME" --repo "$GH_REPO" >/dev/null
+          gh release edit "$TAG_NAME" --repo "$GH_REPO" \
+            --draft=false \
+            --prerelease="$IS_PRERELEASE" \
+            --latest="$LATEST_FLAG"
+
       - name: Send release summary to Telegram
         continue-on-error: true
         env:

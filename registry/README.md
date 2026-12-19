@@ -12,7 +12,11 @@ This directory defines the curated, signed device recipe format consumed by [`cr
 
 ## Files
 
-- [`recipe.schema.json`](recipe.schema.json) — JSON Schema (draft-07) describing the frozen `1.0.0` `DeviceRecipe` contract (`format_version` `1.x.y` or omitted for `v0.x` backwards compatibility; `2.x+` or breaking schema changes fail closed).
+- [`recipe.schema.json`](recipe.schema.json) — JSON Schema (draft-07) describing the frozen `1.0.0` `DeviceRecipe` contract (`format_version` `1.x.y` or omitted for `v0.x` backwards compatibility; `2.x+` or breaking schema changes fail closed; `"additionalProperties": false`).
+- [`brand-policy.schema.json`](brand-policy.schema.json) — JSON Schema (draft-07) describing `1.0.0` `BrandUnlockPolicy` records with per-fact `https://` + `YYYY-MM-DD` provenance (`"additionalProperties": false`, ADR [`0012`](../docs/adr/0012-brand-unlock-policy-and-provenance-schema.md)).
+- [`recipes/`](recipes/README.md) — Unsigned `experimental: true` per-device draft recipes (`<codename>.json`) governed by [`recipes/REVIEW_CHECKLIST.md`](recipes/REVIEW_CHECKLIST.md).
+- [`brands/`](brands/) — Primary-source brand unlock-policy records (`<brand>.json`, e.g., `samsung.json`, `xiaomi.json`, `huawei.json`, `vivo.json`, `asus.json`).
+- [`../scripts/validate_registry.py`](../scripts/validate_registry.py) — Zero-dependency CI validator for all `recipes/*.json` and `brands/*.json` files (schemas, S8 critical partitions, S11 shell-token rejection, `experimental: true` default, and provenance).
 
 > **v1.0 GA Stable Registry Contract:**
 > - **Wire envelope (`rompilot.registry.v1`):** Ed25519 signature over length-prefixed canonical metadata + `recipes_json` is verified *before* untrusted recipe JSON is parsed (`SignatureStatus::Verified` cannot be deserialized).

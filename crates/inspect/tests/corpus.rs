@@ -923,3 +923,97 @@ fn fuzz_byte_mutations_and_malformed_containers_never_panic_and_refuse_safely() 
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fuzz_seed_corpora_offline_regression_never_panic_and_enforce_fail_closed() {
+    use inspect::fastboot::evaluate_android_info;
+    use inspect::ota::evaluate_ota_metadata;
+    use std::path::Path;
+
+    let dev = bluejay_profile();
+    let corpus_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus");
+    let temp_dir = test_temp_dir("fuzz-seeds");
+
+    let list_seeds = |subdir: &str| -> Vec<(String, Vec<u8>)> {
+        let dir = corpus_root.join(subdir);
+        let mut entries: Vec<(String, Vec<u8>)> = fs::read_dir(&dir)
+            .unwrap_or_else(|err| panic!("missing seed dir {}: {err}", dir.display()))
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_file())
+            .map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let bytes = fs::read(e.path()).expect("read seed bytes");
+                (name, bytes)
+            })
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        assert!(
+            entries.len() >= 2,
+            "expected >= 2 seeds in {}",
+            dir.display()
+        );
+        entries
+    };
+
+    // 1. inspect_zip seeds + byte mutations
+    for (name, bytes) in list_seeds("inspect_zip") {
+        let staged_path = temp_dir.join(&name);
+        fs::write(&staged_path, &bytes).expect("write seed zip");
+        let report = inspect_staged_file(
+            &staged_path,
+            "<SEED>.zip",
+            &InspectRequest {
+                staged_sha256: Sha256::digest_hex(&bytes),
+                staged_bytes: bytes.len() as u64,
+                file_extension_hint: Some("zip".to_string()),
+                profile: dev.clone(),
+                paired_rom: None,
+                registry_match: None,
+                official_source_match: None,
+                limits: InspectLimits::default(),
+            },
+        )
+        .expect("seed zip inspection must not error");
+        assert!(!report.may_flash_guided, "seed {name} must stay <= L1");
+        if name.starts_with("hostile_") {
+            assert_eq!(report.trust_level, TrustLevel::L0Refused, "{name}");
+        }
+    }
+
+    // 2. inspect_ota seeds
+    for (name, bytes) in list_seeds("inspect_ota") {
+        let text = String::from_utf8_lossy(&bytes);
+        let (meta, props) = match text.split_once("\n---\n") {
+            Some((m, p)) => (m, Some(p)),
+            None => (text.as_ref(), None),
+        };
+        let eval = evaluate_ota_metadata(&dev, meta, props, true, false);
+        if name.starts_with("valid_") {
+            assert!(eval.matches_device && eval.rollback_ok, "{name}");
+        } else if name.starts_with("hostile_") {
+            assert!(!eval.matches_device || !eval.rollback_ok, "{name}");
+        }
+    }
+
+    // 3. inspect_payload_props seeds
+    let valid_ota_meta =
+        "pre-device=bluejay\npost-build=lineage/bluejay:15\npost-security-patch-level=2026-06-01\npost-timestamp=1780000000\nota-type=AB\n";
+    for (name, bytes) in list_seeds("inspect_payload_props") {
+        let props = String::from_utf8_lossy(&bytes);
+        let eval = evaluate_ota_metadata(&dev, valid_ota_meta, Some(props.as_ref()), true, false);
+        assert!(eval.matches_device, "{name}");
+    }
+
+    // 4. inspect_android_info seeds
+    for (name, bytes) in list_seeds("inspect_android_info") {
+        let text = String::from_utf8_lossy(&bytes);
+        let eval = evaluate_android_info(&dev, text.as_ref());
+        if name.starts_with("valid_") {
+            assert!(eval.matches_all_requirements, "{name}");
+        } else if name.starts_with("hostile_") {
+            assert!(!eval.matches_all_requirements, "{name}");
+        }
+    }
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}

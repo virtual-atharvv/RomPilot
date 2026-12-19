@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { FirstRunWizard } from './components/FirstRunWizard';
 import {
   ActivityIcon,
   CheckCircleIcon,
@@ -57,6 +58,8 @@ export default function App() {
     defaultPreviewPlatformToolsStatus,
   );
   const [scanResult, setScanResult] = useState<ScoutScanViewState | null>(null);
+  const [phoneConnected, setPhoneConnected] = useState(false);
+  const [wizardCollapsed, setWizardCollapsed] = useState(false);
   const [oracleView, setOracleView] = useState<OracleViewState | null>(null);
   const [bundleJsonInput, setBundleJsonInput] = useState('');
   const [verifyingKeyInput, setVerifyingKeyInput] = useState('');
@@ -93,6 +96,7 @@ export default function App() {
 
   function clearTransientState() {
     setScanResult(null);
+    setPhoneConnected(false);
     setOracleView(null);
     setSensitiveTokens([]);
     setDropCheckPrefill(null);
@@ -252,12 +256,12 @@ export default function App() {
         </div>
 
         <div className="topbar-telemetry">
-          <span className="badge">v0.0.1 Pre-Alpha</span>
-          <span className="badge">Read-Only USB / Wi-Fi ADB &amp; Fastboot Probe</span>
+          <span className="badge">{t(locale, 'topbarPreAlphaBadge')}</span>
+          <span className="badge">{t(locale, 'topbarProbeBadge')}</span>
           <span className={runtimeInfo.real_flash_enabled ? 'badge badge-warn' : 'badge badge-warn'}>
             {runtimeInfo.real_flash_enabled
-              ? 'Test Flash Build (test-flash)'
-              : 'Flashing Not Implemented Yet'}
+              ? t(locale, 'topbarFlashTestBadge')
+              : t(locale, 'topbarFlashDisabledBadge')}
           </span>
           <span className={scannedProfile ? 'pill pill-safe' : 'pill'}>
             <span className={scannedProfile ? 'live-dot live-dot-active' : 'live-dot'} />
@@ -273,7 +277,7 @@ export default function App() {
         <nav
           className="workspace-nav"
           role="tablist"
-          aria-label="RomPilot Workspace Navigation"
+          aria-label={t(locale, 'workspaceNavLabel')}
           onKeyDown={handleTabListKeyDown}
         >
           {workspaceTabs.map((tab) => {
@@ -309,6 +313,17 @@ export default function App() {
         </nav>
       </header>
 
+      <FirstRunWizard
+        locale={locale}
+        toolsInstalled={toolsStatus.installed}
+        phoneConnected={phoneConnected}
+        scanCompleted={Boolean(scanResult)}
+        verdictCompleted={Boolean(oracleView || latestInspection)}
+        isCollapsed={wizardCollapsed}
+        onToggleCollapse={setWizardCollapsed}
+        onNavigateTab={setActiveTab}
+      />
+
       <PlatformToolsBanner
         locale={locale}
         runtimeInfo={runtimeInfo}
@@ -329,6 +344,7 @@ export default function App() {
           scanResult={scanResult}
           onScanResultChange={handleScanResultChange}
           onSensitiveTokensChange={setSensitiveTokens}
+          onDeviceConnectedChange={setPhoneConnected}
           onNavigateTab={setActiveTab}
         />
       </div>

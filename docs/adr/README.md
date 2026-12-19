@@ -15,4 +15,6 @@ This directory records key architectural and licensing decisions for RomPilot. S
 | D-009 | Audited Ed25519/SHA-256, compiled-in pinned keys, licensed platform-tools, & release isolation | Accepted | [0009-stabilize-audited-crypto-pinned-keys-and-platform-tools.md](./0009-stabilize-audited-crypto-pinned-keys-and-platform-tools.md) |
 | D-010 | Discovery over USB or Wi-Fi; flashing over USB only | Accepted (amends D-001) | [0010-wired-usb-and-wifi-discovery-usb-only-flashing.md](./0010-wired-usb-and-wifi-discovery-usb-only-flashing.md) |
 | D-011 | Drop-and-check trust levels (L3/L2/L1/L0) and expert lane | Accepted (amends S3) | [0011-drop-and-check-trust-levels-and-expert-lane.md](./0011-drop-and-check-trust-levels-and-expert-lane.md) |
-| D-012 | Brand-level unlock policy and per-fact provenance schema extension | Proposed | [0012-brand-unlock-policy-and-provenance-schema.md](./0012-brand-unlock-policy-and-provenance-schema.md) |
+| D-012 | Brand-level unlock policy and per-fact provenance schema extension | Accepted | [0012-brand-unlock-policy-and-provenance-schema.md](./0012-brand-unlock-policy-and-provenance-schema.md) |
+| D-013 | Custom signed auto-updater flow and active-flash mutual-exclusion lock | Accepted | [0013-custom-updater-flow-and-flash-lock.md](./0013-custom-updater-flow-and-flash-lock.md) |
+| D-014 | LineageOS wiki licensing boundary, Android Scout distribution, and pre-1.0 owner gates | Accepted | [0014-lineage-wiki-licence-and-scout-distribution.md](./0014-lineage-wiki-licence-and-scout-distribution.md) |

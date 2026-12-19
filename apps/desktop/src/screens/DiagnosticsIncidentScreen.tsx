@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ActivityIcon } from '../components/Icons';
-import { t, type UiLocale } from '../i18n';
+import { formatI18n, t, type UiLocale } from '../i18n';
 import {
   buildOfflinePreviewDiagnostics,
   buildOfflinePreviewIncidentTriage,
@@ -18,6 +18,7 @@ import type {
   IncidentSeverity,
   IncidentTriageReport,
   IncidentTriageRequest,
+  LatestStep5IncidentContextDto,
   LocalCheckMetrics,
   OptInDiagnosticsDto,
   OracleViewState,
@@ -53,6 +54,11 @@ export function DiagnosticsIncidentScreen({
   const [incidentCodename, setIncidentCodename] = useState('unknown-device');
   const [incidentStep, setIncidentStep] = useState('verify_boot');
   const [incidentSymptom, setIncidentSymptom] = useState('');
+  const [incidentPrevFirmware, setIncidentPrevFirmware] = useState('');
+  const [incidentDeviceState, setIncidentDeviceState] = useState('');
+  const [incidentJournalEntries, setIncidentJournalEntries] = useState<string[]>([]);
+  const [isPrefillingIncident, setIsPrefillingIncident] = useState(false);
+  const [incidentPrefillNote, setIncidentPrefillNote] = useState<string | null>(null);
   const [incidentReport, setIncidentReport] = useState<IncidentTriageReport | null>(null);
   const [incidentError, setIncidentError] = useState<string | null>(null);
   const [incidentStatus, setIncidentStatus] = useState<string | null>(null);
@@ -122,9 +128,7 @@ export function DiagnosticsIncidentScreen({
     setDiagStatus(null);
     if (!diagOptInConsent) {
       setDiagBundleDto(null);
-      setDiagError(
-        'Opt-in consent is OFF by default. Enable explicit consent above before generating an offline diagnostics bundle.',
-      );
+      setDiagError(t(locale, 'diagOptInConsentRequired'));
       return;
     }
     setIsDiagBusy(true);
@@ -165,6 +169,72 @@ export function DiagnosticsIncidentScreen({
     }
   }
 
+  async function handlePrefillFlashFailureBundle() {
+    setIncidentError(null);
+    setIncidentPrefillNote(null);
+    const scanned = scanResult?.data.report.profile;
+    const matchedFamily = oracleView?.dto.assessment.device_family;
+    if (
+      matchedFamily === 'pixel' ||
+      matchedFamily === 'motorola' ||
+      matchedFamily === 'one_plus_global' ||
+      matchedFamily === 'xiaomi'
+    ) {
+      setIncidentFamily(matchedFamily);
+    }
+
+    if (!hasTauriRuntime()) {
+      if (scanned) {
+        setIncidentCodename(scanned.codename);
+        const fw = [scanned.android_version, scanned.security_patch].filter(Boolean).join(' / ');
+        if (fw) setIncidentPrevFirmware(fw);
+        setIncidentDeviceState(scanned.transport_mode);
+      }
+      setIncidentPrefillNote(t(locale, 'incidentPrefillNoneStatus'));
+      return;
+    }
+
+    setIsPrefillingIncident(true);
+    try {
+      const ctx = await invoke<LatestStep5IncidentContextDto>('get_latest_step5_incident_context');
+      if (ctx.found) {
+        if (ctx.codename) setIncidentCodename(ctx.codename);
+        else if (scanned?.codename) setIncidentCodename(scanned.codename);
+        if (ctx.previous_firmware_version) {
+          setIncidentPrevFirmware(ctx.previous_firmware_version);
+        }
+        if (ctx.failing_step) setIncidentStep(ctx.failing_step);
+        setIncidentJournalEntries(ctx.journal_entries_redacted);
+        if (!incidentSymptom.trim() && (ctx.failing_step || ctx.operation_kind)) {
+          setIncidentSymptom(
+            `Step 5 (${ctx.operation_kind ?? 'flash'}) stopped at '${ctx.failing_step ?? 'unknown'}'.`,
+          );
+        }
+        if (scanned) {
+          setIncidentDeviceState(scanned.transport_mode);
+        }
+        setIncidentPrefillNote(
+          formatI18n(locale, 'incidentPrefilledStatus', {
+            source: ctx.journal_file_label ?? 'step5-progress',
+          }),
+        );
+      } else {
+        if (scanned) {
+          setIncidentCodename(scanned.codename);
+          const fw = [scanned.android_version, scanned.security_patch].filter(Boolean).join(' / ');
+          if (fw) setIncidentPrevFirmware(fw);
+          setIncidentDeviceState(scanned.transport_mode);
+        }
+        setIncidentJournalEntries([]);
+        setIncidentPrefillNote(t(locale, 'incidentPrefillNoneStatus'));
+      }
+    } catch (error: unknown) {
+      setIncidentError(`Could not read Step 5 context: ${toErrorMessage(error)}`);
+    } finally {
+      setIsPrefillingIncident(false);
+    }
+  }
+
   async function handleBuildIncidentReport() {
     setIncidentStatus(null);
     if (!incidentOptInConsent) {
@@ -188,6 +258,9 @@ export function DiagnosticsIncidentScreen({
         incidentSymptom.trim() ||
         'Device stopped during verification step; no writes attempted.',
       sensitive_tokens: sensitiveTokens,
+      previous_firmware_version: incidentPrevFirmware.trim() || null,
+      device_state: incidentDeviceState.trim() || null,
+      journal_entries_redacted: incidentJournalEntries,
     };
     if (!hasTauriRuntime()) {
       setIncidentReport(buildOfflinePreviewIncidentTriage(request));
@@ -215,12 +288,8 @@ export function DiagnosticsIncidentScreen({
       </h2>
 
       <div className="panel-block">
-        <h3>Offline Opt-In Diagnostics Bundle (OFF by Default)</h3>
-        <p className="panel-hint">
-          Disabled by default and strictly offline (never uploaded automatically). Scrubs serials,
-          IMEIs, MACs, IPs, unlock keys, passcodes, and OS user paths before preview or manual
-          export.
-        </p>
+        <h3>{t(locale, 'diagBundleHeading')}</h3>
+        <p className="panel-hint">{t(locale, 'diagBundleDescription')}</p>
         <label
           className="notice notice-preview"
           style={{ display: 'flex', gap: '0.55rem', alignItems: 'center', cursor: 'pointer' }}
@@ -239,7 +308,7 @@ export function DiagnosticsIncidentScreen({
               }
             }}
           />
-          <span>I opt in to generate an offline redacted diagnostics bundle (no auto-upload)</span>
+          <span>{t(locale, 'diagOptInLabel')}</span>
         </label>
 
         <div className="actions-row" style={{ marginTop: '0.65rem' }}>
@@ -249,7 +318,7 @@ export function DiagnosticsIncidentScreen({
             disabled={isDiagBusy}
             onClick={() => void handlePreviewDiagnostics()}
           >
-            {isDiagBusy ? 'Building Bundle...' : 'Preview Opt-In Diagnostics Bundle'}
+            {isDiagBusy ? t(locale, 'diagBuildingButton') : t(locale, 'diagPreviewButton')}
           </button>
         </div>
 
@@ -263,7 +332,15 @@ export function DiagnosticsIncidentScreen({
           <div style={{ marginTop: '0.75rem' }}>
             <div className="pills-row">
               <span className="pill">
-                offline_only: {diagBundleDto.bundle.offline_only ? 'Yes' : 'No'}
+                {formatI18n(locale, 'diagOfflineOnlyPill', {
+                  value: diagBundleDto.bundle.offline_only
+                    ? locale === 'hi'
+                      ? 'हाँ'
+                      : 'Yes'
+                    : locale === 'hi'
+                      ? 'नहीं'
+                      : 'No',
+                })}
               </span>
               <span className="pill">
                 auto_upload: {diagBundleDto.bundle.auto_upload ? 'Yes' : 'No'}
@@ -286,7 +363,7 @@ export function DiagnosticsIncidentScreen({
                   )
                 }
               >
-                Download Diagnostics JSON
+                {t(locale, 'diagDownloadJsonButton')}
               </button>
               <button
                 type="button"
@@ -300,7 +377,7 @@ export function DiagnosticsIncidentScreen({
                   )
                 }
               >
-                Download Diagnostics Markdown
+                {t(locale, 'diagDownloadMarkdownButton')}
               </button>
               <button
                 type="button"
@@ -313,7 +390,7 @@ export function DiagnosticsIncidentScreen({
                   )
                 }
               >
-                Copy Diagnostics
+                {t(locale, 'diagCopyButton')}
               </button>
             </div>
             {diagStatus && <p className="panel-hint">{diagStatus}</p>}
@@ -331,7 +408,7 @@ export function DiagnosticsIncidentScreen({
                 className={diagTab === 'json' ? 'mode-button mode-button-active' : 'mode-button'}
                 onClick={() => setDiagTab('json')}
               >
-                Diagnostics JSON
+                {t(locale, 'diagTabJson')}
               </button>
               <button
                 type="button"
@@ -342,7 +419,7 @@ export function DiagnosticsIncidentScreen({
                 }
                 onClick={() => setDiagTab('markdown')}
               >
-                Diagnostics Markdown
+                {t(locale, 'diagTabMarkdown')}
               </button>
             </div>
 
@@ -354,8 +431,25 @@ export function DiagnosticsIncidentScreen({
       </div>
 
       <div className="panel-block" style={{ marginTop: '1rem' }}>
-        <h3>{t(locale, 'incidentPlaybookHeading')}</h3>
+        <div className="section-header-row">
+          <h3>{t(locale, 'incidentPlaybookHeading')}</h3>
+          <button
+            type="button"
+            className="secondary-button button-sm"
+            disabled={isPrefillingIncident}
+            onClick={() => void handlePrefillFlashFailureBundle()}
+          >
+            {isPrefillingIncident
+              ? t(locale, 'incidentPrefillingButton')
+              : t(locale, 'incidentPrefillButton')}
+          </button>
+        </div>
         <p className="notice notice-live">{t(locale, 'incidentEmergencyRulesNotice')}</p>
+        {incidentPrefillNote && (
+          <p className="notice notice-tauri" style={{ marginTop: '0.55rem' }}>
+            {incidentPrefillNote}
+          </p>
+        )}
 
         <div className="oracle-grid" style={{ marginTop: '0.75rem' }}>
           <label className="field-label" htmlFor="incident-severity-select">
@@ -383,6 +477,7 @@ export function DiagnosticsIncidentScreen({
               <option value="pixel">Google Pixel</option>
               <option value="motorola">Motorola</option>
               <option value="one_plus_global">OnePlus Global</option>
+              <option value="xiaomi">Xiaomi (Global)</option>
             </select>
           </label>
 
@@ -407,6 +502,36 @@ export function DiagnosticsIncidentScreen({
               onChange={(e) => setIncidentStep(e.target.value)}
             />
           </label>
+
+          <label className="field-label" htmlFor="incident-prev-firmware-input">
+            {t(locale, 'incidentPrevFirmwareLabel')}
+            <input
+              id="incident-prev-firmware-input"
+              type="text"
+              className="text-input"
+              value={incidentPrevFirmware}
+              placeholder={t(locale, 'incidentPrevFirmwarePlaceholder')}
+              onChange={(e) => setIncidentPrevFirmware(e.target.value)}
+            />
+          </label>
+
+          <label className="field-label" htmlFor="incident-device-state-select">
+            {t(locale, 'incidentDeviceStateLabel')}
+            <select
+              id="incident-device-state-select"
+              className="text-input"
+              value={incidentDeviceState}
+              onChange={(e) => setIncidentDeviceState(e.target.value)}
+            >
+              <option value="">Unknown / Not Connected</option>
+              <option value="Fastboot / bootloader">Fastboot / bootloader</option>
+              <option value="Recovery">Recovery</option>
+              <option value="Boot loop">Boot loop</option>
+              <option value="Black screen">Black screen</option>
+              <option value="Boots with problems">Boots with problems</option>
+              <option value="UsbAdb">ADB online (USB)</option>
+            </select>
+          </label>
         </div>
 
         <label
@@ -424,6 +549,27 @@ export function DiagnosticsIncidentScreen({
             onChange={(e) => setIncidentSymptom(e.target.value)}
           />
         </label>
+
+        <div className="subblock" style={{ marginTop: '0.65rem' }}>
+          <p style={{ margin: '0 0 0.35rem', fontWeight: 600, fontSize: '0.86rem' }}>
+            {formatI18n(locale, 'incidentJournalPreviewHeading', {
+              count: incidentJournalEntries.length,
+            })}
+          </p>
+          {incidentJournalEntries.length === 0 ? (
+            <p className="panel-hint" style={{ margin: 0 }}>
+              {t(locale, 'incidentJournalEmpty')}
+            </p>
+          ) : (
+            <ul className="evidence-list" style={{ margin: 0 }}>
+              {incidentJournalEntries.map((line, idx) => (
+                <li key={`${idx}-${line}`}>
+                  <code>{line}</code>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         <label
           className="notice notice-preview"

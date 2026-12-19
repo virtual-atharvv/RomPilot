@@ -614,7 +614,14 @@ fn extract_platform_tools_zip(file: File, staging_root: &Path) -> Result<(), Vau
         let mut entry = archive.by_index(idx).map_err(|err| {
             VaultError::UnsafeArchiveEntry(format!("zip entry {idx} unreadable: {err}"))
         })?;
-        let raw_name = entry.name().to_string();
+        let raw_name = entry
+            .name()
+            .map_err(|err| {
+                VaultError::UnsafeArchiveEntry(format!(
+                    "zip entry {idx} has invalid name encoding: {err}"
+                ))
+            })?
+            .into_owned();
         let unix_mode = entry.unix_mode();
         let is_symlink_entry =
             entry.is_symlink() || unix_mode.is_some_and(|mode| (mode & 0o170000) == 0o120000);

@@ -1,20 +1,19 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
-use registry::DeviceRecipe;
+use registry::{validate_recipe_lint, DeviceRecipe};
 use signer::{
-    format_pinned_key_rust_snippet, parse_update_channel, sign_publisher_manifest,
-    sign_registry_bundle, sign_update_manifest, verify_signed_artifact, ArtifactKind,
-    LoadedSigningKey, SignerError, VerifyOptions,
+    bundle_registry_dir, export_pages_from_bundle_json, format_pinned_key_rust_snippet,
+    lint_registry, parse_update_channel, read_bounded_non_symlink_text, sign_publisher_manifest,
+    sign_registry_bundle, sign_update_manifest, verify_signed_artifact, write_non_symlink_file,
+    ArtifactKind, LoadedSigningKey, SignerError, VerifyOptions, MAX_INPUT_JSON_BYTES,
 };
 use sources::{PublisherPayload, DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES};
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
 use std::process::ExitCode;
-use vault::{open_regular_non_symlink_bounded, UpdatePayload, DEFAULT_ALLOWED_UPDATE_HOSTS};
+use vault::{UpdatePayload, DEFAULT_ALLOWED_UPDATE_HOSTS};
 
-const MAX_INPUT_JSON_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_PUBKEY_FILE_BYTES: u64 = 1024;
 
 const USAGE: &str = "\
@@ -23,9 +22,18 @@ rompilot-signer — Offline Ed25519 signing & verification CLI (isolated from de
 USAGE:
   rompilot-signer pubkey --key-file <PATH|-> [--key-id <ID> --rust-snippet]
 
+  rompilot-signer lint-registry \\
+    [--input <JSON_OR_DIR> | --recipes <JSON_OR_DIR> | --recipes-dir <DIR>] \\
+    [--brands-dir <DIR>]
+
+  rompilot-signer bundle-registry \\
+    --dir <DIR> [--key-file <PATH|-> --key-id <ID> --issued-at <RFC3339_UTC> \\
+    [--bundle-version <N>=1] [--expires-at <RFC3339_UTC>]] [--out <PATH>]
+
   rompilot-signer sign-registry \\
     --key-file <PATH|-> --key-id <ID> --issued-at <RFC3339_UTC> \\
-    --recipes <JSON_PATH|-> [--bundle-version <N>=1] [--expires-at <RFC3339_UTC>] [--out <PATH>]
+    (--recipes <JSON_PATH|-> | --recipes-dir <DIR>) [--lint] \\
+    [--bundle-version <N>=1] [--expires-at <RFC3339_UTC>] [--out <PATH>]
 
   rompilot-signer sign-update \\
     --key-file <PATH|-> --key-id <ID> --issued-at <RFC3339_UTC> \\
@@ -42,6 +50,10 @@ USAGE:
     (--pubkey-hex <64_HEX> | --pubkey-file <PATH>) \\
     [--now <RFC3339_UTC>] [--current-app-version <SEMVER>=0.0.0] [--allow-prerelease] \\
     [--expected-codename <NAME>] [--allowed-host <HOST>]... [--allowed-suffix <SUFFIX>]...
+
+  rompilot-signer export-pages \\
+    --bundle <BUNDLE_JSON> (--pubkey-hex <64_HEX> | --pubkey-file <PATH>) \\
+    --out-dir <DIR> [--current-utc <RFC3339>]
 
 KEY FORMATS (--key-file):
   PKCS#8 PEM ('-----BEGIN PRIVATE KEY-----' from openssl genpkey -algorithm Ed25519),
@@ -121,27 +133,22 @@ fn load_key_arg(key_file: &str) -> Result<LoadedSigningKey, SignerError> {
 }
 
 fn read_text_input(spec: &str, max_bytes: u64) -> Result<String, SignerError> {
-    let mut raw = Vec::new();
     if spec == "-" {
+        let mut raw = Vec::new();
         let mut stdin = io::stdin().take(max_bytes + 1);
         stdin
             .read_to_end(&mut raw)
             .map_err(|err| SignerError::Io(format!("failed reading stdin: {err}")))?;
-    } else {
-        let (file, _) = open_regular_non_symlink_bounded(Path::new(spec), Some(max_bytes))
-            .map_err(|err| SignerError::Io(format!("refusing input '{spec}': {err}")))?;
-        let mut limited = file.take(max_bytes + 1);
-        limited
-            .read_to_end(&mut raw)
-            .map_err(|err| SignerError::Io(format!("failed reading '{spec}': {err}")))?;
+        if (raw.len() as u64) > max_bytes {
+            return Err(SignerError::Io(format!(
+                "input exceeds {} bytes limit",
+                max_bytes
+            )));
+        }
+        return String::from_utf8(raw)
+            .map_err(|err| SignerError::Io(format!("input is not UTF-8: {err}")));
     }
-    if (raw.len() as u64) > max_bytes {
-        return Err(SignerError::Io(format!(
-            "input exceeds {} bytes limit",
-            max_bytes
-        )));
-    }
-    String::from_utf8(raw).map_err(|err| SignerError::Io(format!("input is not UTF-8: {err}")))
+    read_bounded_non_symlink_text(Path::new(spec), max_bytes)
 }
 
 fn load_key_and_json_input<T: serde::de::DeserializeOwned>(
@@ -165,40 +172,30 @@ fn write_output(out_path: Option<&str>, content: &str) -> Result<(), SignerError
             println!("{content}");
             Ok(())
         }
-        Some(path_str) => {
-            let path = Path::new(path_str);
-            if let Ok(meta) = fs::symlink_metadata(path) {
-                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                    return Err(SignerError::Io(format!(
-                        "refusing to overwrite symlink or non-regular output '{}'",
-                        path.display()
-                    )));
-                }
+        Some(path_str) => write_non_symlink_file(Path::new(path_str), content),
+    }
+}
+
+fn resolve_pubkey_hex(parsed: &ParsedArgs, stdin_input_spec: &str) -> Result<String, SignerError> {
+    match (
+        parsed.singles.get("--pubkey-hex"),
+        parsed.singles.get("--pubkey-file"),
+    ) {
+        (Some(_), Some(_)) => Err(SignerError::Usage(
+            "pass only one of --pubkey-hex or --pubkey-file".to_string(),
+        )),
+        (Some(hex), None) => Ok(hex.clone()),
+        (None, Some(path)) => {
+            if path == "-" && stdin_input_spec == "-" {
+                return Err(SignerError::Usage(
+                    "cannot read both --pubkey-file and input from stdin ('-')".to_string(),
+                ));
             }
-            if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                fs::create_dir_all(parent).map_err(|err| {
-                    SignerError::Io(format!(
-                        "failed creating output parent '{}': {err}",
-                        parent.display()
-                    ))
-                })?;
-            }
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(path)
-                .map_err(|err| {
-                    SignerError::Io(format!("failed opening output '{path_str}': {err}"))
-                })?;
-            file.write_all(content.as_bytes())
-                .and_then(|_| file.write_all(b"\n"))
-                .and_then(|_| file.flush())
-                .map_err(|err| {
-                    SignerError::Io(format!("failed writing output '{path_str}': {err}"))
-                })?;
-            Ok(())
+            read_text_input(path, MAX_PUBKEY_FILE_BYTES)
         }
+        (None, None) => Err(SignerError::Usage(
+            "missing public key: pass --pubkey-hex or --pubkey-file".to_string(),
+        )),
     }
 }
 
@@ -234,21 +231,126 @@ fn run(raw_args: Vec<String>) -> Result<(), SignerError> {
             }
             Ok(())
         }
-        "sign-registry" => {
+        "lint-registry" => {
             let parsed = parse_flags(rest, &[], &[])?;
+            let mut recipe_targets = Vec::new();
+            for flag in ["--input", "--recipes", "--recipes-dir"] {
+                if let Some(val) = parsed.singles.get(flag) {
+                    recipe_targets.push(val.as_str());
+                }
+            }
+            if recipe_targets.len() > 1 {
+                return Err(SignerError::Usage(
+                    "pass at most one of --input, --recipes, or --recipes-dir".to_string(),
+                ));
+            }
+            let recipe_target = recipe_targets.first().map(|p| Path::new(*p));
+            let brands_dir = parsed.singles.get("--brands-dir").map(Path::new);
+            let report = lint_registry(recipe_target, brands_dir)?;
+            let out_json = serde_json::to_string_pretty(&report)?;
+            println!("{out_json}");
+            Ok(())
+        }
+        "bundle-registry" => {
+            let parsed = parse_flags(rest, &[], &[])?;
+            let dir_path = required_opt(&parsed, "--dir")?;
+            let out_path = parsed.singles.get("--out").map(String::as_str);
+            let recipes = bundle_registry_dir(Path::new(dir_path))?;
+            if let Some(key_file) = parsed.singles.get("--key-file").map(String::as_str) {
+                let key_id = required_opt(&parsed, "--key-id")?;
+                let issued_at = required_opt(&parsed, "--issued-at")?;
+                let bundle_version = match parsed.singles.get("--bundle-version") {
+                    Some(raw) => parse_u64_arg(raw, "--bundle-version")?,
+                    None => 1,
+                };
+                let expires_at = parsed.singles.get("--expires-at").map(String::as_str);
+                let key = load_key_arg(key_file)?;
+                let bundle = sign_registry_bundle(
+                    key_id,
+                    issued_at,
+                    bundle_version,
+                    expires_at,
+                    &recipes,
+                    &key,
+                )?;
+                let pretty = bundle.to_pretty_json()?;
+                write_output(out_path, &pretty)
+            } else {
+                for forbidden in [
+                    "--key-id",
+                    "--issued-at",
+                    "--bundle-version",
+                    "--expires-at",
+                ] {
+                    if parsed.singles.contains_key(forbidden) {
+                        return Err(SignerError::Usage(format!(
+                            "option '{forbidden}' requires '--key-file'"
+                        )));
+                    }
+                }
+                let pretty = serde_json::to_string_pretty(&recipes)?;
+                write_output(out_path, &pretty)
+            }
+        }
+        "sign-registry" => {
+            let parsed = parse_flags(rest, &["--lint"], &[])?;
             let key_file = required_opt(&parsed, "--key-file")?;
             let key_id = required_opt(&parsed, "--key-id")?;
             let issued_at = required_opt(&parsed, "--issued-at")?;
-            let recipes_path = required_opt(&parsed, "--recipes")?;
             let bundle_version = match parsed.singles.get("--bundle-version") {
                 Some(raw) => parse_u64_arg(raw, "--bundle-version")?,
                 None => 1,
             };
             let expires_at = parsed.singles.get("--expires-at").map(String::as_str);
             let out_path = parsed.singles.get("--out").map(String::as_str);
+            let strict_lint = parsed.flags.iter().any(|f| f == "--lint");
 
-            let (key, recipes): (LoadedSigningKey, Vec<DeviceRecipe>) =
-                load_key_and_json_input(key_file, recipes_path)?;
+            let (key, recipes): (LoadedSigningKey, Vec<DeviceRecipe>) = match (
+                parsed.singles.get("--recipes"),
+                parsed.singles.get("--recipes-dir"),
+            ) {
+                (Some(_), Some(_)) => {
+                    return Err(SignerError::Usage(
+                        "pass only one of --recipes or --recipes-dir".to_string(),
+                    ));
+                }
+                (Some(recipes_path), None) => {
+                    if strict_lint {
+                        if key_file == "-" && recipes_path == "-" {
+                            return Err(SignerError::Usage(
+                                "cannot read both --key-file and JSON input from stdin ('-')"
+                                    .to_string(),
+                            ));
+                        }
+                        let key = load_key_arg(key_file)?;
+                        let raw_json = read_text_input(recipes_path, MAX_INPUT_JSON_BYTES)?;
+                        let raw_val: serde_json::Value = serde_json::from_str(&raw_json)?;
+                        let arr = raw_val.as_array().ok_or_else(|| {
+                            SignerError::Usage(
+                                "--recipes JSON must be an array of DeviceRecipe objects"
+                                    .to_string(),
+                            )
+                        })?;
+                        let mut validated = Vec::with_capacity(arr.len());
+                        for item in arr {
+                            validated.push(validate_recipe_lint(item)?);
+                        }
+                        (key, validated)
+                    } else {
+                        load_key_and_json_input(key_file, recipes_path)?
+                    }
+                }
+                (None, Some(dir_path)) => {
+                    let key = load_key_arg(key_file)?;
+                    let bundled = bundle_registry_dir(Path::new(dir_path))?;
+                    (key, bundled)
+                }
+                (None, None) => {
+                    return Err(SignerError::Usage(
+                        "missing required option '--recipes' or '--recipes-dir'".to_string(),
+                    ));
+                }
+            };
             let bundle = sign_registry_bundle(
                 key_id,
                 issued_at,
@@ -343,31 +445,7 @@ fn run(raw_args: Vec<String>) -> Result<(), SignerError> {
             )?;
             let kind = ArtifactKind::parse(required_opt(&parsed, "--kind")?)?;
             let input_path = required_opt(&parsed, "--input")?;
-            let pubkey_hex_owned = match (
-                parsed.singles.get("--pubkey-hex"),
-                parsed.singles.get("--pubkey-file"),
-            ) {
-                (Some(_), Some(_)) => {
-                    return Err(SignerError::Usage(
-                        "pass only one of --pubkey-hex or --pubkey-file".to_string(),
-                    ));
-                }
-                (Some(hex), None) => hex.clone(),
-                (None, Some(path)) => {
-                    if path == "-" && input_path == "-" {
-                        return Err(SignerError::Usage(
-                            "cannot read both --pubkey-file and --input from stdin ('-')"
-                                .to_string(),
-                        ));
-                    }
-                    read_text_input(path, MAX_PUBKEY_FILE_BYTES)?
-                }
-                (None, None) => {
-                    return Err(SignerError::Usage(
-                        "missing public key: pass --pubkey-hex or --pubkey-file".to_string(),
-                    ));
-                }
-            };
+            let pubkey_hex_owned = resolve_pubkey_hex(&parsed, input_path)?;
             let raw_json = read_text_input(input_path, MAX_INPUT_JSON_BYTES)?;
             let allowed_hosts: Vec<&str> = parsed
                 .multis
@@ -402,6 +480,23 @@ fn run(raw_args: Vec<String>) -> Result<(), SignerError> {
             println!("{out_json}");
             Ok(())
         }
+        "export-pages" => {
+            let parsed = parse_flags(rest, &[], &[])?;
+            let bundle_path = required_opt(&parsed, "--bundle")?;
+            let out_dir = required_opt(&parsed, "--out-dir")?;
+            let pubkey_hex_owned = resolve_pubkey_hex(&parsed, bundle_path)?;
+            let current_utc = parsed.singles.get("--current-utc").map(String::as_str);
+            let bundle_json = read_text_input(bundle_path, MAX_INPUT_JSON_BYTES)?;
+            let report = export_pages_from_bundle_json(
+                &bundle_json,
+                pubkey_hex_owned.trim(),
+                Path::new(out_dir),
+                current_utc,
+            )?;
+            let out_json = serde_json::to_string_pretty(&report)?;
+            println!("{out_json}");
+            Ok(())
+        }
         other => Err(SignerError::Usage(format!(
             "unknown subcommand '{other}'\n\n{USAGE}"
         ))),
@@ -427,6 +522,7 @@ mod tests {
         BootloaderUnlockMethod, DeviceFamily, HardwareAttestation, RecipeActionKind, RomEntry,
         UnlockPolicy, VariantConstraints,
     };
+    use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
     use vault::{UpdateArtifactEntry, UpdatePlatform};
@@ -693,5 +789,176 @@ mod tests {
         assert!(run(vec![s("unknown-cmd")]).is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_runs_lint_bundle_sign_from_dir_and_export_pages() {
+        let dir = make_temp_dir("phase-b-cli");
+        let recipes_dir = dir.join("recipes");
+        let brands_dir = dir.join("brands");
+        let pages_dir = dir.join("pages");
+        std::fs::create_dir_all(&recipes_dir).expect("recipes dir");
+        std::fs::create_dir_all(&brands_dir).expect("brands dir");
+
+        let seed = test_seed(0x4c);
+        let pub_hex = hex_lower(&SigningKey::from_bytes(&seed).verifying_key().to_bytes());
+        let key_path = dir.join("key.pem");
+        std::fs::write(&key_path, pkcs8_pem_from_seed(seed)).expect("writes pem");
+
+        let recipe = DeviceRecipe {
+            format_version: Some(registry::STABLE_REGISTRY_FORMAT_VERSION.to_string()),
+            codename: s("bluejay"),
+            models: vec![s("Pixel 6a")],
+            skus: vec![s("GX7AS")],
+            roms: vec![RomEntry {
+                project: s("LineageOS"),
+                version: s("24.0"),
+                sha256: "a".repeat(64),
+                min_anti_rollback: Some(1),
+                archive_filename: Some(s("lineage.zip")),
+                archive_bytes: Some(2048),
+                boot_partitions: Vec::new(),
+            }],
+            actions: vec![RecipeActionKind::VerifyBoot],
+            unlock_policy: UnlockPolicy::Allowed,
+            stock_restore: None,
+            family: DeviceFamily::Pixel,
+            unlock_method: BootloaderUnlockMethod::FastbootFlashingUnlock,
+            variant_constraints: VariantConstraints::default(),
+            hardware_attestation: HardwareAttestation {
+                experimental: true,
+                hardware_attested: false,
+                tested_units: 0,
+                notes: s(
+                    "Retrieved 2026-12-18 UTC | Source: https://wiki.lineageos.org/devices/bluejay/install",
+                ),
+            },
+        };
+        std::fs::write(
+            recipes_dir.join("bluejay.json"),
+            serde_json::to_string_pretty(&recipe).expect("json"),
+        )
+        .expect("writes recipe");
+
+        let brand = serde_json::json!({
+            "format_version": "1.0.0",
+            "brand": "vivo",
+            "display_name": "vivo",
+            "status": "never_supported",
+            "unlock_method": "none",
+            "summary": "No public unlock program exists.",
+            "provenance": [
+                {
+                    "source_url": "https://www.vivo.com/en/support",
+                    "retrieved_at": "2026-12-18"
+                }
+            ]
+        });
+        std::fs::write(
+            brands_dir.join("vivo.json"),
+            serde_json::to_string_pretty(&brand).expect("brand json"),
+        )
+        .expect("writes brand");
+
+        run(vec![
+            s("lint-registry"),
+            s("--input"),
+            recipes_dir.display().to_string(),
+            s("--brands-dir"),
+            brands_dir.display().to_string(),
+        ])
+        .expect("lint-registry succeeds");
+
+        let bundled_out = dir.join("bundled.json");
+        run(vec![
+            s("bundle-registry"),
+            s("--dir"),
+            recipes_dir.display().to_string(),
+            s("--out"),
+            bundled_out.display().to_string(),
+        ])
+        .expect("bundle-registry unsigned array succeeds");
+        assert!(bundled_out.is_file());
+
+        let ci_bundle_out = dir.join("ci-bundle.json");
+        run(vec![
+            s("bundle-registry"),
+            s("--dir"),
+            recipes_dir.display().to_string(),
+            s("--key-file"),
+            key_path.display().to_string(),
+            s("--key-id"),
+            s("ci-test-phase-b"),
+            s("--issued-at"),
+            s("2026-12-18T00:00:00Z"),
+            s("--out"),
+            ci_bundle_out.display().to_string(),
+        ])
+        .expect("bundle-registry signed bundle succeeds");
+        run(vec![
+            s("verify"),
+            s("--kind"),
+            s("registry"),
+            s("--input"),
+            ci_bundle_out.display().to_string(),
+            s("--pubkey-hex"),
+            pub_hex.clone(),
+        ])
+        .expect("verify ci signed bundle succeeds");
+
+        let signed_out = dir.join("signed-bundle.json");
+        run(vec![
+            s("sign-registry"),
+            s("--key-file"),
+            key_path.display().to_string(),
+            s("--key-id"),
+            s("rompilot-registry-prod-v1"),
+            s("--issued-at"),
+            s("2026-12-18T00:00:00Z"),
+            s("--expires-at"),
+            s("2027-12-18T00:00:00Z"),
+            s("--recipes-dir"),
+            recipes_dir.display().to_string(),
+            s("--out"),
+            signed_out.display().to_string(),
+        ])
+        .expect("sign-registry --recipes-dir succeeds");
+
+        run(vec![
+            s("export-pages"),
+            s("--bundle"),
+            signed_out.display().to_string(),
+            s("--pubkey-hex"),
+            pub_hex.clone(),
+            s("--out-dir"),
+            pages_dir.display().to_string(),
+            s("--current-utc"),
+            s("2026-12-18T12:00:00Z"),
+        ])
+        .expect("export-pages succeeds");
+        assert!(pages_dir.join("devices.json").is_file());
+        assert!(pages_dir.join("bluejay.json").is_file());
+
+        // Tampered bundle must fail closed in export-pages CLI.
+        let tampered_path = dir.join("tampered-bundle.json");
+        let raw_bundle = std::fs::read_to_string(&signed_out).expect("reads signed");
+        std::fs::write(&tampered_path, raw_bundle.replace("Pixel 6a", "Pixel Evil"))
+            .expect("writes tampered");
+        let failed_pages_dir = dir.join("pages-failed");
+        assert!(run(vec![
+            s("export-pages"),
+            s("--bundle"),
+            tampered_path.display().to_string(),
+            s("--pubkey-hex"),
+            pub_hex,
+            s("--out-dir"),
+            failed_pages_dir.display().to_string(),
+            s("--current-utc"),
+            s("2026-12-18T12:00:00Z"),
+        ])
+        .is_err());
+        assert!(!failed_pages_dir.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

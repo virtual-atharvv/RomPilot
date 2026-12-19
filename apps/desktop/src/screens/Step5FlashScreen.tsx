@@ -332,7 +332,7 @@ export function Step5FlashScreen({
 
       <div className="subblock panel-block">
         <div className="section-header-row">
-          <h3>Operation Lane &amp; Live Preflight Context</h3>
+          <h3>{t(locale, 'step5LaneContextHeading')}</h3>
           <button
             type="button"
             className="secondary-button button-sm"
@@ -402,7 +402,7 @@ export function Step5FlashScreen({
 
       <div className="subblock pairing-layout">
         <div className="pairing-panel pairing-form">
-          <h3>Device Identity, Stock S4 &amp; Unlock Configuration</h3>
+          <h3>{t(locale, 'step5IdentityConfigHeading')}</h3>
           <label className="field-label">
             <span>Expected Codename</span>
             <input
@@ -456,7 +456,7 @@ export function Step5FlashScreen({
         </div>
 
         <div className="pairing-panel pairing-form">
-          <h3>Custom ROM Target, Consent &amp; Expert L1 Guards</h3>
+          <h3>{t(locale, 'step5TargetConsentHeading')}</h3>
           <label className="field-label">
             <span>ROM Directory (Guided L2/L3)</span>
             <input
@@ -500,14 +500,24 @@ export function Step5FlashScreen({
             </label>
           </div>
           <label className="field-label">
-            <span>Unlock Method</span>
+            <span>{t(locale, 'step5UnlockMethodLabel')}</span>
             <select
               className="text-input"
               value={unlockMethod}
               onChange={(e) => setUnlockMethod(e.target.value as BootloaderUnlockMethod)}
             >
-              <option value="fastboot_flashing_unlock">Standard (fastboot flashing unlock)</option>
-              <option value="motorola_oem_unlock_key">Motorola OEM Unlock Key</option>
+              <option value="fastboot_flashing_unlock">
+                {t(locale, 'step5UnlockMethodStandard')}
+              </option>
+              <option value="fastboot_oem_unlock">
+                {t(locale, 'step5UnlockMethodOem')}
+              </option>
+              <option value="motorola_oem_unlock_key">
+                {t(locale, 'step5UnlockMethodMotorola')}
+              </option>
+              <option value="xiaomi_community_approval">
+                {t(locale, 'step5UnlockMethodXiaomi')}
+              </option>
             </select>
           </label>
           {unlockMethod === 'motorola_oem_unlock_key' && (
@@ -646,7 +656,7 @@ export function Step5FlashScreen({
         <div className="subblock panel-block">
           <div className="section-header-row">
             <h3>
-              <ShieldCheckIcon size={16} /> Step 5 Eight-Item Preflight Verdict
+              <ShieldCheckIcon size={16} /> {t(locale, 'step5PreflightVerdictHeading')}
             </h3>
             <span className={activePreflight.all_passed ? 'pill pill-safe' : 'pill pill-danger'}>
               {activePreflight.all_passed ? 'All 8 Checks Passed' : 'Preflight Blocked'}
@@ -679,7 +689,7 @@ export function Step5FlashScreen({
       {dryRunResult && (
         <div className="subblock panel-block">
           <div className="section-header-row">
-            <h3>Dry-Run Ordered Command Plan</h3>
+            <h3>{t(locale, 'step5DryRunPlanHeading')}</h3>
             <span className="pill pill-safe">
               <CheckCircleIcon size={12} /> Zero Writes Executed:{' '}
               {dryRunResult.plan.zero_writes_executed ? 'Yes' : 'No'}
@@ -698,6 +708,11 @@ export function Step5FlashScreen({
                     <code>
                       {cmd.program} {cmd.redacted_args.join(' ')}
                     </code>
+                    {cmd.reason && (
+                      <div className="panel-hint" style={{ marginTop: '0.25rem', marginBottom: 0 }}>
+                        <strong>{t(locale, 'step5CommandReasonLabel')}</strong> {cmd.reason}
+                      </div>
+                    )}
                   </div>
                   <div className="pills-row" style={{ marginTop: 0 }}>
                     <span className={cmd.interrupt_safe ? 'pill pill-safe' : 'pill pill-warn'}>
@@ -734,7 +749,7 @@ export function Step5FlashScreen({
       {activeJournalJson && (
         <div className="subblock panel-block">
           <div className="section-header-row">
-            <h3>Redacted Step 5 Execution Journal</h3>
+            <h3>{t(locale, 'step5JournalHeading')}</h3>
             <div className="actions-row" style={{ marginTop: 0 }}>
               <button
                 type="button"
@@ -756,7 +771,7 @@ export function Step5FlashScreen({
                   )
                 }
               >
-                Download Journal (.json)
+                {t(locale, 'step5DownloadJournalButton')}
               </button>
             </div>
           </div>
@@ -786,7 +801,7 @@ export function Step5FlashScreen({
               }
             >
               <CopyIcon size={13} />
-              <span>Copy Recovery Guide</span>
+              <span>{t(locale, 'step5CopyGuideButton')}</span>
             </button>
             <button
               type="button"
@@ -800,7 +815,7 @@ export function Step5FlashScreen({
                 )
               }
             >
-              Download Recovery Guide (.md)
+              {t(locale, 'step5DownloadGuideButton')}
             </button>
           </div>
           {guideStatus && <p className="panel-hint">{guideStatus}</p>}

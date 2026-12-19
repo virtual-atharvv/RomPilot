@@ -235,7 +235,7 @@ export function SourcesScreen({
         <div className="pairing-panel">
           <h3>
             <SearchIcon size={15} />
-            <span>Official Discovery Feeds (1–4)</span>
+            <span>{t(locale, 'sourcesFeedsHeading')}</span>
           </h3>
           <form className="pairing-form" onSubmit={(e) => void handleSearchSources(e)}>
             <label className="field-label" htmlFor="sources-codename-input">
