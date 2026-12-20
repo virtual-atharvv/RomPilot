@@ -18,3 +18,4 @@ This directory records key architectural and licensing decisions for RomPilot. S
 | D-012 | Brand-level unlock policy and per-fact provenance schema extension | Accepted | [0012-brand-unlock-policy-and-provenance-schema.md](./0012-brand-unlock-policy-and-provenance-schema.md) |
 | D-013 | Custom signed auto-updater flow and active-flash mutual-exclusion lock | Accepted | [0013-custom-updater-flow-and-flash-lock.md](./0013-custom-updater-flow-and-flash-lock.md) |
 | D-014 | LineageOS wiki licensing boundary, Android Scout distribution, and pre-1.0 owner gates | Accepted | [0014-lineage-wiki-licence-and-scout-distribution.md](./0014-lineage-wiki-licence-and-scout-distribution.md) |
+| D-015 | Community attestation records as unsigned review queue (no trust effect) | Accepted | [0015-community-attestation-records.md](./0015-community-attestation-records.md) |

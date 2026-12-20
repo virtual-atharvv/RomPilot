@@ -1017,3 +1017,80 @@ fn fuzz_seed_corpora_offline_regression_never_panic_and_enforce_fail_closed() {
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn gsi_zip_is_experimental_expert_only_and_capped_below_guided() {
+    let dir = test_temp_dir("gsi");
+    let gsi_zip = build_zip_bytes(&[(
+        "system.img",
+        b"sparse-system-payload-not-a-device-build",
+        CompressionMethod::Stored,
+        None,
+    )]);
+    let gsi_sha = Sha256::digest_hex(&gsi_zip);
+
+    let mut treble_profile = bluejay_profile();
+    treble_profile
+        .properties
+        .insert("ro.treble.enabled".to_string(), "true".to_string());
+
+    // Treble device, no verified hash: classified GSI, capped at L1 Expert-only.
+    let report = inspect_memory_bytes(
+        &dir,
+        "treble_gsi.zip",
+        &gsi_zip,
+        treble_profile.clone(),
+        None,
+        None,
+        None,
+    );
+    assert_eq!(report.artifact_kind, ArtifactKind::GsiZip);
+    assert_eq!(report.trust_level, TrustLevel::L1FitsUnknownOrigin);
+    assert!(!report.may_flash_guided);
+    assert!(report.may_flash_expert_only);
+    assert!(report
+        .warnings
+        .iter()
+        .any(|w| w.contains("Generic System Image")));
+    assert!(report
+        .expert_warning
+        .as_deref()
+        .is_some_and(|w| w.contains("Generic System Image (GSI)")));
+
+    // Even with an official-source hash match, a GSI must never reach L2/guided (rule R4).
+    let hashed = inspect_memory_bytes(
+        &dir,
+        "treble_gsi_hashed.zip",
+        &gsi_zip,
+        treble_profile,
+        None,
+        None,
+        Some(OfficialSourceHashMatch {
+            project: "ExampleGSI".to_string(),
+            version: "test".to_string(),
+            source_url: "https://download.lineageos.org/api/v2/gsi".to_string(),
+            expected_sha256: gsi_sha,
+        }),
+    );
+    assert_eq!(hashed.artifact_kind, ArtifactKind::GsiZip);
+    assert_eq!(hashed.trust_level, TrustLevel::L1FitsUnknownOrigin);
+    assert!(!hashed.may_flash_guided);
+    assert!(hashed.origin_row.detail.contains("never guided"));
+
+    // Non-Treble profile: same archive is refused outright.
+    let refused = inspect_memory_bytes(
+        &dir,
+        "non_treble_gsi.zip",
+        &gsi_zip,
+        bluejay_profile(),
+        None,
+        None,
+        None,
+    );
+    assert_eq!(refused.artifact_kind, ArtifactKind::GsiZip);
+    assert_eq!(refused.trust_level, TrustLevel::L0Refused);
+    assert!(!refused.may_flash_guided);
+    assert!(!refused.may_flash_expert_only);
+
+    let _ = fs::remove_dir_all(&dir);
+}

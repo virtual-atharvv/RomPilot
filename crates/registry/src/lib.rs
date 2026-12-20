@@ -266,6 +266,45 @@ pub struct BrandUnlockPolicy {
     pub provenance: Vec<BrandProvenance>,
 }
 
+/// Outcome of a community hardware test in a [`CommunityAttestation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttestationOutcome {
+    InstallSucceeded,
+    RestoreSucceeded,
+    BootFailed,
+    InstallFailedRecovered,
+}
+
+/// Community hardware-test attestation record (`ADR 0015`, Phase H).
+///
+/// Unsigned review-queue data only: never part of the signed bundle, never
+/// consumed by verdict/UI/export, and never sets `hardware_attested`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommunityAttestation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_version: Option<String>,
+    pub attestation_id: String,
+    pub attester: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attester_key_id: Option<String>,
+    pub codename: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sku: Option<String>,
+    pub rom_project: String,
+    pub rom_version: String,
+    pub rom_sha256: String,
+    pub outcome: AttestationOutcome,
+    pub tested_units: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub android_version: Option<String>,
+    pub attested_at: String,
+    #[serde(default)]
+    pub notes: String,
+    pub provenance: Vec<BrandProvenance>,
+}
+
 /// Structured lint violation emitted when checking a device recipe or brand policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecipeLintViolation {
@@ -289,6 +328,22 @@ fn default_bundle_version() -> u64 {
 pub struct PinnedVerifyingKey {
     pub key_id: String,
     pub verifying_key_hex: String,
+}
+
+/// Identity binding for a pinned Telegram Path B publisher key (Phase H publisher programme).
+///
+/// A pinned key alone proves only "this key signed"; a binding additionally pins *who*:
+/// manifests signed by `key_id` must claim exactly `publisher_id` + `channel_handle`, and
+/// (when `allowed_hosts` is non-empty) must download only from those hosts — narrowed
+/// against, never instead of, the global source allowlist. Production policy requires a
+/// binding for every pinned publisher key once the bindings table is non-empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublisherBinding {
+    pub key_id: String,
+    pub publisher_id: String,
+    pub channel_handle: String,
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
 }
 
 /// Provenance trust tier established when verifying a [`SignedRegistryBundle`].
@@ -372,6 +427,8 @@ pub enum RegistryError {
     InvalidRecipe(String),
     #[error("invalid brand unlock policy: {0}")]
     InvalidBrandPolicy(String),
+    #[error("invalid community attestation: {0}")]
+    InvalidAttestation(String),
     #[error("unsupported registry format version '{0}' (supported stable major: 1.x.y)")]
     UnsupportedSchemaFormat(String),
 }
@@ -410,6 +467,72 @@ impl BrandUnlockPolicy {
                 .iter()
                 .any(|alias| alias.trim().eq_ignore_ascii_case(trimmed))
     }
+}
+
+impl CommunityAttestation {
+    /// Validates structural invariants, non-shell safety rules (S11), `tested_units >= 1`,
+    /// and structured `https://` + `YYYY-MM-DD` provenance (same lint as brand policies).
+    pub fn validate(&self) -> Result<(), RegistryError> {
+        let value = serde_json::to_value(self).map_err(|err| {
+            RegistryError::InvalidAttestation(format!(
+                "failed serializing community attestation: {err}"
+            ))
+        })?;
+        let violations = lint_attestation_value(&value);
+        if let Some(fv) = &self.format_version {
+            parse_stable_format_version(fv)?;
+        }
+        if !violations.is_empty() {
+            let joined = violations
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(RegistryError::InvalidAttestation(joined));
+        }
+        Ok(())
+    }
+}
+
+/// Parses and validates a standalone [`CommunityAttestation`] JSON document.
+pub fn parse_community_attestation_json(raw: &str) -> Result<CommunityAttestation, RegistryError> {
+    let value: serde_json::Value = serde_json::from_str(raw).map_err(|err| {
+        RegistryError::InvalidAttestation(format!("invalid attestation JSON: {err}"))
+    })?;
+    let violations = lint_attestation_value(&value);
+    let attestation: CommunityAttestation = serde_json::from_value(value).map_err(|err| {
+        RegistryError::InvalidAttestation(format!("invalid community attestation schema: {err}"))
+    })?;
+    if let Some(fv) = &attestation.format_version {
+        parse_stable_format_version(fv)?;
+    }
+    if !violations.is_empty() {
+        let joined = violations
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(RegistryError::InvalidAttestation(joined));
+    }
+    Ok(attestation)
+}
+
+/// Validates a slice of [`CommunityAttestation`] entries and rejects duplicate `attestation_id` keys.
+pub fn validate_community_attestations(
+    attestations: &[CommunityAttestation],
+) -> Result<(), RegistryError> {
+    let mut seen = BTreeSet::new();
+    for attestation in attestations {
+        attestation.validate()?;
+        let normalized = attestation.attestation_id.trim().to_ascii_lowercase();
+        if !seen.insert(normalized) {
+            return Err(RegistryError::InvalidAttestation(format!(
+                "duplicate community attestation '{}'",
+                attestation.attestation_id
+            )));
+        }
+    }
+    Ok(())
 }
 
 impl DeviceRecipe {
@@ -1257,6 +1380,238 @@ pub fn lint_brand_policy_value(value: &serde_json::Value) -> Vec<RecipeLintViola
                 .to_string(),
         }),
     }
+
+    violations
+}
+
+/// Lints a structured `provenance` array (`{fact, source_url https://, retrieved_at YYYY-MM-DD}`).
+/// Shared shape with brand-policy provenance; used by [`lint_attestation_value`].
+fn check_provenance_array(
+    val: Option<&serde_json::Value>,
+    violations: &mut Vec<RecipeLintViolation>,
+) {
+    match val.and_then(|v| v.as_array()) {
+        Some(entries) if !entries.is_empty() => {
+            for (idx, entry) in entries.iter().enumerate() {
+                let prefix = format!("provenance[{idx}]");
+                let Some(pobj) = entry.as_object() else {
+                    violations.push(RecipeLintViolation {
+                        code: "INVALID_PROVENANCE".to_string(),
+                        field: prefix,
+                        message: "provenance entry must be an object".to_string(),
+                    });
+                    continue;
+                };
+                check_non_empty_prose_string(
+                    pobj.get("fact").filter(|v| !v.is_null()),
+                    &format!("{prefix}.fact"),
+                    true,
+                    violations,
+                );
+                match pobj.get("source_url").and_then(|v| v.as_str()) {
+                    Some(url) if is_valid_https_url(url) => {}
+                    Some(url) => violations.push(RecipeLintViolation {
+                        code: "INVALID_PROVENANCE_URL".to_string(),
+                        field: format!("{prefix}.source_url"),
+                        message: format!("source_url '{url}' must be a valid https:// URL"),
+                    }),
+                    None => violations.push(RecipeLintViolation {
+                        code: "MISSING_PROVENANCE_URL".to_string(),
+                        field: format!("{prefix}.source_url"),
+                        message: "provenance entry requires https:// source_url".to_string(),
+                    }),
+                }
+                match pobj.get("retrieved_at").and_then(|v| v.as_str()) {
+                    Some(date) if is_valid_iso_date_yyyy_mm_dd(date) => {}
+                    Some(date) => violations.push(RecipeLintViolation {
+                        code: "INVALID_PROVENANCE_DATE".to_string(),
+                        field: format!("{prefix}.retrieved_at"),
+                        message: format!(
+                            "retrieved_at '{date}' must be a valid YYYY-MM-DD calendar date"
+                        ),
+                    }),
+                    None => violations.push(RecipeLintViolation {
+                        code: "MISSING_PROVENANCE_DATE".to_string(),
+                        field: format!("{prefix}.retrieved_at"),
+                        message: "provenance entry requires YYYY-MM-DD retrieved_at date"
+                            .to_string(),
+                    }),
+                }
+                if let Some(note) = pobj.get("retrieval_note").filter(|v| !v.is_null()) {
+                    check_non_empty_prose_string(
+                        Some(note),
+                        &format!("{prefix}.retrieval_note"),
+                        true,
+                        violations,
+                    );
+                }
+            }
+        }
+        _ => violations.push(RecipeLintViolation {
+            code: "MISSING_PROVENANCE".to_string(),
+            field: "provenance".to_string(),
+            message: "provenance must be a non-empty array of {source_url, retrieved_at} records"
+                .to_string(),
+        }),
+    }
+}
+
+/// Lints a raw [`serde_json::Value`] representing a [`CommunityAttestation`] (`ADR 0015`).
+/// Attestations are unsigned review-queue records: linting never grants trust.
+pub fn lint_attestation_value(value: &serde_json::Value) -> Vec<RecipeLintViolation> {
+    let mut violations = Vec::new();
+    let Some(obj) = value.as_object() else {
+        violations.push(RecipeLintViolation {
+            code: "INVALID_TYPE".to_string(),
+            field: "$".to_string(),
+            message: "community attestation must be a JSON object".to_string(),
+        });
+        return violations;
+    };
+
+    if let Some(fv) = obj.get("format_version").and_then(|v| v.as_str()) {
+        if parse_stable_format_version(fv).is_err() {
+            violations.push(RecipeLintViolation {
+                code: "UNSUPPORTED_SCHEMA_FORMAT".to_string(),
+                field: "format_version".to_string(),
+                message: format!("unsupported format_version '{fv}' (expected 1.x.y)"),
+            });
+        }
+    }
+
+    match obj.get("attestation_id").and_then(|v| v.as_str()) {
+        Some(id) if is_valid_codename(id) => {}
+        Some(id) => violations.push(RecipeLintViolation {
+            code: "INVALID_ATTESTATION_ID".to_string(),
+            field: "attestation_id".to_string(),
+            message: format!(
+                "attestation_id '{id}' must match [A-Za-z0-9._-]+ without shell syntax"
+            ),
+        }),
+        None => violations.push(RecipeLintViolation {
+            code: "MISSING_FIELD".to_string(),
+            field: "attestation_id".to_string(),
+            message: "attestation_id field is required and must be a string".to_string(),
+        }),
+    }
+
+    check_non_empty_machine_string(obj.get("attester"), "attester", true, &mut violations);
+    check_non_empty_machine_string(
+        obj.get("attester_key_id").filter(|v| !v.is_null()),
+        "attester_key_id",
+        false,
+        &mut violations,
+    );
+
+    match obj.get("codename").and_then(|v| v.as_str()) {
+        Some(codename) if is_valid_codename(codename) => {}
+        Some(codename) => violations.push(RecipeLintViolation {
+            code: "INVALID_CODENAME".to_string(),
+            field: "codename".to_string(),
+            message: format!(
+                "codename '{codename}' must match [A-Za-z0-9._-]+ without shell syntax"
+            ),
+        }),
+        None => violations.push(RecipeLintViolation {
+            code: "MISSING_FIELD".to_string(),
+            field: "codename".to_string(),
+            message: "codename field is required and must be a string".to_string(),
+        }),
+    }
+
+    check_non_empty_machine_string(obj.get("model"), "model", true, &mut violations);
+    check_non_empty_machine_string(
+        obj.get("sku").filter(|v| !v.is_null()),
+        "sku",
+        false,
+        &mut violations,
+    );
+    check_non_empty_machine_string(obj.get("rom_project"), "rom_project", true, &mut violations);
+    check_non_empty_machine_string(obj.get("rom_version"), "rom_version", true, &mut violations);
+
+    match obj.get("rom_sha256").and_then(|v| v.as_str()) {
+        Some(digest) if is_valid_sha256_hex(digest) => {}
+        Some(digest) => violations.push(RecipeLintViolation {
+            code: "INVALID_SHA256".to_string(),
+            field: "rom_sha256".to_string(),
+            message: format!("rom_sha256 '{digest}' must be 64 lowercase hex chars"),
+        }),
+        None => violations.push(RecipeLintViolation {
+            code: "MISSING_FIELD".to_string(),
+            field: "rom_sha256".to_string(),
+            message: "rom_sha256 field is required and must be a string".to_string(),
+        }),
+    }
+
+    match obj.get("outcome") {
+        Some(outcome_val) => {
+            if serde_json::from_value::<AttestationOutcome>(outcome_val.clone()).is_err() {
+                violations.push(RecipeLintViolation {
+                    code: "INVALID_OUTCOME".to_string(),
+                    field: "outcome".to_string(),
+                    message: "outcome must be one of install_succeeded, restore_succeeded, \
+                     boot_failed, install_failed_recovered"
+                        .to_string(),
+                });
+            }
+        }
+        None => violations.push(RecipeLintViolation {
+            code: "MISSING_FIELD".to_string(),
+            field: "outcome".to_string(),
+            message: "outcome field is required".to_string(),
+        }),
+    }
+
+    match obj.get("tested_units").and_then(|v| v.as_u64()) {
+        Some(0) => violations.push(RecipeLintViolation {
+            code: "TESTED_UNITS_REQUIRED".to_string(),
+            field: "tested_units".to_string(),
+            message: "tested_units must be >= 1 for a community attestation".to_string(),
+        }),
+        Some(_) => {}
+        None => {
+            if obj.get("tested_units").is_some() {
+                violations.push(RecipeLintViolation {
+                    code: "INVALID_TESTED_UNITS".to_string(),
+                    field: "tested_units".to_string(),
+                    message: "tested_units must be a non-negative integer".to_string(),
+                });
+            } else {
+                violations.push(RecipeLintViolation {
+                    code: "MISSING_FIELD".to_string(),
+                    field: "tested_units".to_string(),
+                    message: "tested_units field is required".to_string(),
+                });
+            }
+        }
+    }
+
+    check_non_empty_machine_string(
+        obj.get("android_version").filter(|v| !v.is_null()),
+        "android_version",
+        false,
+        &mut violations,
+    );
+
+    match obj.get("attested_at").and_then(|v| v.as_str()) {
+        Some(date) if is_valid_iso_date_yyyy_mm_dd(date) => {}
+        Some(date) => violations.push(RecipeLintViolation {
+            code: "INVALID_ATTESTED_AT".to_string(),
+            field: "attested_at".to_string(),
+            message: format!("attested_at '{date}' must be a valid YYYY-MM-DD calendar date"),
+        }),
+        None => violations.push(RecipeLintViolation {
+            code: "MISSING_FIELD".to_string(),
+            field: "attested_at".to_string(),
+            message: "attested_at field is required and must be a YYYY-MM-DD date".to_string(),
+        }),
+    }
+
+    if let Some(notes) = obj.get("notes") {
+        check_non_empty_prose_string(Some(notes), "notes", false, &mut violations);
+    }
+
+    check_provenance_array(obj.get("provenance"), &mut violations);
 
     violations
 }
@@ -2583,7 +2938,14 @@ mod tests {
         assert!(super::validate_recipe_lint(&valid_val).is_ok());
 
         // Real repository draft recipes must lint cleanly with zero violations.
-        for draft_name in ["bluejay.json", "dubai.json", "kebab.json"] {
+        for draft_name in [
+            "bluejay.json",
+            "dubai.json",
+            "kebab.json",
+            "cupid.json",
+            "panther.json",
+            "shiba.json",
+        ] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../registry/recipes")
                 .join(draft_name);
@@ -2722,6 +3084,86 @@ mod tests {
         assert!(matches!(
             bad_date.validate(),
             Err(RegistryError::InvalidBrandPolicy(_))
+        ));
+    }
+
+    #[test]
+    fn community_attestation_validates_and_rejects_bad_records() {
+        let attestation = super::CommunityAttestation {
+            format_version: Some(super::STABLE_REGISTRY_FORMAT_VERSION.to_string()),
+            attestation_id: "tester-bluejay-install-2026-12-20".to_string(),
+            attester: "tester".to_string(),
+            attester_key_id: None,
+            codename: "bluejay".to_string(),
+            model: "Pixel 6a".to_string(),
+            sku: Some("GX7AS".to_string()),
+            rom_project: "LineageOS".to_string(),
+            rom_version: "24.0".to_string(),
+            rom_sha256: "a".repeat(64),
+            outcome: super::AttestationOutcome::InstallSucceeded,
+            tested_units: 1,
+            android_version: Some("17".to_string()),
+            attested_at: "2026-12-20".to_string(),
+            notes: "Clean install from the official guide.".to_string(),
+            provenance: vec![super::BrandProvenance {
+                source_url: "https://wiki.lineageos.org/devices/bluejay/install".to_string(),
+                retrieved_at: "2026-12-20".to_string(),
+                fact: Some("Official install guide followed".to_string()),
+                retrieval_note: None,
+            }],
+        };
+        assert!(attestation.validate().is_ok());
+
+        let raw = serde_json::to_string(&attestation).expect("serializes");
+        let parsed = super::parse_community_attestation_json(&raw).expect("parses cleanly");
+        assert_eq!(parsed, attestation);
+        assert!(super::validate_community_attestations(std::slice::from_ref(&attestation)).is_ok());
+        assert!(matches!(
+            super::validate_community_attestations(&[attestation.clone(), attestation.clone()]),
+            Err(RegistryError::InvalidAttestation(_))
+        ));
+
+        let mut zero_units = attestation.clone();
+        zero_units.tested_units = 0;
+        assert!(matches!(
+            zero_units.validate(),
+            Err(RegistryError::InvalidAttestation(_))
+        ));
+        let zero_lint = serde_json::to_value(&zero_units).expect("serializes");
+        assert!(super::lint_attestation_value(&zero_lint)
+            .iter()
+            .any(|v| v.code == "TESTED_UNITS_REQUIRED"));
+
+        let mut bad_sha = attestation.clone();
+        bad_sha.rom_sha256 = "not-hex".to_string();
+        assert!(matches!(
+            bad_sha.validate(),
+            Err(RegistryError::InvalidAttestation(_))
+        ));
+
+        let mut bad_url = attestation.clone();
+        bad_url.provenance[0].source_url = "http://example.com/log".to_string();
+        assert!(matches!(
+            bad_url.validate(),
+            Err(RegistryError::InvalidAttestation(_))
+        ));
+
+        let mut bad_date = attestation.clone();
+        bad_date.attested_at = "2026-02-30".to_string();
+        assert!(matches!(
+            bad_date.validate(),
+            Err(RegistryError::InvalidAttestation(_))
+        ));
+
+        let mut shell_notes = attestation;
+        shell_notes.notes = "done $(whoami)".to_string();
+        let shell_lint = serde_json::to_value(&shell_notes).expect("serializes");
+        assert!(super::lint_attestation_value(&shell_lint)
+            .iter()
+            .any(|v| v.code == "SHELL_SYNTAX"));
+        assert!(matches!(
+            shell_notes.validate(),
+            Err(RegistryError::InvalidAttestation(_))
         ));
     }
 

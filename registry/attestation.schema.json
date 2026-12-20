@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://rompilot.invalid/schemas/attestation.schema.json",
+  "title": "CommunityAttestation",
+  "description": "Strict v1.0.0 RomPilot community hardware-test attestation record schema (ADR 0015). Unsigned review-queue records only: never part of the signed bundle, never set hardware_attested, never raise trust.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "attestation_id",
+    "attester",
+    "codename",
+    "model",
+    "rom_project",
+    "rom_version",
+    "rom_sha256",
+    "outcome",
+    "tested_units",
+    "attested_at",
+    "provenance"
+  ],
+  "properties": {
+    "format_version": {
+      "type": "string",
+      "description": "Attestation schema SemVer (1.x.y).",
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+    },
+    "attestation_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Unique machine identifier; filename must be <attestation_id>.json."
+    },
+    "attester": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tester handle or display name (no shell syntax, S11). Unverified identity."
+    },
+    "attester_key_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Reserved for a future signing-key binding (ADR 0015); not verified today."
+    },
+    "codename": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sku": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "rom_project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rom_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rom_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "install_succeeded",
+        "restore_succeeded",
+        "boot_failed",
+        "install_failed_recovered"
+      ]
+    },
+    "tested_units": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "android_version": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "attested_at": {
+      "type": "string",
+      "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "provenance": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fact",
+          "source_url",
+          "retrieved_at"
+        ],
+        "properties": {
+          "fact": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_url": {
+            "type": "string",
+            "pattern": "^https://[^\\s]+$"
+          },
+          "retrieved_at": {
+            "type": "string",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          },
+          "retrieval_note": {
+            "type": ["string", "null"],
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

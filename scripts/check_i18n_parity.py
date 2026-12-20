@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verifies strict EN/HI translation key, value, and placeholder parity in apps/desktop/src/i18n.ts."""
+"""Verifies strict multi-locale (en/hi/es, extensible) translation key, value, and placeholder parity in apps/desktop/src/i18n.ts."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def _parse_locale_entries(block_text: str, locale: str) -> dict[str, str]:
     return entries
 
 
-def parse_i18n_ts(source: str) -> tuple[list[str], dict[str, str], dict[str, str]]:
+def parse_i18n_ts(source: str) -> tuple[list[str], dict[str, dict[str, str]]]:
     interface_keys = _parse_interface_keys(source)
     trans_match = re.search(r"\bexport\s+const\s+TRANSLATIONS\b[^=]*=\s*\{", source)
     if not trans_match:
@@ -167,52 +167,63 @@ def parse_i18n_ts(source: str) -> tuple[list[str], dict[str, str], dict[str, str
 
     if "en" not in locales or "hi" not in locales:
         raise I18nParseError("TRANSLATIONS must contain both `en` and `hi` blocks")
-    return interface_keys, locales["en"], locales["hi"]
+    return interface_keys, locales
 
 
 def check_i18n_parity(source: str) -> list[str]:
-    """Returns a list of human-readable parity errors (empty means strict pass)."""
+    """Returns a list of human-readable parity errors (empty means strict pass).
+
+    Every locale block present in TRANSLATIONS must match the interface and `en` exactly:
+    same key set, non-empty values, identical placeholder multisets. Locales beyond en/hi
+    (e.g. es) are checked identically — never silently ignored.
+    """
     errors: list[str] = []
     try:
-        interface_keys, en, hi = parse_i18n_ts(source)
+        interface_keys, locales = parse_i18n_ts(source)
     except I18nParseError as exc:
         return [f"Parse error: {exc}"]
 
     iface_set = set(interface_keys)
+    en = locales["en"]
     en_set = set(en.keys())
-    hi_set = set(hi.keys())
+    all_keys: set[str] = set()
+    for entries in locales.values():
+        all_keys.update(entries.keys())
 
-    missing_in_hi = sorted(en_set - hi_set)
-    missing_in_en = sorted(hi_set - en_set)
-    missing_from_en_vs_iface = sorted(iface_set - en_set)
-    missing_from_hi_vs_iface = sorted(iface_set - hi_set)
-    extra_vs_iface = sorted((en_set | hi_set) - iface_set)
+    for locale in sorted(locales):
+        loc_set = set(locales[locale].keys())
+        if locale != "en":
+            missing_in_loc = sorted(en_set - loc_set)
+            if missing_in_loc:
+                errors.append(f"missing_in_{locale}: {missing_in_loc}")
+            extra_vs_en = sorted(loc_set - en_set)
+            if extra_vs_en:
+                errors.append(f"extra_in_{locale}_vs_en: {extra_vs_en}")
+        missing_vs_iface = sorted(iface_set - loc_set)
+        if missing_vs_iface:
+            errors.append(f"missing_in_{locale}_vs_interface: {missing_vs_iface}")
 
-    if missing_in_hi:
-        errors.append(f"missing_in_hi: {missing_in_hi}")
-    if missing_in_en:
-        errors.append(f"missing_in_en: {missing_in_en}")
-    if missing_from_en_vs_iface:
-        errors.append(f"missing_in_en_vs_interface: {missing_from_en_vs_iface}")
-    if missing_from_hi_vs_iface:
-        errors.append(f"missing_in_hi_vs_interface: {missing_from_hi_vs_iface}")
+    extra_vs_iface = sorted(all_keys - iface_set)
     if extra_vs_iface:
         errors.append(f"undeclared_in_interface: {extra_vs_iface}")
 
-    for key in sorted(en_set | hi_set):
+    for key in sorted(all_keys):
         en_val = en.get(key)
-        hi_val = hi.get(key)
         if en_val is not None and not en_val.strip():
             errors.append(f"empty_en_value: {key}")
-        if hi_val is not None and not hi_val.strip():
-            errors.append(f"empty_hi_value: {key}")
-        if en_val is not None and hi_val is not None:
-            en_placeholders = sorted(PLACEHOLDER_RE.findall(en_val))
-            hi_placeholders = sorted(PLACEHOLDER_RE.findall(hi_val))
-            if en_placeholders != hi_placeholders:
-                errors.append(
-                    f"placeholder_mismatch[{key}]: en={en_placeholders} hi={hi_placeholders}"
-                )
+        for locale in sorted(locales):
+            if locale == "en":
+                continue
+            loc_val = locales[locale].get(key)
+            if loc_val is not None and not loc_val.strip():
+                errors.append(f"empty_{locale}_value: {key}")
+            if en_val is not None and loc_val is not None:
+                en_placeholders = sorted(PLACEHOLDER_RE.findall(en_val))
+                loc_placeholders = sorted(PLACEHOLDER_RE.findall(loc_val))
+                if en_placeholders != loc_placeholders:
+                    errors.append(
+                        f"placeholder_mismatch[{key}]: en={en_placeholders} {locale}={loc_placeholders}"
+                    )
 
     return errors
 
@@ -231,6 +242,10 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
   hi: {
     greeting: 'नमस्ते',
     progress: '{total} में से {done} चरण',
+  },
+  es: {
+    greeting: 'Hola',
+    progress: 'Paso {done} de {total}',
   },
 };
 """
@@ -301,13 +316,64 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
         print(f"SELF-TEST FAIL: synthetic empty string check failed: {empty_errors}", file=sys.stderr)
         return 1
 
-    print("check_i18n_parity.py --self-test PASSED (valid + missing-key + placeholder-mismatch + empty-value gates verified)")
+    missing_es_sample = """
+export interface TranslationDictionary {
+  greeting: string;
+  onlyEs: string;
+}
+export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
+  en: {
+    greeting: 'Hello',
+    onlyEs: 'Only English',
+  },
+  hi: {
+    greeting: 'नमस्ते',
+    onlyEs: 'केवल अंग्रेज़ी',
+  },
+  es: {
+    greeting: 'Hola',
+  },
+};
+"""
+    missing_es_errors = check_i18n_parity(missing_es_sample)
+    if not any("missing_in_es" in err and "onlyEs" in err for err in missing_es_errors):
+        print(
+            f"SELF-TEST FAIL: synthetic missing_in_es check failed: {missing_es_errors}",
+            file=sys.stderr,
+        )
+        return 1
+
+    placeholder_es_sample = """
+export interface TranslationDictionary {
+  progress: string;
+}
+export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
+  en: {
+    progress: 'Step {done} of {total}',
+  },
+  hi: {
+    progress: '{total} में से {done} चरण',
+  },
+  es: {
+    progress: 'Paso {done}',
+  },
+};
+"""
+    placeholder_es_errors = check_i18n_parity(placeholder_es_sample)
+    if not any("placeholder_mismatch[progress]" in err and "es=" in err for err in placeholder_es_errors):
+        print(
+            f"SELF-TEST FAIL: synthetic es placeholder mismatch check failed: {placeholder_es_errors}",
+            file=sys.stderr,
+        )
+        return 1
+
+    print("check_i18n_parity.py --self-test PASSED (valid + missing-key + missing_in_es + placeholder-mismatch + es-placeholder + empty-value gates verified)")
     return 0
 
 
 def main() -> int:
     default_file = Path(__file__).resolve().parent.parent / "apps" / "desktop" / "src" / "i18n.ts"
-    parser = argparse.ArgumentParser(description="Check EN/HI translation parity for RomPilot.")
+    parser = argparse.ArgumentParser(description="Check EN/HI/ES (all locales) translation parity for RomPilot.")
     parser.add_argument(
         "--file",
         type=Path,
@@ -331,9 +397,12 @@ def main() -> int:
             print(f"i18n parity failure: {err}", file=sys.stderr)
         return 1
 
-    interface_keys, en, hi = parse_i18n_ts(source)
+    interface_keys, locales = parse_i18n_ts(source)
+    locale_counts = ", ".join(
+        f"{locale} ({len(locales[locale])})" for locale in sorted(locales)
+    )
     print(
-        f"i18n parity OK: {len(interface_keys)} keys matched across TranslationDictionary, en ({len(en)}), and hi ({len(hi)})."
+        f"i18n parity OK: {len(interface_keys)} keys matched across TranslationDictionary, {locale_counts}."
     )
     return 0
 

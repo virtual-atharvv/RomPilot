@@ -242,6 +242,14 @@ export default function App() {
               >
                 {t(locale, 'languageHindi')}
               </button>
+              <button
+                type="button"
+                className={locale === 'es' ? 'mode-button mode-button-active' : 'mode-button'}
+                aria-pressed={locale === 'es'}
+                onClick={() => setLocale('es')}
+              >
+                {t(locale, 'languageSpanish')}
+              </button>
             </div>
 
             <label className="dev-toggle-chip" title={t(locale, 'developerModeOffNotice')}>

@@ -695,6 +695,7 @@ export type InspectArtifactKind =
   | 'LegacyZip'
   | 'BareImage'
   | 'AddonZip'
+  | 'GsiZip'
   | 'Unknown';
 
 export interface InspectRow {

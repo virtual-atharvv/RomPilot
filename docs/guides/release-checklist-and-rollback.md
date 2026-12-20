@@ -18,11 +18,11 @@
   - `bash scripts/verify-pinned-keys.sh` (must pass for tagged production releases; `verify-pinned-keys.sh --self-test` for pre-ceremony validation)
   - `python3 -B scripts/validate_registry.py --self-test && python3 -B scripts/validate_registry.py`
   - `python3 -B scripts/generate_package_manifests.py --self-test`
-- [ ] **Honest state check (`v1.0.0` gate):** Do **not** tag `v1.0.0` before the project is **Release-ready** ([`docs/next/BUILD_README.md`](../next/BUILD_README.md) Section 11: Phases A–G complete, parked testing ledger `V1`–`V17` verified for the target version, Owner actions `O1`–`O10` complete, `0` unrecovered bricks across `100` physical opt-in installs, and external security audit finished).
+- [ ] **Honest state check (`v1.0.0` gate):** Do **not** tag `v1.0.0` before the project is **Release-ready** ([`docs/BUILD_README.md`](../BUILD_README.md) Section 11: Phases A–G complete, parked testing ledger `V1`–`V17` verified for the target version, Owner actions `O1`–`O10` complete, `0` unrecovered bricks across `100` physical opt-in installs, and external security audit finished).
 
 ### Step 2: Promote `pvt -> dev -> main`
 - [ ] Open PR `pvt -> dev` with **Safety evidence** completed if touching `crates/{transport,planner,executor,registry}` or `registry/`; confirm `PR gate` and `CodeQL` pass, then merge to `dev`.
-- [ ] Open PR `dev -> main` and merge strictly with a **merge commit** (**never** squash or cherry-pick, per [`BUILD_README.md`](../next/BUILD_README.md) Section 8, so commit ancestry stays aligned and `generate_release_notes.py` changelog attribution remains exact).
+- [ ] Open PR `dev -> main` and merge strictly with a **merge commit** (**never** squash or cherry-pick, per [`docs/BUILD_README.md`](../BUILD_README.md) Section 8, so commit ancestry stays aligned and `generate_release_notes.py` changelog attribution remains exact).
 - [ ] Confirm `Protect main` ruleset requirements (`PR gate`, `CodeQL`, `1` approving review) pass before merging.
 - [ ] Wait for `Build & Notify` and `Nightly Release` on `main` to finish cleanly.
 

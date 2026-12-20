@@ -43,7 +43,7 @@ gh api repos/virtual-atharvv/RomPilot/rulesets --jq '.[] | {id, name, enforcemen
 gh api repos/virtual-atharvv/RomPilot/rulesets/<RULESET_ID>
 ```
 
-## Deliberate-failure verification check (`01_STABILIZE.md` Task 6)
+## Deliberate-failure verification check ([`01_STABILIZE.md`](../archive/next/01_STABILIZE.md) Task 6)
 After importing the ruleset, verify that a test PR with a failing check (for example, failing formatting or unit test) cannot be merged into `main`, then close that test PR without merging.
 
 ## Code security & Dependency Graph (`O3`)

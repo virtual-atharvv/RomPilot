@@ -121,6 +121,28 @@ fn unknown_device_verdict_matches_golden_file() {
 }
 
 #[test]
+fn treble_unknown_device_verdict_matches_golden_file() {
+    // Treble evidence is recorded, but the verdict stays UnknownDevice (GSI = Expert only, R4).
+    let mut profile = synthetic_profile();
+    profile
+        .properties
+        .insert("ro.treble.enabled".to_string(), "true".to_string());
+    let verdict = verdict::evaluate(&profile, &Registry::empty());
+    assert_eq!(verdict.kind_label(), "UnknownDevice");
+    assert!(verdict.evidence().iter().any(|item| {
+        item.source == "probe" && item.key == "ro.treble.enabled" && item.value == "true"
+    }));
+    assert_matches_golden("treble_unknown_device.json", &verdict);
+
+    let assessment = verdict::assess(&profile, &Registry::empty());
+    assert_eq!(assessment.verdict_kind, "UnknownDevice");
+    assert!(assessment
+        .next_steps
+        .iter()
+        .any(|step| step.contains("generic system image")));
+}
+
+#[test]
 fn supported_verdict_matches_golden_file() {
     let mut profile = synthetic_profile();
     profile.bootloader_unlocked = Some(true);

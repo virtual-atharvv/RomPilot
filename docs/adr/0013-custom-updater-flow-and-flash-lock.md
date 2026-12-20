@@ -6,7 +6,7 @@
 
 ## Context
 
-Section 10 #1 and Phase G of [`docs/next/BUILD_README.md`](../next/BUILD_README.md) require recording the desktop application update architecture before wiring remote update fetching and OS installer launching: whether to adopt Tauri's official `tauri-plugin-updater` or build on RomPilot's own audited update verifier in [`crates/vault/src/updater.rs`](../../crates/vault/src/updater.rs) (`rompilot.update.v1`, introduced under ADR [`0008`](0008-stable-registry-and-signed-updater.md) and hardened under ADR [`0009`](0009-stabilize-audited-crypto-pinned-keys-and-platform-tools.md)).
+Section 10 #1 and Phase G of [`docs/BUILD_README.md`](../BUILD_README.md) require recording the desktop application update architecture before wiring remote update fetching and OS installer launching: whether to adopt Tauri's official `tauri-plugin-updater` or build on RomPilot's own audited update verifier in [`crates/vault/src/updater.rs`](../../crates/vault/src/updater.rs) (`rompilot.update.v1`, introduced under ADR [`0008`](0008-stable-registry-and-signed-updater.md) and hardened under ADR [`0009`](0009-stabilize-audited-crypto-pinned-keys-and-platform-tools.md)).
 
 Self-updating a bootloader/partition flashing tool carries high security and hardware-safety stakes:
 1. A compromised update manifest or cross-protocol replay from a registry key must never pass verification.
@@ -34,7 +34,7 @@ Adopt **RomPilot's audited custom updater flow** built around `crates/vault::upd
 
 - **Positive:** Single audited crypto/trust boundary (`ed25519-dalek` + `sha2` in `crates/registry` + `crates/vault`), single OpenSSL PKCS#8 offline key ceremony (`rompilot-signer`), `0700` TOCTOU-resistant installer staging, explicit user consent, and direct Rust-enforced mutual exclusion against active device flashing.
 - **Negative / Trade-offs:** RomPilot maintains its own remote HTTPS fetch wrapper, OS installer launch invocation, and active-flash lock wiring in Phase G instead of delegating to `tauri-plugin-updater`.
-- **Current state:** `crates/vault::updater` verification/staging and `verify_signed_update_manifest` Tauri IPC are implemented (`PRODUCTION_UPDATE_PINNED_KEYS` awaits owner key ceremony `O1`); remote HTTPS manifest fetch, OS installer launch, and active-flash lock integration remain Phase G deliverables.
+- **Current state:** `crates/vault::updater` verification/staging (`stage_verified_update_download`), `fetch_signed_update_manifest`, `stage_verified_app_update`, consented `transport::launch_verified_update_installer`, and `ActiveFlashLockGuard` (`ensure_no_active_flash_for_updater`) are implemented in `apps/desktop/src-tauri` and [`VerdictScreen.tsx`](../../apps/desktop/src/screens/VerdictScreen.tsx); `PRODUCTION_UPDATE_PINNED_KEYS` remains empty `&[]` fail-closed pending owner key ceremony `O1`.
 
 ## Alternatives considered
 
