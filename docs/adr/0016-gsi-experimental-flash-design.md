@@ -1,7 +1,7 @@
 # ADR 0016: Experimental GSI Flash Path — Design Proposal (Not Yet Implemented)
 
-- **Status:** Proposed (Decision ID `D-016`, design only — no code changes)
-- **Date:** 2026-12-20 (Prompt 2 loop, M5 preparation)
+- **Status:** Proposed (Decision ID `D-016`) — interim fail-closed code implemented (executor refusal + planner gate checks); no GSI flash path exists
+- **Date:** 2026-12-20 (Prompt 2 loop, M5 preparation; planner gate checks added 2026-12-20)
 - **Decision owner:** Project maintainer
 
 ## Context
@@ -39,4 +39,8 @@ Existing primitives this design builds on (all verified in tree):
 
 ## Interim defense-in-depth (implemented 2026-12-20, pre-M5)
 
-Independent of inspection-time trust caps, both executor gates now refuse `ArtifactKind::GsiZip` explicitly: `validate_guided_inspection_gate` and `validate_expert_lane_prerequisites` in `crates/executor/src/first_flight.rs` (the single choke point used by both Step 5 expert paths). Unit-tested: a GSI `L1` report is refused by both lanes even with every other expert prerequisite satisfied. Flash execution itself remains unimplemented; the planner gate in Proposal §2 lands with the M5 implementation. A `valid_gsi_system.zip` fuzz seed was also added to `fuzz/corpus/inspect_zip/` (offline seed regression must stay fail-closed).
+Independent of inspection-time trust caps, both executor gates now refuse `ArtifactKind::GsiZip` explicitly: `validate_guided_inspection_gate` and `validate_expert_lane_prerequisites` in `crates/executor/src/first_flight.rs` (the single choke point used by both Step 5 expert paths). Unit-tested: a GSI `L1` report is refused by both lanes even with every other expert prerequisite satisfied.
+
+The Proposal §2 planner check now also exists as `validate_gsi_expert_plan` in `crates/planner/src/lib.rs`. It is a **pure pre-flight validator**, not an execution path: it requires `GsiZip` + exactly `L1` + Treble (`ro.treble.enabled=true`) + unlocked bootloader + ≥60% battery + the expert typed phrase + a valid verified stock-restore spec (S4) + requested partitions limited to `system`/`vbmeta` (slot variants). It rejects everything else, and passing it does **not** authorize execution — the executor refusals above still stop every GSI. Unit-tested for the happy paths and each rejection (wrong artifact kind, L2 GSI, non-Treble, locked bootloader, low battery, wrong phrase, forbidden/empty partitions).
+
+Flash execution itself remains unimplemented. Wiring the planner check into a plan builder and any simulator scenario stays M5 work behind the hardware gates. A `valid_gsi_system.zip` fuzz seed was also added to `fuzz/corpus/inspect_zip/` (offline seed regression must stay fail-closed).

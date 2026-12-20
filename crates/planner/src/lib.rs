@@ -1,8 +1,10 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
-use inspect::TrustLevel;
+use inspect::{ArtifactKind, InspectionReport, TrustLevel};
 use probe::DeviceProfile;
-use registry::{is_critical_partition_s8, DeviceRecipe, RecipeActionKind, RomEntry};
+use registry::{
+    is_critical_partition_s8, DeviceRecipe, RecipeActionKind, RomEntry, StockRestoreSpec,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use thiserror::Error;
@@ -158,6 +160,73 @@ pub fn ensure_guided_trust_level(trust: TrustLevel) -> Result<(), PlannerError> 
             trust_label: trust.label().to_string(),
         })
     }
+}
+
+/// Validates the ADR 0016 GSI expert-lane planning gate (Proposal §2, pre-M5).
+///
+/// Pure planning checks only — passing this gate does **not** authorize execution: the
+/// executor still refuses every `GsiZip` until the M5 hardware gates pass (ADR 0016).
+/// Requires a Treble-confirmed profile, `L1` trust, unlocked bootloader, ≥60% battery,
+/// the exact expert typed confirmation, a valid stock-restore spec (S4), and requested
+/// partitions limited to `system`/`vbmeta` (slot variants included).
+pub fn validate_gsi_expert_plan(
+    profile: &DeviceProfile,
+    report: &InspectionReport,
+    stock_spec: &StockRestoreSpec,
+    typed_confirmation: &str,
+    requested_partitions: &[String],
+) -> Result<(), PlannerError> {
+    if report.artifact_kind != ArtifactKind::GsiZip {
+        return Err(PlannerError::InvariantViolation(
+            "GSI expert plan requires a GsiZip inspection report (ADR 0016)".to_string(),
+        ));
+    }
+    if report.trust_level != TrustLevel::L1FitsUnknownOrigin {
+        return Err(PlannerError::TrustLevelBlocked {
+            trust_label: report.trust_level.label().to_string(),
+        });
+    }
+    let treble = profile
+        .properties
+        .get("ro.treble.enabled")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+    if !treble {
+        return Err(PlannerError::InvariantViolation(
+            "GSI expert plan requires a Treble-capable device (ro.treble.enabled=true)".to_string(),
+        ));
+    }
+    if profile.bootloader_unlocked != Some(true) {
+        return Err(PlannerError::InvariantViolation(
+            "GSI expert plan requires the bootloader to already be unlocked by the user"
+                .to_string(),
+        ));
+    }
+    if !matches!(profile.battery_percent, Some(pct) if pct >= 60) {
+        return Err(PlannerError::InsufficientBattery);
+    }
+    if typed_confirmation.trim() != EXPERT_LANE_CONFIRMATION_PHRASE {
+        return Err(PlannerError::ConsentRequired);
+    }
+    if requested_partitions.is_empty() {
+        return Err(PlannerError::InvariantViolation(
+            "GSI expert plan must request at least the system partition".to_string(),
+        ));
+    }
+    const GSI_ALLOWED_PARTITIONS: &[&str] = &[
+        "system", "system_a", "system_b", "vbmeta", "vbmeta_a", "vbmeta_b",
+    ];
+    for part in requested_partitions {
+        let lower = part.trim().to_ascii_lowercase();
+        if !GSI_ALLOWED_PARTITIONS.contains(&lower.as_str()) {
+            return Err(PlannerError::InvariantViolation(format!(
+                "GSI expert plan allows only system/vbmeta partitions, got '{part}' (ADR 0016)"
+            )));
+        }
+    }
+    stock_spec.validate().map_err(|err| {
+        PlannerError::InvariantViolation(format!("verified stock restore spec invalid (S4): {err}"))
+    })?;
+    Ok(())
 }
 
 /// Builds a [`FlashPlan`] after checking Oracle verification, S3/S4 digests, S5 battery, and S12 consent.
@@ -495,12 +564,15 @@ fn is_valid_sha256(digest: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_verified_plan, validate_plan_invariants, PlanAction, PlannerError};
+    use super::{
+        build_verified_plan, validate_gsi_expert_plan, validate_plan_invariants, PlanAction,
+        PlannerError,
+    };
     use probe::{DeviceProfile, TransportMode};
     use registry::{
         BootloaderUnlockMethod, DeviceFamily, DeviceRecipe, EphemeralSigningKey,
         HardwareAttestation, RecipeActionKind, Registry, RomEntry, SignedRegistryBundle,
-        UnlockPolicy, VariantConstraints,
+        StockPartitionImage, StockRestoreSpec, UnlockPolicy, VariantConstraints,
     };
     use std::collections::BTreeMap;
     use verdict::{assess, EvidenceItem, Verdict};
@@ -573,6 +645,159 @@ mod tests {
             locked_plan.steps[2].action,
             PlanAction::RequireUserUnlockConfirm
         );
+    }
+
+    #[test]
+    fn gsi_expert_plan_gate_enforces_adr0016_boundaries() {
+        use inspect::{ArtifactKind, InspectRow, InspectionReport, TrustLevel};
+
+        fn row(label: &str) -> InspectRow {
+            InspectRow {
+                label: label.to_string(),
+                status: "ok".to_string(),
+                detail: "ok".to_string(),
+            }
+        }
+        fn report(kind: ArtifactKind, trust: TrustLevel) -> InspectionReport {
+            InspectionReport {
+                trust_level: trust,
+                trust_label: trust.label().to_string(),
+                headline: "test".to_string(),
+                may_flash_guided: trust.may_flash_guided(),
+                may_flash_expert_only: trust.may_flash_expert_only(),
+                artifact_kind: kind,
+                staged_sha256: "a".repeat(64),
+                staged_bytes: 123,
+                redacted_file_label: "<FILE>.zip".to_string(),
+                device_row: row("Device"),
+                firmware_row: row("Firmware"),
+                rollback_row: row("Rollback"),
+                origin_row: row("Origin"),
+                not_checked_row: row("Not Checked"),
+                malware_notice: inspect::MALWARE_DISCLAIMER.to_string(),
+                expert_warning: Some(inspect::GSI_WARNING.to_string()),
+                warnings: vec![inspect::GSI_WARNING.to_string()],
+            }
+        }
+        let stock_spec = StockRestoreSpec {
+            version: "stock-1".to_string(),
+            min_anti_rollback: None,
+            archive_sha256: "b".repeat(64),
+            archive_bytes: 4096,
+            target_slot: None,
+            partitions: vec![StockPartitionImage {
+                partition: "boot".to_string(),
+                image_filename: "boot.img".to_string(),
+                sha256: "c".repeat(64),
+                bytes: 1024,
+                allow_critical_partition: false,
+            }],
+        };
+        let mut treble_profile = test_profile(Some(true));
+        treble_profile
+            .properties
+            .insert("ro.treble.enabled".to_string(), "true".to_string());
+        let gsi = report(ArtifactKind::GsiZip, TrustLevel::L1FitsUnknownOrigin);
+        let phrase = super::EXPERT_LANE_CONFIRMATION_PHRASE;
+
+        // Happy path: Treble + unlocked + battery + phrase + system/vbmeta only.
+        assert!(validate_gsi_expert_plan(
+            &treble_profile,
+            &gsi,
+            &stock_spec,
+            phrase,
+            &["system".to_string()],
+        )
+        .is_ok());
+        assert!(validate_gsi_expert_plan(
+            &treble_profile,
+            &gsi,
+            &stock_spec,
+            phrase,
+            &["system_a".to_string(), "vbmeta_a".to_string()],
+        )
+        .is_ok());
+
+        // Non-GSI artifact kind is rejected even with everything else valid.
+        let ota = report(ArtifactKind::OtaZip, TrustLevel::L1FitsUnknownOrigin);
+        assert!(matches!(
+            validate_gsi_expert_plan(
+                &treble_profile,
+                &ota,
+                &stock_spec,
+                phrase,
+                &["system".to_string()]
+            ),
+            Err(PlannerError::InvariantViolation(_))
+        ));
+
+        // GSI above L1 is rejected (inspect caps at L1; planner must not trust a higher claim).
+        let l2_gsi = report(ArtifactKind::GsiZip, TrustLevel::L2SourceMatched);
+        assert!(matches!(
+            validate_gsi_expert_plan(
+                &treble_profile,
+                &l2_gsi,
+                &stock_spec,
+                phrase,
+                &["system".to_string()]
+            ),
+            Err(PlannerError::TrustLevelBlocked { .. })
+        ));
+
+        // Non-Treble profile is rejected.
+        let plain = test_profile(Some(true));
+        assert!(matches!(
+            validate_gsi_expert_plan(&plain, &gsi, &stock_spec, phrase, &["system".to_string()]),
+            Err(PlannerError::InvariantViolation(_))
+        ));
+
+        // Locked bootloader, low battery, wrong phrase, forbidden partitions, empty list.
+        assert!(validate_gsi_expert_plan(
+            &test_profile(Some(false)),
+            &gsi,
+            &stock_spec,
+            phrase,
+            &["system".to_string()],
+        )
+        .is_err());
+        let mut low_battery = treble_profile.clone();
+        low_battery.battery_percent = Some(50);
+        assert!(matches!(
+            validate_gsi_expert_plan(
+                &low_battery,
+                &gsi,
+                &stock_spec,
+                phrase,
+                &["system".to_string()]
+            ),
+            Err(PlannerError::InsufficientBattery)
+        ));
+        assert!(matches!(
+            validate_gsi_expert_plan(
+                &treble_profile,
+                &gsi,
+                &stock_spec,
+                "wrong phrase",
+                &["system".to_string()]
+            ),
+            Err(PlannerError::ConsentRequired)
+        ));
+        for bad in ["boot", "modem", "bootloader"] {
+            assert!(
+                matches!(
+                    validate_gsi_expert_plan(
+                        &treble_profile,
+                        &gsi,
+                        &stock_spec,
+                        phrase,
+                        &[bad.to_string()]
+                    ),
+                    Err(PlannerError::InvariantViolation(_))
+                ),
+                "partition {bad} must be rejected"
+            );
+        }
+        assert!(validate_gsi_expert_plan(&treble_profile, &gsi, &stock_spec, phrase, &[]).is_err());
     }
 
     #[test]

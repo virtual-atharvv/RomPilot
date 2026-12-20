@@ -38,6 +38,7 @@ This guide takes you from downloading RomPilot to reading your device scan, Drop
    ```
 4. **Windows SmartScreen / macOS Gatekeeper notice:**
    - Unsigned `Nightly` and pre-release builds trigger Windows SmartScreen (*"Windows protected your PC"*, *Unknown publisher*) or macOS Gatekeeper warnings. Even newly signed Windows certificates show SmartScreen prompts while reputation builds. **Only** continue past a SmartScreen warning after confirming your `SHA256SUMS` hash and GitHub attestation match.
+   - Step-by-step, per-OS instructions (and what *not* to disable) are in [`install-notes-unsigned.md`](install-notes-unsigned.md).
 
 ---
 

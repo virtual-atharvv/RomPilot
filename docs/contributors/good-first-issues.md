@@ -3,7 +3,7 @@
 Every issue below maps directly to [`docs/BUILD_README.md` Section 9](../BUILD_README.md#9-tasks-for-outside-contributors). **None of these tasks requires owning or flashing a physical Android phone.**
 
 > [!NOTE]
-> **Live issue status & repository labels:** These are `15` ready-to-file Section 9 specifications (`gh issue list` currently has **`0` live issues created** until a maintainer files them manually). Existing issue templates under [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_TEMPLATE/config.yml) use `bug`, `enhancement`, `device-support`, `publisher-onboarding`, and `priority:p0`. Before filing these issues, ensure standard area labels (`good first issue`, `documentation`, `i18n`, `rust`, `packaging`, `ci`, `web`, `java`) exist in the repository's GitHub Labels settings.
+> **Live issue status & repository labels:** **Filed live on 2026-12-20** as GitHub issues [#78](https://github.com/virtual-atharvv/RomPilot/issues/78)–[#92](https://github.com/virtual-atharvv/RomPilot/issues/92) (`spec #1 → issue #78` … `spec #15 → issue #92`) with labels `good first issue` plus per-task area labels (`documentation`, `i18n`, `rust`, `packaging`, `ci`, `web`, `java`, `device-support`) created for them. The specifications below remain the source of truth; `scripts/create_good_first_issues.py --apply` is idempotent (skips existing titles) and re-running `--dry-run` still prints the plan. Existing issue templates under [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_TEMPLATE/config.yml) use `bug`, `enhancement`, `device-support`, `publisher-onboarding`, and `priority:p0`.
 
 ---
 
