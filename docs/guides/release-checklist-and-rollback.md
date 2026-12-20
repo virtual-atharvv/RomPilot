@@ -90,7 +90,7 @@ After the draft is approved and published:
 
 ## 4. Rollback Policy (Immutable Tags & Fix-Forward Only)
 
-Registry-bundle recall (bad recipe / compromised signing or publisher key) follows [`registry-recall-runbook.md`](./registry-recall-runbook.md) — newer signed bundle + compiled floor/revocation ship, never an edited published bundle. Incident tabletop drills: [`incident-drill.md`](./incident-drill.md).
+Registry-bundle recall (bad recipe / compromised signing or publisher key) follows [`registry-recall-runbook.md`](./registry-recall-runbook.md) — newer signed bundle + compiled floor/revocation ship, never an edited published bundle. Incident tabletop drills: [`incident-drill.md`](./incident-drill.md). Rollback/fix-forward mechanics rehearsal: [`rollback-rehearsal.md`](./rollback-rehearsal.md).
 
 > [!CAUTION]
 > **Hard rule: NEVER move, force-push, or delete a published `v*.*.*` git tag, and NEVER silently swap binary assets on an already-published `v*.*.*` release.**
