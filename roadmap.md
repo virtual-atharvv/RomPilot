@@ -59,7 +59,7 @@ flowchart LR
   K -- no --> M[Recover to stock]
 ```
 
-**Stack:** Tauri 2 shell, React/TypeScript UI (English and Hindi), Rust core. Small installers, strong typing where mistakes brick phones.
+**Stack:** Tauri 2 shell, React/TypeScript UI (English, Hindi and Spanish), Rust core. Small installers, strong typing where mistakes brick phones.
 
 ```
 apps/desktop/        Tauri shell (src-tauri/) + React UI
@@ -76,14 +76,14 @@ crates/executor/     journaled state machine, restore, install
 crates/sim/          fake phone with fault injection
 crates/signer/       offline signing tool (never used in the app)
 registry/            recipes + JSON Schema
-docs/adr/            decisions (0009 stabilize, 0010 wired USB, 0011 Drop and Check)
+docs/adr/            decisions (0009 stabilize, 0010 wired USB, 0011 Drop and Check, 0012–0015 brand/updater/licence/attestation)
 ```
 
-- `Verdict`: `Supported | NeedsPrerequisite | UnlockBlocked | NoVerifiedRom | UnknownDevice`, each carrying evidence.
+- `Verdict`: `Supported | NeedsPrerequisite | UnlockBlocked | NoVerifiedRom | UnknownDevice | Unverified` (dev-key override only, never production), each carrying evidence.
 - `PlanStep`: `id, action (typed enum), preconditions, postcondition, on_failure, needs_user, destructive, interrupt_safe`.
 - **Write path:** compiled only with `--features test-flash`. Default and nightly builds cannot write.
 - **platform-tools:** fetched from Google on first run after the user accepts the licence; the app runs only that absolute path, never one from the working directory.
-- **Device data:** LineageOS `lineage_wiki/_data/devices/*.yml` is a strong seed. Check its licence before vendoring.
+- **Device data:** LineageOS `lineage_wiki/_data/devices/*.yml` is a strong seed. Licence checked (ADR 0014): wiki-derived Scout data stays separately attributed under CC BY-SA 3.0, app code remains GPL-3.0-only, and desktop recipes avoid bulk wiki extraction.
 
 ## 2. Safety invariants (never negotiable)
 
@@ -126,20 +126,20 @@ docs/adr/            decisions (0009 stabilize, 0010 wired USB, 0011 Drop and Ch
 
 Ship in order. A version is done only when its **exit gate** passes with recorded evidence. Gate IDs `V1` to `V18` are listed in `BUILD_README.md`. **Do not add new versions; add tracks inside existing ones.**
 
-| Version | Name | Tracks | Release | Status (2026-12-18) |
+| Version | Name | Tracks | Release | Status (2026-12-20) |
 |---|---|---|---|---|
 | v0.0 | Bedrock | Workspace, CI, ADRs, simulator | none | **Passed** |
 | v0.1 | Scout | USB and Wi-Fi connect, read-only scan, redacted reports, Android Scout | Preview | Built; gates parked (2 of 10 scans) |
-| v0.2 | Oracle | Signed registry, verdict engine, brand policies, recipes, device pages | Preview | Built; no recipes, keys not provisioned |
+| v0.2 | Oracle | Signed registry, verdict engine, brand policies, recipes, device pages | Preview | Built; 6 unsigned experimental drafts, 0 signed (keys not provisioned) |
 | v0.3 | Vault | Verified downloads, backup, Drop and Check, ROM sources | Preview | Built; real-input gates parked |
 | v0.4 | Rehearsal | Planner, executor, journal, dry run, fault injection | Preview (dry run only) | **Passed** (simulator gate) |
 | v0.5 | Lifeline | USB transport, restore to stock | Test build | Built behind `test-flash`; parked |
 | v0.6 | First Flight | Unlock guidance, ROM install, expert lane | Test build | Built behind `test-flash`; parked |
 | v0.7 | Fleet | Second and third families | Beta (invite) | Simulator only |
 | v0.8 | Armor | Threat model, fuzzing, signing, external review | Release candidates | Partly built; review pending |
-| v0.9 | Public beta | Hindi and English UI, guides, incident playbook, opt-in ledger | Public beta | Simulator ledger only |
+| v0.9 | Public beta | English, Hindi and Spanish UI, guides, incident playbook, opt-in ledger | Public beta | Simulator ledger only |
 | v1.0 | GA | Frozen registry format, signed updates, packaging, support matrix | Stable | Not releasable yet |
-| v1.x | Expansion | More ROM projects, publishers, community attestations | Stable | Planned |
+| v1.x | Expansion | More ROM projects, publishers, community attestations | Stable | Software tracks built (2026-12-20); first-maintainer enrolment, hosted bot, GSI flash path open |
 
 ### v0.1 Scout
 - **Goal:** a person connects any Android phone by cable or Wi-Fi and gets a redacted, shareable report.
@@ -159,7 +159,7 @@ Three tracks.
 - **Exit gate:** corrupted, truncated and tampered files rejected; real ROM zips including wrong-device and edited ones (V6); live source results match the official site (V7); live HTTPS download and backup restore (V8).
 
 ### v0.4 Rehearsal
-Planner, executor, persistent journal, dry run, fault injection. **Gate (passed):** interrupting every step in the simulator resumes or lands in recovery. Remaining: dry-run output a non-expert can read.
+Planner, executor, persistent journal, dry run, fault injection. **Gate (passed):** interrupting every step in the simulator resumes or lands in recovery. Dry-run output a non-expert can read is built (`Step5DryRunCommandPreview.reason`, Phase C).
 
 ### v0.5 Lifeline
 Restore to stock on **one** reference device before any install. **Gate:** 5 consecutive restores (V9) and a second person completing recovery from the guide alone (V12). *Build the undo before the do.*
@@ -174,7 +174,7 @@ Second and third families (Motorola, global OnePlus) with vendor prerequisites a
 Threat model refresh (Android Scout, signer, sources, Telegram, updater); fuzz targets for every parser; `cargo deny`, audit and SBOM; signed installers and notarisation; minimal Tauri capabilities. **Gate:** external review of executor and registry trust (V16); no open P0 or P1.
 
 ### v0.9 Public beta
-First-run wizard, English and Hindi parity, user guides, incident playbook, opt-in ledger, "report a problem" bundle, landing page claims matching the README. **Gate:** 100 opt-in installs and a published success rate (V15).
+First-run wizard, English/Hindi/Spanish parity (279 keys), user guides in all three languages, incident playbook, opt-in ledger, "report a problem" bundle, landing page claims matching the README. **Gate:** 100 opt-in installs and a published success rate (V15).
 
 ### v1.0 GA
 Frozen `1.0.0` registry format; signed update flow with anti-rollback; package manifests; a **published support matrix** (section 7). **Gate:** zero unrecovered bricks in the final beta window.
@@ -214,7 +214,7 @@ FRP, screen-lock or carrier-lock bypasses; unlock exploits; unlocking Samsung On
 - **Phase to version:** BUILD_README phases A to H map to close-out, v0.2, v0.5 and v0.6, v0.7, v0.8, v0.9, v1.0 and v1.x.
 
 ### Recipe and registry releases
-The registry has its own signed, monotonic bundle version, separate from the app. A bad recipe is **recalled** by publishing a newer signed bundle that withdraws it; the pinned-key policy (minimum bundle version, revoked key IDs) stops rollback. This lets a bad recipe be disabled without shipping a new app. *Proposed; confirm in an ADR during v0.2.*
+The registry has its own signed, monotonic bundle version, separate from the app. A bad recipe is **recalled** by publishing a newer signed bundle that withdraws it; the pinned-key policy (minimum bundle version, revoked key IDs) stops rollback. This lets a bad recipe be disabled without shipping a new app. Implemented in the signed-bundle trust policy (monotonic `bundle_version`, compiled minimum floor, revoked key IDs); operating procedure: [`docs/guides/registry-recall-runbook.md`](docs/guides/registry-recall-runbook.md). Note a universal client-side recall still needs the raised floor or revocation shipped in an app update (see runbook).
 
 ### Flow
 ```mermaid
@@ -256,7 +256,7 @@ Cut `v0.1.0` as a **read-only Preview** as soon as its gate and the owner items 
 | Single maintainer | stall | contributor tasks, clear docs, small PRs |
 | Name or trademark conflict | rename cost | check before 1.0 |
 
-**Open decisions:** updater mechanism (Tauri plugin or own flow); schema for brand policies; licence check for wiki-derived data; Android Scout distribution (GitHub only or F-Droid); Windows signing route; the GA support matrix.
+**Open decisions:** Windows signing route (owner `O6`); the GA support matrix (draft at `docs/guides/support-matrix.md`, Tier A empty until attested); name/trademark check (owner, before `v1.0.0`). **Decided:** updater mechanism — custom audited flow (ADR 0013); brand-policy schema separation (ADR 0012); wiki licence + Scout distribution via GitHub Releases with F-Droid metadata ready (ADR 0014; F-Droid submission itself remains owner/external); community attestations as unsigned records (ADR 0015).
 
 ## 9. Changing this file
 - Changing S1 to S12 or R1 to R6 needs an ADR and an explicit maintainer decision.
