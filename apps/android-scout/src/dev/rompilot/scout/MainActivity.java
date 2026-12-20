@@ -155,8 +155,8 @@ public final class MainActivity extends Activity {
         switch (kind) {
             case "NeedsPrerequisite": return "इस फ़ोन के लिए LineageOS मौजूद है, पर पहले तैयारी ज़रूरी है।";
             case "UnlockBlocked": return "इस फ़ोन का बूटलोडर अनलॉक नहीं हो सकता। कुछ भी फ़्लैश न करें।";
-            case "NoVerifiedRom": return "इस फ़ोन के लिए कोई भरोसेमंद ROM सूची में नहीं है। कुछ भी फ़्लैश न करें।";
-            default: return "फ़ोन पहचाना नहीं जा सका। कुछ भी फ़्लैश न करें।";
+            case "NoVerifiedRom": return "इस फ़ोन के लिए सूची में कोई सत्यापित ROM नहीं है। कुछ भी फ़्लैश न करें।";
+            default: return "फ़ोन की पहचान निश्चित रूप से नहीं हो सकी। कुछ भी फ़्लैश न करें।";
         }
     }
 
