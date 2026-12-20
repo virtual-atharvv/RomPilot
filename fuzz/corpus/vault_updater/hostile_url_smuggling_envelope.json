@@ -1,0 +1,11 @@
+{
+  "schema_version": "rompilot.update.v1",
+  "key_id": "ga-updater-2026",
+  "issued_at": "2026-12-15T00:00:00Z",
+  "expires_at": "2027-06-01T00:00:00Z",
+  "manifest_version": 2,
+  "channel": "stable",
+  "app_version": "1.0.0",
+  "payload_json": "{\"summary\":\"x\",\"release_notes_url\":\"https://github.com:8443\\\\@evil.example/notes\",\"artifacts\":[{\"platform\":\"windows\",\"filename\":\"ok.exe\",\"url\":\"https://github.com/ok.exe\",\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"bytes\":1}]}",
+  "signature_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+}
