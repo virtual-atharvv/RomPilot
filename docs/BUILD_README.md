@@ -30,7 +30,7 @@ Verified locally (2026-12-20, Phase H on `pvt`): `168` Rust workspace tests (`2`
 **Where old steps went** *(archived in [`docs/archive/next/`](./archive/next/00_START_HERE.md))*
 | Old step | Now |
 |---|---|
-| [`01 Stabilize`](./archive/next/01_STABILIZE.md) | Prompt 1 complete, then `O1` and `O2`; `V1` and `V17` remain open |
+| [`01 Stabilize`](./archive/next/01_STABILIZE.md) | Prompt 1 complete, then `O1` and `O2`; `V1`, `V17` and `V18` remain open |
 | [`02A Wired debugging`](./archive/next/02A_WIRED_DEBUGGING.md) | `V2` to `V4` |
 | [`02 First real phone`](./archive/next/02_FIRST_REAL_PHONE.md) | `V5`; Phase B (`4` unsigned drafts built; attestation & signing open) |
 | [`03 Drop and Check`](./archive/next/03_DROP_AND_CHECK.md) | `V6` |
@@ -133,7 +133,7 @@ Without recipes every phone is `UnknownDevice`. This phase makes the verdict use
 - [x] Release checklist and rollback policy: never move or delete a published tag; mark a bad release pre-release and fix forward — **Built:** [`docs/guides/release-checklist-and-rollback.md`](./guides/release-checklist-and-rollback.md)
 
 **Owner:** certificates (O6), Apple developer account (O7), Flathub submission (`O4` Environment setup).
-**Build exit:** software, package generator, and release workflows built and dry-run/self-test verified; live tagged release secrets, physical `V1`–`V17`, and `O1`–`O10` remain open before `v1.0.0`.
+**Build exit:** software, package generator, and release workflows built and dry-run/self-test verified; live tagged release secrets, physical `V1`–`V18`, and `O1`–`O10` remain open before `v1.0.0`.
 
 ### Phase H: expansion (v1.x) — software tracks built; enrolment/hosting/flash remain open
 - [x] More ROM projects — **Built:** `panther.json` (crDroid 13.1, Android 17, official OTA JSON SHA-256/size) and `shiba.json` (/e/OS 4.5.2 official, SHA-256 sidecar) join the `6` unsigned experimental drafts; every fact carries a primary-source URL + retrieval date (`2026-12-20`)
@@ -164,8 +164,9 @@ Without recipes every phone is `UnknownDevice`. This phase makes the verdict use
 | V15 | 100 opt-in beta installs | testers |
 | V16 | External security review | reviewer |
 | V17 | A deliberately failing pull request is blocked | owner, after O2 |
+| V18 | Wireless pairing (QR / 6-digit code) verified on a real Android 11+ phone (roadmap v0.1 exit gate) | Android 11+ phone |
 
-When you un-park: V17, V1 to V5, buy the reference phone, then V7, V9, V10, V11 and V12.
+When you un-park: V17, V1 to V5 and V18, buy the reference phone, then V7, V9, V10, V11 and V12.
 
 ## 7. Owner actions
 | ID | Action |
@@ -210,7 +211,7 @@ None of these needs a phone.
 6. **Name and trademark check for "RomPilot" (`[OWNER]`):** Open pre-`v1.0.0` gate before tagging GA.
 
 ## 11. Definition of done
-- **Build-complete (Phases A–G software & CI on `main`; Phase H software tracks built on `pvt`):** every Phase A to G build task is `[x]` built on `main`, and the Phase H software tracks (attestation records, publisher bindings, GSI detection, Telegram metadata publisher, 2 new ROM drafts, ES locale) are built on `pvt` (with this file living at [`docs/BUILD_README.md`](./BUILD_README.md)), local checks + PR CI checks verify cleanly, default/Nightly builds keep writes disabled (`real_flash_enabled: false`), and the Section 6 parked ledger (`V1`–`V17`), Section 7 owner ledger (`O1`–`O10`), and Section 10 Decisions 5 & 6 stay accurately open.
-- **Release-ready:** build-complete merged through `dev` -> `main`, plus the `V` items (`V1`–`V17`) for the targeted version, the owner items (`O1`–`O10`), and an independent external review (`V16`).
+- **Build-complete (Phases A–G software & CI on `main`; Phase H software tracks built on `pvt`):** every Phase A to G build task is `[x]` built on `main`, and the Phase H software tracks (attestation records, publisher bindings, GSI detection, Telegram metadata publisher, 2 new ROM drafts, ES locale) are built on `pvt` (with this file living at [`docs/BUILD_README.md`](./BUILD_README.md)), local checks + PR CI checks verify cleanly, default/Nightly builds keep writes disabled (`real_flash_enabled: false`), and the Section 6 parked ledger (`V1`–`V18`), Section 7 owner ledger (`O1`–`O10`), and Section 10 Decisions 5 & 6 stay accurately open.
+- **Release-ready:** build-complete merged through `dev` -> `main`, plus the `V` items (`V1`–`V18`) for the targeted version, the owner items (`O1`–`O10`), and an independent external review (`V16`).
 
 Do not tag `v1.0.0` before release-ready.
