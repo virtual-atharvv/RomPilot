@@ -1,0 +1,80 @@
+{
+  "format_version": "1.0.0",
+  "codename": "lynx",
+  "models": [
+    "Pixel 7a",
+    "GWKK3",
+    "GHL1X",
+    "G82U8"
+  ],
+  "skus": [
+    "GWKK3",
+    "GHL1X",
+    "G82U8"
+  ],
+  "family": "pixel",
+  "unlock_method": "fastboot_flashing_unlock",
+  "unlock_policy": {
+    "kind": "allowed"
+  },
+  "variant_constraints": {
+    "blocked_carriers": [
+      "verizon"
+    ],
+    "allowed_regions": [],
+    "blocked_project_ids": [
+      "G0DZQ"
+    ]
+  },
+  "roms": [
+    {
+      "project": "LineageOS",
+      "version": "24.0",
+      "sha256": "0df832d85ee99fbc4be07a482d3df93b4ce37a18fb0e1118c9352ecc93a08979",
+      "archive_filename": "lineage-24.0-20261218-nightly-lynx-signed.zip",
+      "archive_bytes": 1560485006,
+      "boot_partitions": [
+        {
+          "partition": "boot",
+          "image_filename": "boot.img",
+          "sha256": "14c943dfd0dea20ee0ef1a06b44edfa466c1d2bfb9f916ce10cca3037dc433d8",
+          "bytes": 67108864,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "dtbo",
+          "image_filename": "dtbo.img",
+          "sha256": "0387f2a4ac26a091ddd8ad9e86a88cbccfd3418f4bf2ec837266ae08d5e3c1e1",
+          "bytes": 16777216,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "vendor_boot",
+          "image_filename": "vendor_boot.img",
+          "sha256": "b92461e9ffd2318455492bd3839f384c9cf3164c66544dfb64840261e8bccbeb",
+          "bytes": 67108864,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "vendor_kernel_boot",
+          "image_filename": "vendor_kernel_boot.img",
+          "sha256": "e8d693acf679f5cc102d488740047f8aa3ed469c7c055cb4f26688799c0874a6",
+          "bytes": 67108864,
+          "allow_critical_partition": false
+        }
+      ]
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-20 UTC | Facts & primary sources: codename lynx is Google Pixel 7a, arm64 A/B Tensor GS201 device; stock Android 17 firmware prerequisite (ships_fw: true, version 17); unlock command is fastboot flashing unlock; additional boot_stack partitions are boot/dtbo/vendor_kernel_boot and recovery partition is vendor_boot (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/lynx.yml and https://wiki.lineageos.org/devices/lynx/install). Regional SKU split: GHL1X (AU, DE, DK, ES, FR, GB, IE, IN, IT, NL, NO, SE, SG, TW), G82U8 (JP), GWKK3 (CA, US: AT&T, Google Store or Fi, T-Mobile only; carrier-locked units are not bootloader-unlocked), and G0DZQ/US-VZ Verizon-only variant excluded in blocked_project_ids/blocked_carriers (https://support.google.com/pixelphone/answer/10082009?hl=en renders the Verizon SKU as GODZQ with letter O, while the official Pixel 7a regulatory guide lists Model number G0DZQ and GWKK3 at https://support.google.com/pixelphone/answer/13014099?hl=en; GHL1X and G82U8 declarations also appear there; Google Store phones come unlocked per https://support.google.com/pixelphone/answer/7107188?hl=en). allowed_regions left empty because Google sales-region labels are not verified ro.boot.hwc tokens. Official LineageOS 24.0 20261218 zip and partition SHA-256/byte sizes from https://download.lineageos.org/api/v2/devices/lynx/builds. No stock_restore entry: no verified primary-source fastboot stock hash was fetched."
+  }
+}
