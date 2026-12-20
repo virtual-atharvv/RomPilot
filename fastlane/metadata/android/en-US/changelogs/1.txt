@@ -1,0 +1,1 @@
+Initial release: on-device read-only Scout scan with redacted report export for RomPilot Drop & Check. CanIFlash never writes to the device.
