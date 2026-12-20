@@ -22,6 +22,11 @@ from urllib.parse import quote
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 
+from winget_manifest_validator import (
+    WingetValidationError,
+    validate_winget_manifest,
+)
+
 DEFAULT_REPO = "virtual-atharvv/RomPilot"
 PACKAGE_ID = "virtual-atharvv.RomPilot"
 APP_ID = "io.rompilot.desktop"
@@ -29,6 +34,13 @@ APP_NAME = "RomPilot"
 SHORT_DESCRIPTION = "Fail-closed Android diagnostics and recovery installer"
 LICENSE_SPDX = "GPL-3.0-only"
 WINGET_MANIFEST_VERSION = "1.6.0"
+WINGET_VERSION_SCHEMA = f"winget-manifest.version.{WINGET_MANIFEST_VERSION}.schema.json"
+WINGET_LOCALE_SCHEMA = f"winget-manifest.defaultLocale.{WINGET_MANIFEST_VERSION}.schema.json"
+WINGET_INSTALLER_SCHEMA = f"winget-manifest.installer.{WINGET_MANIFEST_VERSION}.schema.json"
+SILENT_SWITCHES = {
+    "nullsoft": ("/S", "/S"),
+    "msi": ("/qn", "/qb"),
+}
 
 MAX_CHECKSUMS_BYTES = 1024 * 1024
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$")
@@ -206,18 +218,29 @@ def render_winget_installer(
     installer_type: str,
     scope: str,
 ) -> str:
+    try:
+        silent_switch, progress_switch = SILENT_SWITCHES[installer_type]
+    except KeyError as exc:
+        raise ManifestError(f"unsupported winget installer type {installer_type!r}") from exc
     return "\n".join(
         [
             f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.{WINGET_MANIFEST_VERSION}.schema.json",
             f"PackageIdentifier: {PACKAGE_ID}",
             f"PackageVersion: {version}",
+            f"InstallerType: {installer_type}",
+            f"Scope: {scope}",
+            "InstallModes:",
+            "  - interactive",
+            "  - silent",
+            "  - silentWithProgress",
+            "InstallerSwitches:",
+            f"  Silent: {silent_switch}",
+            f"  SilentWithProgress: {progress_switch}",
+            "UpgradeBehavior: install",
             "Installers:",
             "  - Architecture: x64",
-            f"    InstallerType: {installer_type}",
-            f"    Scope: {scope}",
             f"    InstallerUrl: {download_url(repo, tag, win_filename)}",
-            f"    InstallerSha256: {win_sha256.upper()}",
-            "    UpgradeBehavior: install",
+            f'    InstallerSha256: "{win_sha256.upper()}"',
             "ManifestType: installer",
             f"ManifestVersion: {WINGET_MANIFEST_VERSION}",
             "",
@@ -482,12 +505,14 @@ def generate_manifests(
     flatpak_dir = out_dir / "flatpak"
     aur_dir = out_dir / "aur"
 
+    winget_version_path = winget_dir / f"{PACKAGE_ID}.yaml"
+    winget_locale_path = winget_dir / f"{PACKAGE_ID}.locale.en-US.yaml"
+    winget_installer_path = winget_dir / f"{PACKAGE_ID}.installer.yaml"
+
     files_to_write: dict[Path, str] = {
-        winget_dir / f"{PACKAGE_ID}.yaml": render_winget_version(clean_ver),
-        winget_dir / f"{PACKAGE_ID}.locale.en-US.yaml": render_winget_locale(
-            clean_ver, clean_tag, clean_repo
-        ),
-        winget_dir / f"{PACKAGE_ID}.installer.yaml": render_winget_installer(
+        winget_version_path: render_winget_version(clean_ver),
+        winget_locale_path: render_winget_locale(clean_ver, clean_tag, clean_repo),
+        winget_installer_path: render_winget_installer(
             clean_ver, clean_tag, clean_repo, win_file, win_sha, win_type, win_scope
         ),
         homebrew_dir / "rompilot.rb": render_homebrew_cask(
@@ -506,6 +531,18 @@ def generate_manifests(
             clean_ver, clean_tag, clean_repo, linux_file, linux_sha
         ),
     }
+
+    for schema_name, manifest_path in (
+        (WINGET_VERSION_SCHEMA, winget_version_path),
+        (WINGET_LOCALE_SCHEMA, winget_locale_path),
+        (WINGET_INSTALLER_SCHEMA, winget_installer_path),
+    ):
+        try:
+            validate_winget_manifest(files_to_write[manifest_path], schema_name)
+        except WingetValidationError as exc:
+            raise ManifestError(
+                f"generated winget manifest {manifest_path.name} failed {schema_name}: {exc}"
+            ) from exc
 
     written: list[Path] = []
     for path, content in files_to_write.items():
@@ -553,12 +590,78 @@ def run_self_test() -> int:
         actual_rel = {p.relative_to(out_dir).as_posix() for p in written}
         assert actual_rel == expected_rel, f"Mismatch: {actual_rel} != {expected_rel}"
 
+        winget_version = (
+            out_dir
+            / "winget/manifests/v/virtual-atharvv/RomPilot/0.9.0/virtual-atharvv.RomPilot.yaml"
+        ).read_text(encoding="utf-8")
+        winget_locale = (
+            out_dir
+            / "winget/manifests/v/virtual-atharvv/RomPilot/0.9.0/virtual-atharvv.RomPilot.locale.en-US.yaml"
+        ).read_text(encoding="utf-8")
         winget_inst = (
             out_dir
             / "winget/manifests/v/virtual-atharvv/RomPilot/0.9.0/virtual-atharvv.RomPilot.installer.yaml"
         ).read_text(encoding="utf-8")
+        assert "License: GPL-3.0-only" in winget_locale
+        assert "PackageLocale: en-US" in winget_locale
+        assert "InstallerType: nullsoft" in winget_inst
+        assert "Scope: user" in winget_inst
+        assert "Silent: /S" in winget_inst
+        assert "SilentWithProgress: /S" in winget_inst
+        assert re.search(r'InstallerSha256: "[0-9A-F]{64}"', winget_inst)
         assert sample_win_sha.upper() in winget_inst
         assert "RomPilot_0.9.0_x64-setup.exe" in winget_inst
+        validate_winget_manifest(winget_version, WINGET_VERSION_SCHEMA)
+        validate_winget_manifest(winget_locale, WINGET_LOCALE_SCHEMA)
+        validate_winget_manifest(winget_inst, WINGET_INSTALLER_SCHEMA)
+
+        # Schema validation fails closed on malformed manifests.
+        for bad_yaml, schema_name in [
+            (
+                winget_version.replace("ManifestVersion: 1.6.0", "ManifestVersion: 1.6"),
+                WINGET_VERSION_SCHEMA,
+            ),
+            (
+                winget_inst.replace(sample_win_sha.upper(), "NOT-A-SHA256"),
+                WINGET_INSTALLER_SCHEMA,
+            ),
+            (
+                winget_locale.replace("License: GPL-3.0-only", 'License: ""'),
+                WINGET_LOCALE_SCHEMA,
+            ),
+        ]:
+            try:
+                validate_winget_manifest(bad_yaml, schema_name)
+            except WingetValidationError:
+                continue
+            raise AssertionError(f"Expected schema failure for {schema_name}")
+
+        # MSI-only release selects the MSI installer branch with machine scope/switches.
+        msi_sums = "\n".join(
+            [
+                f"{sample_msi_sha}  RomPilot_0.9.0_x64_en-US.msi",
+                f"{sample_dmg_sha}  RomPilot_0.9.0_universal.dmg",
+                f"{sample_appimage_sha}  RomPilot_0.9.0_amd64.AppImage",
+            ]
+        )
+        msi_out = Path(tmp) / "msi"
+        generate_manifests(
+            version="0.9.0",
+            checksums_text=msi_sums,
+            out_dir=msi_out,
+            release_date="2026-12-18",
+        )
+        msi_inst = (
+            msi_out
+            / "winget/manifests/v/virtual-atharvv/RomPilot/0.9.0/virtual-atharvv.RomPilot.installer.yaml"
+        ).read_text(encoding="utf-8")
+        assert "InstallerType: msi" in msi_inst
+        assert "Scope: machine" in msi_inst
+        assert "Silent: /qn" in msi_inst
+        assert "SilentWithProgress: /qb" in msi_inst
+        assert sample_msi_sha.upper() in msi_inst
+        assert "RomPilot_0.9.0_x64_en-US.msi" in msi_inst
+        validate_winget_manifest(msi_inst, WINGET_INSTALLER_SCHEMA)
 
         cask_rb = (out_dir / "homebrew/Casks/rompilot.rb").read_text(encoding="utf-8")
         assert f'sha256 "{sample_dmg_sha}"' in cask_rb
