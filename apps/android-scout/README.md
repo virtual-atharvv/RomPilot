@@ -21,6 +21,7 @@ Install: `adb install -r build/caniflash.apk` (USB debugging on).
 
 `assets/devices.tsv` is derived from the [LineageOS wiki](https://github.com/LineageOS/lineage_wiki).
 Columns: page, name, codename, models, maintained, latest version.
+Refreshed 2026-12-21 from upstream commit `ad1e73e` (`809` device rows).
 The wiki content is licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), and so is this file;
 the app code is GPL-3.0-only like the rest of RomPilot.
 

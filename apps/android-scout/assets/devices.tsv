@@ -117,7 +117,7 @@ caiman	Google Pixel 9 Pro	caiman		1	24.0
 comet	Google Pixel 9 Pro Fold	comet		1	24.0
 komodo	Google Pixel 9 Pro XL	komodo		1	24.0
 tegu	Google Pixel 9a	tegu		1	24.0
-dragon	Google Pixel C	dragon		1	22.2
+dragon	Google Pixel C	dragon		0	15.1
 sphynx	Google Pixel C (Linux 4.9)	sphynx	dragon	1	22.2
 felix	Google Pixel Fold	felix		1	24.0
 tangorpro	Google Pixel Tablet	tangorpro		1	24.0
@@ -211,14 +211,14 @@ h918	LG V20 (T-Mobile)	h918		1	22.2
 vs995	LG V20 (Verizon)	vs995		1	22.2
 l01k	LG V30 (Japan)	l01k	L-01K|LGV35	1	22.2
 joan_variant3	LG V30 (Other)	joan	H931|H933|LS998|V300L|V300K|V300S|VS996	1	22.2
+h932	LG V30 (T-Mobile)	h932	H932	0	20
 joan_variant2	LG V30 (T-Mobile)	joan	H932	1	22.2
-h932	LG V30 (T-Mobile)	h932	H932	1	22.2
 joan_variant1	LG V30 (Unlocked)	joan	H930|H930DS|US998	1	22.2
 judyp	LG V35 ThinQ	judyp	LM-V350AWM|LM-V350N	1	22.2
 judypn	LG V40 ThinQ	judypn	LM-V405QA7|LM-V405UA|LM-V405UA0|LM-V405EBW|LM-V405EAW|LM-V409N	1	22.2
 flashlmdd	LG V50 ThinQ	flashlmdd	LM-V500EM|LM-V500N	0	21
 mh2lm_variant3	LG V50S ThinQ	mh2lm	LM-V510N	0	21
-timelm	LG V60 ThinQ	timelm	L-51A|LM-V600EA|LM-V600VM|LM-V600TM|LM-V600N	1	23.2
+timelm	LG V60 ThinQ	timelm	L-51A|LM-V600EA|LM-V600VM|LM-V600TM|LM-V600N	1	24.0
 caymanslm	LG Velvet 4G	caymanslm	LM-G910EMW|LM-G910HM|LM-G910HMW	1	22.2
 caymanlm	LG Velvet 5G	caymanlm	LM-G900EM|LM-G900UM|LM-G900N|LM-G910N	1	24.0
 winglm	LG Wing	winglm	LM-F100EM|LM-F100N	1	24.0
@@ -368,8 +368,8 @@ shieldtablet	NVIDIA Shield Tablet	shieldtablet		0	15.1
 foster_variant1	NVIDIA Shield TV (2015 / 2015 Pro / 2017 / 2019 Pro) [Android TV]	foster	darcy|foster_e|foster_e_hdd|mdarcy	1	22.2
 foster_tab_variant1	NVIDIA Shield TV (2015 / 2015 Pro / 2017 / 2019 Pro) [Tablet]	foster_tab	darcy|foster_e|foster_e_hdd|mdarcy	1	22.2
 sif	NVIDIA Shield TV (2019) [Android TV]	sif		1	22.2
-mdarcy	NVIDIA Shield TV 2019 Pro [Android TV]	mdarcy	mdarcy	1	22.2
-mdarcy_tab	NVIDIA Shield TV 2019 Pro [Tablet]	mdarcy_tab	mdarcy	1	22.2
+mdarcy	NVIDIA Shield TV 2019 Pro [Android TV]	mdarcy	mdarcy	0	17.1
+mdarcy_tab	NVIDIA Shield TV 2019 Pro [Tablet]	mdarcy_tab	mdarcy	0	17.1
 salami	OnePlus 11 5G	salami	CPH2447|CPH2449|CPH2451|PHB110	1	24.0
 waffle	OnePlus 12	waffle	CPH2573|CPH2581|CPH2583|PJD110	1	24.0
 aston	OnePlus 12R	aston	CPH2585|CPH2609|CPH2611	1	24.0
@@ -433,6 +433,7 @@ dopinder	onn. onn. TV Box 4K (2021)	dopinder		1	24.0
 f1f	OPPO F1 (International)	f1f	F1f	0	16.0
 find7_variant1	OPPO Find 7a	find7		0	16.0
 find7_variant2	OPPO Find 7s	find7		0	16.0
+findx	OPPO Find X	findx	PAFM00	1	22.2
 n3	OPPO N3	n3		0	14.1
 r5_variant1	OPPO R5 (International)	r5	R8106|R8106s	0	16.0
 r5_variant2	OPPO R5s (International)	r5	R8106|R8106s	0	16.0
