@@ -152,16 +152,39 @@ Google की Android SDK शर्तों (§3.4) के अनुसार �
 - **लक्षण:** फ़ोन चार्ज तो होता है, पर स्क्रीन पर *Allow USB debugging?* नहीं आता और `adb devices` खाली रहता है।
 - **समाधान:** कई बंडल केबल या केवल-चार्जिंग केबल में केवल पावर तार (`5V` / `GND`) होते हैं और डेटा तार (`D+` / `D-`) नहीं होते। किसी सत्यापित **USB डेटा केबल** (या OEM डेटा केबल) का उपयोग करें, USB-C हब/फ़्रंट-पैनल एक्सटेंशन पोर्ट से बचें, और केबल सीधे PC के पीछे/मुख्य USB पोर्ट में लगाएँ। फ़ोन की नोटिफ़िकेशन शेड जाँचें और सुनिश्चित करें कि USB मोड किसी USB-प्रतिबंधित मोड से ब्लॉक न हो।
 
-### Linux USB अनुमति त्रुटि (`no permissions` / `udev` व `plugdev`)
+### Linux USB अनुमति (`no permissions` / `udev` व `plugdev`)
 - **लक्षण:** RomPilot में **Linux USB permission required (`no permissions`)** दिखता है।
-- **समाधान:** Android `udev` नियम इंस्टॉल करें, अपने Linux उपयोगकर्ता को `plugdev` समूह में जोड़ें, **लॉग-आउट करके दोबारा लॉग-इन करें**, और ADB सर्वर रीस्टार्ट करें:
+- **समाधान:** अपने वितरण के अनुसार Android `udev` नियम इंस्टॉल करें, अपने सामान्य उपयोगकर्ता को डिवाइस एक्सेस दें, और ADB सर्वर रीस्टार्ट करें। `adb` को सामान्य उपयोगकर्ता के रूप में चलाएँ — कभी `sudo` या root के रूप में नहीं।
+- **Debian / Ubuntu** (`android-sdk-platform-tools-common`, समूह `plugdev`):
   ```bash
   sudo apt install -y android-sdk-platform-tools-common
   sudo usermod -aG plugdev "$USER"
   # Log out and log back in for the new group membership to apply, then run:
   adb kill-server && adb devices
   ```
-  *(गैर-Debian Linux सिस्टम पर अपने वितरण का `android-udev` / `android-tools` udev-नियम पैकेज इंस्टॉल करें और `sudo udevadm control --reload-rules && sudo udevadm trigger` से नियम रीलोड करें।)*
+- **Fedora 42+** (`android-tools`; Android `udev` नियम `systemd-udev` में `uaccess` ACL के साथ आते हैं, इसलिए `plugdev` या `adbusers` समूह की ज़रूरत नहीं — स्थानीय डेस्कटॉप सत्र में लॉग-इन रहें):
+  ```bash
+  sudo dnf install -y android-tools systemd-udev
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **Arch Linux** (`android-tools` + `android-udev`, समूह `adbusers`):
+  ```bash
+  sudo pacman -S --needed android-tools android-udev
+  sudo usermod -aG adbusers "$USER"
+  # Log out and log back in for the new group membership to apply, then run:
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **openSUSE (Tumbleweed / Leap 16+)** (`android-tools` + `android-udev-rules`, समूह `adbusers`):
+  ```bash
+  sudo zypper install -y android-tools android-udev-rules
+  sudo usermod -aG adbusers "$USER"
+  # Log out and log back in for the new group membership to apply, then run:
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **फिर भी `no permissions` दिखे?** नियम रीलोड करने के बाद फ़ोन दोबारा जोड़ें और **Allow USB debugging** संकेत स्वीकार करें। `id` से अपनी समूह सदस्यता जाँचें (Debian/Ubuntu पर `plugdev`, Arch/openSUSE पर `adbusers`; Fedora अतिरिक्त समूह के बिना `uaccess` का उपयोग करता है)।
 
 ### Windows OEM USB और फ़ास्टबूट ड्राइवर
 - **लक्षण:** Windows पर `ADB Devices` या **Inspect USB Bootloader (Read-Only)** में फ़ोन नहीं दिखता।

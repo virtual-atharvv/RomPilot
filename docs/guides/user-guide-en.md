@@ -154,14 +154,37 @@ You can also run **Verify Local ROM / Stock Restore SHA-256** or export a redact
 
 ### Linux USB Permissions (`no permissions` / `udev` & `plugdev`)
 - **Symptom:** RomPilot shows **Linux USB permission required (`no permissions`)**.
-- **Fix:** Install standard Android `udev` rules, add your Linux user to the `plugdev` group, log out and log back in, and restart the ADB server:
+- **Fix:** Install the Android `udev` rules for your distribution, grant your normal user access to the device, and restart the ADB server. Run `adb` as your normal user — never with `sudo` or as root.
+- **Debian / Ubuntu** (`android-sdk-platform-tools-common`, group `plugdev`):
   ```bash
   sudo apt install -y android-sdk-platform-tools-common
   sudo usermod -aG plugdev "$USER"
   # Log out and log back in for the new group membership to apply, then run:
   adb kill-server && adb devices
   ```
-  *(On non-Debian distributions, install your distro's `android-udev` / `android-tools` udev rules package and reload rules with `sudo udevadm control --reload-rules && sudo udevadm trigger`.)*
+- **Fedora 42+** (`android-tools`; `systemd-udev` provides the Android `udev` rules using `uaccess` ACLs, so no `plugdev` or `adbusers` group is needed — stay logged in to a local desktop session):
+  ```bash
+  sudo dnf install -y android-tools systemd-udev
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **Arch Linux** (`android-tools` + `android-udev`, group `adbusers`):
+  ```bash
+  sudo pacman -S --needed android-tools android-udev
+  sudo usermod -aG adbusers "$USER"
+  # Log out and log back in for the new group membership to apply, then run:
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **openSUSE (Tumbleweed / Leap 16+)** (`android-tools` + `android-udev-rules`, group `adbusers`):
+  ```bash
+  sudo zypper install -y android-tools android-udev-rules
+  sudo usermod -aG adbusers "$USER"
+  # Log out and log back in for the new group membership to apply, then run:
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **Still seeing `no permissions`?** Reconnect the phone after reloading the rules and accept the **Allow USB debugging** prompt. Confirm your group membership with `id` (`plugdev` on Debian/Ubuntu, `adbusers` on Arch/openSUSE; Fedora uses `uaccess` without an extra group).
 
 ### Windows OEM USB & Fastboot Drivers
 - **Symptom:** Nothing appears in `ADB Devices` or **Inspect USB Bootloader (Read-Only)** on Windows.
