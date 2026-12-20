@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -60,6 +62,8 @@ class ReleaseNotesScriptTests(unittest.TestCase):
             + "  RomPilot_0.8.0_universal.dmg\n"
             + "c" * 64
             + "  RomPilot_0.8.0_x64-setup.exe\n"
+            + "e" * 64
+            + "  RomPilot-0.8.0-android-scout.apk\n"
             + "d" * 64
             + "  SHA256SUMS.sig\n"
         )
@@ -74,13 +78,113 @@ class ReleaseNotesScriptTests(unittest.TestCase):
         self.assertIn("| **Windows** | NSIS Installer (`.exe`) |", md)
         self.assertIn("| **macOS** | Universal Disk Image (`.dmg`) |", md)
         self.assertIn("| **Linux** | AppImage (`x86_64`) |", md)
+        self.assertIn("| **Android** | CanIFlash Scout (`.apk`) |", md)
+        self.assertNotIn("| **Other** |", md)
+        self.assertLess(md.index("| **Linux** |"), md.index("| **Android** |"))
+        self.assertLess(md.index("| **Android** |"), md.index("| **Security** |"))
+        self.assertEqual(
+            gen.classify_artifact("RomPilot-nightly-android-scout-caniflash.apk"),
+            (6, "Android", "CanIFlash Scout (`.apk`)"),
+        )
         self.assertIn(
             "https://github.com/virtual-atharvv/RomPilot/releases/download/v0.8.0-alpha.1/RomPilot_0.8.0_x64-setup.exe",
+            md,
+        )
+        self.assertIn(
+            "https://github.com/virtual-atharvv/RomPilot/releases/download/v0.8.0-alpha.1/RomPilot-0.8.0-android-scout.apk",
             md,
         )
         self.assertIn("macOS: Developer ID signed & notarised", md)
         self.assertIn("Windows: unsigned build", md)
         self.assertIn("openssl pkeyutl -verify", md)
+
+    def test_read_repo_context_counts_only_recipe_json_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tauri_dir = root / "apps" / "desktop" / "src-tauri"
+            tauri_dir.mkdir(parents=True)
+            (tauri_dir / "tauri.conf.json").write_text(
+                json.dumps({"productName": "RomPilot", "version": "0.1.0"}),
+                encoding="utf-8",
+            )
+
+            reg = root / "registry"
+            (reg / "recipes").mkdir(parents=True)
+            (reg / "brands").mkdir(parents=True)
+            (reg / "recipe.schema.json").write_text(
+                json.dumps({"properties": {"family": {"enum": ["pixel", "xiaomi"]}}}),
+                encoding="utf-8",
+            )
+            (reg / "brand-policy.schema.json").write_text(
+                json.dumps({"title": "BrandUnlockPolicy"}),
+                encoding="utf-8",
+            )
+            (reg / "README.md").write_text("# Registry\n", encoding="utf-8")
+            (reg / "brands" / "samsung.json").write_text(
+                json.dumps({"brand": "samsung"}), encoding="utf-8"
+            )
+            (reg / "brands" / "xiaomi.json").write_text(
+                json.dumps({"brand": "xiaomi"}), encoding="utf-8"
+            )
+            (reg / "recipes" / "README.md").write_text("# Recipes\n", encoding="utf-8")
+            (reg / "recipes" / "REVIEW_CHECKLIST.md").write_text(
+                "# Checklist\n", encoding="utf-8"
+            )
+            (reg / "recipes" / "nested.schema.json").write_text(
+                json.dumps({"title": "IgnoreSchema"}), encoding="utf-8"
+            )
+            (reg / "recipes" / "bluejay.json").write_text(
+                json.dumps(
+                    {
+                        "hardware_attestation": {
+                            "experimental": True,
+                            "hardware_attested": False,
+                            "tested_units": 0,
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (reg / "recipes" / "pixel_attested.json").write_text(
+                json.dumps(
+                    {
+                        "hardware_attestation": {
+                            "experimental": False,
+                            "hardware_attested": True,
+                            "tested_units": 3,
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            ctx = gen.read_repo_context(root)
+            self.assertEqual(ctx["recipe_count"], 2)
+            self.assertEqual(ctx["brand_policy_count"], 2)
+            self.assertEqual(ctx["attested_recipes"], 1)
+            self.assertEqual(ctx["tested_units"], 3)
+            self.assertEqual(ctx["schema_families"], ["pixel", "xiaomi"])
+
+            safety_md = gen.format_safety_attestation_section(
+                ctx=ctx,
+                target_tag="v0.1.0",
+                git_target_ref="main",
+                target_sha="abcdef1234567",
+                previous_tag=None,
+                release_name="RomPilot v0.1.0",
+                is_prerelease=True,
+            )
+            self.assertIn(
+                "`2` curated device recipe file(s), `2` brand unlock policy record(s) (`1` hardware-attested, `3` tested unit(s); schema families: `pixel`, `xiaomi`).",
+                safety_md,
+            )
+
+        repo_root = WORKFLOWS_DIR.parent.parent
+        live_ctx = gen.read_repo_context(repo_root)
+        expected_recipes = len(list((repo_root / "registry" / "recipes").glob("*.json")))
+        expected_brands = len(list((repo_root / "registry" / "brands").glob("*.json")))
+        self.assertEqual(live_ctx["recipe_count"], expected_recipes)
+        self.assertEqual(live_ctx["brand_policy_count"], expected_brands)
 
     def test_deduplicates_dev_to_main_prs_and_renders_contributors_and_thank_you(self) -> None:
         prs = [

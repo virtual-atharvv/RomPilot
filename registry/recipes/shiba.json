@@ -1,0 +1,40 @@
+{
+  "format_version": "1.0.0",
+  "codename": "shiba",
+  "models": [
+    "Pixel 8"
+  ],
+  "skus": [],
+  "family": "pixel",
+  "unlock_method": "fastboot_flashing_unlock",
+  "unlock_policy": {
+    "kind": "allowed"
+  },
+  "variant_constraints": {
+    "blocked_carriers": [],
+    "allowed_regions": [],
+    "blocked_project_ids": []
+  },
+  "roms": [
+    {
+      "project": "/e/OS",
+      "version": "4.5.2",
+      "sha256": "67c9310fefc4cf441c661cfcc97079432aee8f6a0c66b682134036611487d228",
+      "archive_filename": "e-4.5.2-a15-20261216737137-official-shiba.zip",
+      "archive_bytes": 1726351394,
+      "boot_partitions": []
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-20 UTC | Facts and primary sources: codename shiba is Google Pixel 8, an A/B Tensor G3 device; stock Android 17 firmware prerequisite for the current branch (ships_fw: true, version 17); recovery partition is vendor_boot; unlock command is fastboot flashing unlock (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/shiba.yml); the /e/OS device page lists Pixel 8 (shiba) with release type official and bootloader lockable (https://doc.e.foundation/devices/shiba); the official /e/OS API latest official build is e-4.5.2-a15-20261216737137-official-shiba.zip with byte size (https://images.ecloud.global/api/v1/shiba/official) and its SHA-256 sidecar file (https://images.ecloud.global/official/shiba/e-4.5.2-a15-20261216737137-official-shiba.zip.sha256sum). The /e/OS IMG fastboot package contains a vendor flashing script which RomPilot never runs (S11); this draft tracks the OTA zip only. Per-image boot partition hashes omitted because no primary-source table was fetched for this draft. Carrier and SKU constraints were not primary-sourced, so variant_constraints stay empty until verified."
+  }
+}

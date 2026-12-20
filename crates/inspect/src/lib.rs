@@ -39,6 +39,11 @@ pub const MALWARE_DISCLAIMER: &str =
 pub const L1_EXPERT_WARNING: &str =
     "Unknown origin (L1): Metadata appears to fit your phone, but no verified signature or official HTTPS hash vouches for these bytes. An unverified ROM can read everything on the phone. Allowed only in the Expert lane (unlocked bootloader, stock restore on disk, typed confirmation, zero bootloader/modem/EFS/persist/partition-table writes).";
 
+/// Required warning for experimental generic system images (Phase H, ADR 0004 deferral lifted
+/// for detection only): a GSI is never guided-installable, whatever hash it carries (rule R4).
+pub const GSI_WARNING: &str =
+    "Generic System Image (GSI): this archive looks like a Treble generic system image, not a build made for one specific phone. A GSI may boot on a Treble-capable phone, but vendor, bootloader and hardware support vary and a GSI can fail to boot or break features such as camera, calls or biometrics. GSIs are experimental: Expert lane only with a verified stock restore image on disk first, never a guided install.";
+
 /// Default maximum local artifact size accepted for private Drop & Check staging (8 GiB).
 pub const DEFAULT_MAX_INSPECT_FILE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
@@ -89,6 +94,8 @@ pub enum ArtifactKind {
     LegacyZip,
     BareImage,
     AddonZip,
+    /// Treble generic system image archive (Phase H): detection only, Expert lane, never guided.
+    GsiZip,
     Unknown,
 }
 
@@ -100,6 +107,7 @@ impl ArtifactKind {
             Self::LegacyZip => "Legacy Recovery ZIP",
             Self::BareImage => "Bare .img",
             Self::AddonZip => "Add-on / GApps ZIP",
+            Self::GsiZip => "GSI ZIP (Treble)",
             Self::Unknown => "Unrecognized / Unsafe",
         }
     }
@@ -338,6 +346,14 @@ struct ParsedClassification {
     warnings: Vec<String>,
 }
 
+/// True when the scanned profile self-reports Treble support (`ro.treble.enabled=true`).
+fn treble_enabled(profile: &DeviceProfile) -> bool {
+    profile
+        .properties
+        .get("ro.treble.enabled")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+}
+
 fn evaluate_zip_contents(
     profile: &DeviceProfile,
     paired_rom: Option<&PairedRomContext>,
@@ -559,6 +575,53 @@ fn evaluate_zip_contents(
         };
     }
 
+    // Generic system image (Phase H): a system/treble image payload with no device-specific
+    // OTA metadata, android-info, updater-script or add-on props (all checked above). The
+    // archive cannot claim a specific device fit; eligibility is Treble support only, and the
+    // trust combiner caps GSIs at L1 (Expert lane) regardless of any hash match (rule R4).
+    if zip_info.has_system_image || zip_info.has_treble_named_image {
+        let treble = treble_enabled(profile);
+        warnings.push(GSI_WARNING.to_string());
+        return ParsedClassification {
+            kind: ArtifactKind::GsiZip,
+            fits_device: treble,
+            rollback_ok: true,
+            requires_external_hash_only: false,
+            device_row: InspectRow {
+                label: "Device".to_string(),
+                status: if treble { "Treble (GSI)" } else { "Refused" }.to_string(),
+                detail: if treble {
+                    format!(
+                        "Generic system image archive ({} entries): no device-specific asserts; scanned phone reports ro.treble.enabled=true, so a GSI may boot. Maker/vendor/hardware support still varies and cannot be confirmed without hardware.",
+                        zip_info.entry_count
+                    )
+                } else {
+                    format!(
+                        "Generic system image archive ({} entries), but the scanned phone does not report ro.treble.enabled=true; a GSI requires a Treble-capable device.",
+                        zip_info.entry_count
+                    )
+                },
+            },
+            firmware_row: InspectRow {
+                label: "Firmware".to_string(),
+                status: "Generic (GSI)".to_string(),
+                detail:
+                    "Generic Treble system image: not built for this exact model; vendor/boot compatibility is not provable from the archive alone."
+                        .to_string(),
+            },
+            rollback_row: InspectRow {
+                label: "Rollback".to_string(),
+                status: "Not Checked".to_string(),
+                detail: "A GSI carries no device anti-rollback floor; live fastboot preflight and a verified stock restore image are required before any Expert-lane attempt.".to_string(),
+            },
+            not_checked_items: vec![
+                "GSI system partition contents were not extracted or boot-tested (hardware verification is parked).".to_string(),
+                "Vendor, bootloader, camera, radio and biometric compatibility cannot be confirmed from file structure alone.".to_string(),
+            ],
+            warnings,
+        };
+    }
+
     ParsedClassification {
         kind: ArtifactKind::Unknown,
         fits_device: false,
@@ -736,6 +799,23 @@ pub fn inspect_staged_file(
                 },
             },
         )
+    } else if classification.kind == ArtifactKind::GsiZip {
+        // GSI hard cap (rule R4): even an L2/L3 hash match cannot make a generic system
+        // image guided-installable. Expert lane only, with the stock-restore gate upstream.
+        (
+            TrustLevel::L1FitsUnknownOrigin,
+            InspectRow {
+                label: "Origin".to_string(),
+                status: "GSI (Experimental)".to_string(),
+                detail: if let Some((_, ref msg)) = origin_hit {
+                    format!(
+                        "Hash matches a verified source ({msg}), but generic system images are experimental by policy: Expert lane only, never guided."
+                    )
+                } else {
+                    "No verified signature or official HTTPS hash vouches for this GSI; Expert lane only, never guided.".to_string()
+                },
+            },
+        )
     } else if let Some((lvl, msg)) = origin_hit {
         (
             lvl,
@@ -817,8 +897,15 @@ pub fn inspect_staged_file(
             detail: classification.not_checked_items.join(" "),
         },
         malware_notice: MALWARE_DISCLAIMER.to_string(),
-        expert_warning: (trust_level == TrustLevel::L1FitsUnknownOrigin)
-            .then(|| L1_EXPERT_WARNING.to_string()),
+        expert_warning: if trust_level == TrustLevel::L1FitsUnknownOrigin
+            && classification.kind == ArtifactKind::GsiZip
+        {
+            Some(format!("{GSI_WARNING} {L1_EXPERT_WARNING}"))
+        } else if trust_level == TrustLevel::L1FitsUnknownOrigin {
+            Some(L1_EXPERT_WARNING.to_string())
+        } else {
+            None
+        },
         warnings: classification.warnings,
     })
 }

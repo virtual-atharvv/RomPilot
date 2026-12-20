@@ -4,7 +4,7 @@ Simulators only prove the code agrees with our own assumptions. This step tests 
 
 ## Progress on `main`
 - **Physical scans:** `2/10` devices read-only scanned on Linux (`SM-T225`/`gta7lite` Samsung Galaxy Tab A7 Lite on Android 14 via USB, PR `#29`; realme `RMX5030` on Android 16 via USB, PR `#39`).
-- **Software deliverables merged on `main`:** Shareable redacted `ScoutReport` with preview (`PR #29`), `CanIFlash` Android Scout JSON/Markdown import (`PR #50`, `PR #59`), offline `getprop` redactor (`crates/probe`), and `3` unsigned `experimental: true` draft recipes in [`registry/recipes/`](../../registry/recipes/README.md) (`bluejay`, `dubai`, `kebab`) from primary sources (`2026-12-18`).
+- **Software deliverables merged on `main`:** Shareable redacted `ScoutReport` with preview (`PR #29`), `CanIFlash` Android Scout JSON/Markdown import (`PR #50`, `PR #59`), offline `getprop` redactor (`crates/probe`), and `4` unsigned `experimental: true` draft recipes in [`registry/recipes/`](../../../registry/recipes/README.md) (`bluejay`, `dubai`, `kebab`, `cupid`) from primary sources (`2026-12-18`).
 
 ## Open Actions & Capture Template
 ```bash

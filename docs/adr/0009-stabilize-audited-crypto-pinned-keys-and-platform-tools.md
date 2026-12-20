@@ -3,11 +3,11 @@
 - **ID:** D-009
 - **Status:** Accepted
 - **Date:** 2026-12-15
-- **Supersedes / Hardens:** Custom unpinned crypto paths from `v0.2`–`v1.0 GA` software drafts (`docs/next/01_STABILIZE.md`, findings `F1`–`F8`)
+- **Supersedes / Hardens:** Custom unpinned crypto paths from `v0.2`–`v1.0 GA` software drafts ([`docs/archive/next/01_STABILIZE.md`](../archive/next/01_STABILIZE.md), findings `F1`–`F8`)
 
 ## Context
 
-An engineering audit of `cc0d657` (`docs/next/00_START_HERE.md`, `01_STABILIZE.md`) identified critical pre-hardware correctness and trust gaps:
+An engineering audit of `cc0d657` ([`docs/archive/next/00_START_HERE.md`](../archive/next/00_START_HERE.md), [`01_STABILIZE.md`](../archive/next/01_STABILIZE.md)) identified critical pre-hardware correctness and trust gaps:
 1. Production Tauri handlers verified bundles against caller-supplied public keys (`allow_unpinned_custom_key: true`) with empty `pinned_keys`.
 2. Ed25519 / SHA-512 (`crates/registry/src/crypto.rs`) and SHA-256 (`crates/vault/src/sha256.rs`) were custom implementations rather than audited RustCrypto primitives, and signing helpers were linked unconditionally into production libraries.
 3. `ProcessTransport` invoked bare `"adb"` / `"fastboot"` via ambient `PATH` (and Windows `CreateProcess` CWD lookup) without first-run licensed Google `platform-tools` provisioning (`android-sdk-license`, §3.4 non-redistribution terms).

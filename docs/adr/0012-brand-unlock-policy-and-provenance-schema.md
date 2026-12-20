@@ -5,7 +5,7 @@
 - **Decision owner:** Project maintainer
 
 ## Context
-During Task T4 of [`docs/next`](../next/02_FIRST_REAL_PHONE.md), we inspected whether [`registry/recipe.schema.json`](../../registry/recipe.schema.json) (`1.0.0`, frozen under ADR [`0008`](0008-stable-registry-and-signed-updater.md)) can encode brand-level bootloader unlock policies (**Samsung One UI 8+**, **Xiaomi HyperOS approval**, **Huawei**, **vivo**, **ASUS**) as well as machine-readable per-fact source provenance (`url`, `retrieved_at`).
+During Task T4 of [`docs/archive/next`](../archive/next/02_FIRST_REAL_PHONE.md), we inspected whether [`registry/recipe.schema.json`](../../registry/recipe.schema.json) (`1.0.0`, frozen under ADR [`0008`](0008-stable-registry-and-signed-updater.md)) can encode brand-level bootloader unlock policies (**Samsung One UI 8+**, **Xiaomi HyperOS approval**, **Huawei**, **vivo**, **ASUS**) as well as machine-readable per-fact source provenance (`url`, `retrieved_at`).
 
 Four structural constraints in `registry/recipe.schema.json` prevent holding these records inside `1.0.0` `DeviceRecipe` files:
 1. **`additionalProperties: false` across `DeviceRecipe`, `unlock_policy`, `roms`, and `hardware_attestation`:** No structured `sources[]` (`url`, `retrieved_at`, `fact`) fields can be added to a valid `1.0.0` recipe.

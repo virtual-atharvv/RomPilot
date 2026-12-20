@@ -1,4 +1,4 @@
-# Community & Maintainer Outreach Templates (`06_STARTUP_PLAN.md`)
+# Community & Maintainer Outreach Templates ([`06_STARTUP_PLAN.md`](../archive/next/06_STARTUP_PLAN.md))
 
 > [!IMPORTANT]
 > **Prep copy only (`[VALIDATION]`):** Do not contact anyone from automated sessions or post links in groups without explicit moderator/admin approval (`"Post only where group admins allow it"`). Respect every Telegram group, XDA thread, subreddit, and Discord server rule on self-promotion and off-topic links.

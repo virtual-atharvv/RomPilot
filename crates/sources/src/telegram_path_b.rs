@@ -9,13 +9,14 @@
 use crate::contract::RomSourceBuild;
 use crate::SourceError;
 use registry::pinned_keys::{
-    production_publisher_pinned_keys, production_publisher_revoked_key_ids,
+    production_publisher_bindings, production_publisher_pinned_keys,
+    production_publisher_revoked_key_ids,
 };
 #[cfg(any(test, feature = "test-signing"))]
 use registry::EphemeralSigningKey;
 use registry::{
-    parse_rfc3339_utc_components, validate_signing_metadata, PinnedVerifyingKey, TrustTier,
-    VerifyingKey,
+    parse_rfc3339_utc_components, validate_signing_metadata, PinnedVerifyingKey, PublisherBinding,
+    TrustTier, VerifyingKey,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -59,6 +60,10 @@ pub struct SignedPublisherManifest {
 #[derive(Debug, Clone)]
 pub struct PublisherTrustPolicy {
     pub pinned_keys: Vec<PinnedVerifyingKey>,
+    /// Identity bindings for pinned keys. Empty = no binding enforcement (manual/ephemeral
+    /// policies and today's unprovisioned production table). Non-empty (production) = every
+    /// pinned publisher key must have a binding and manifests must match it exactly.
+    pub publisher_bindings: Vec<PublisherBinding>,
     pub revoked_key_ids: BTreeSet<String>,
     pub current_utc: Option<String>,
     pub allow_unpinned_custom_key: bool,
@@ -75,6 +80,7 @@ impl PublisherTrustPolicy {
     ) -> Self {
         Self {
             pinned_keys: production_publisher_pinned_keys(),
+            publisher_bindings: production_publisher_bindings(),
             revoked_key_ids: production_publisher_revoked_key_ids().into_iter().collect(),
             current_utc,
             allow_unpinned_custom_key: false,
@@ -234,6 +240,41 @@ impl SignedPublisherManifest {
             }
         };
 
+        // Publisher identity binding (Phase H): a pinned key alone may assert any
+        // publisher/channel; when bindings are provisioned, production requires an exact
+        // binding for the key and narrows download hosts to the binding allowlist.
+        let publisher_binding = if trust_tier == TrustTier::PinnedProductionKey
+            && !policy.publisher_bindings.is_empty()
+        {
+            let binding = policy
+                .publisher_bindings
+                .iter()
+                .find(|b| b.key_id == self.key_id)
+                .ok_or_else(|| {
+                    SourceError::InvalidPublisherManifest(format!(
+                        "pinned publisher key '{}' has no identity binding",
+                        self.key_id
+                    ))
+                })?;
+            if binding.publisher_id != self.publisher_id
+                || !binding
+                    .channel_handle
+                    .eq_ignore_ascii_case(&self.channel_handle)
+            {
+                return Err(SourceError::InvalidPublisherManifest(format!(
+                    "publisher binding mismatch for key '{}': manifest claims '{}' {} but binding pins '{}' {}",
+                    self.key_id,
+                    self.publisher_id,
+                    self.channel_handle,
+                    binding.publisher_id,
+                    binding.channel_handle
+                )));
+            }
+            Some(binding.clone())
+        } else {
+            None
+        };
+
         let msg = self.signing_payload();
         verifying_key
             .verify_hex(&msg, &self.signature_hex)
@@ -254,6 +295,23 @@ impl SignedPublisherManifest {
             serde_json::from_str(&self.payload_json).map_err(|err| {
                 SourceError::InvalidPublisherManifest(format!("invalid signed payload_json: {err}"))
             })?;
+        if let Some(binding) = &publisher_binding {
+            if !binding.allowed_hosts.is_empty() {
+                let binding_hosts: Vec<&str> =
+                    binding.allowed_hosts.iter().map(String::as_str).collect();
+                validate_https_allowlisted_url_with_suffixes(
+                    &payload.download_url,
+                    &binding_hosts,
+                    &[],
+                )
+                .map_err(|err| {
+                    SourceError::InvalidPublisherManifest(format!(
+                        "download URL is not in publisher '{}' binding host allowlist: {err}",
+                        self.publisher_id
+                    ))
+                })?;
+            }
+        }
         let allowed_hosts: Vec<&str> = policy
             .allowed_download_hosts
             .iter()
@@ -378,7 +436,7 @@ mod tests {
     use crate::contract::to_official_inspect_hash_match;
     use crate::http_client::{DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES};
     use crate::SourceError;
-    use registry::pinned_keys::production_publisher_pinned_keys;
+    use registry::pinned_keys::{production_publisher_bindings, production_publisher_pinned_keys};
     use registry::{EphemeralSigningKey, PinnedVerifyingKey, TrustTier};
 
     #[test]
@@ -485,6 +543,122 @@ mod tests {
         assert!(matches!(
             scrape_manifest.verify_with_policy(None, &pinned_policy, Some("bluejay")),
             Err(SourceError::ScrapingForbidden(_))
+        ));
+    }
+
+    #[test]
+    fn telegram_path_b_publisher_binding_enforces_identity_and_hosts() {
+        // Compiled-in production bindings stay empty until a maintainer is pinned (O1-adjacent).
+        assert!(production_publisher_bindings().is_empty());
+
+        let signer = EphemeralSigningKey::from_seed([0x78; 32]);
+        let pub_hex = signer.verifying_key().to_hex();
+        let payload = PublisherPayload {
+            codename: "bluejay".to_string(),
+            project: "LineageOS-Maintainer".to_string(),
+            version: "24.0-unofficial".to_string(),
+            android: Some("17".to_string()),
+            download_url: "https://sourceforge.net/projects/crdroid/files/bluejay/rom.zip/download"
+                .to_string(),
+            sha256: "b".repeat(64),
+            bytes: 1_200_000_000,
+            published_at: "2026-12-15T12:00:00Z".to_string(),
+            maintainer_claim: None,
+        };
+        let manifest = SignedPublisherManifest::sign_with(
+            "maintainer-bluejay-k1",
+            "maintainer-alice",
+            "@rompilot_maintainer",
+            "2026-12-15T12:00:00Z",
+            "2026-12-30T12:00:00Z",
+            &payload,
+            &signer,
+        )
+        .expect("publisher manifest signs");
+
+        let base_policy = PublisherTrustPolicy {
+            pinned_keys: vec![PinnedVerifyingKey {
+                key_id: "maintainer-bluejay-k1".to_string(),
+                verifying_key_hex: pub_hex,
+            }],
+            publisher_bindings: Vec::new(),
+            revoked_key_ids: Default::default(),
+            current_utc: Some("2026-12-16T00:00:00Z".to_string()),
+            allow_unpinned_custom_key: false,
+            allowed_download_hosts: DEFAULT_SOURCE_DOWNLOAD_HOSTS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            allowed_download_host_suffixes: DEFAULT_SOURCE_DOWNLOAD_SUFFIXES
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+        };
+        // No bindings provisioned: legacy pinned-only behavior still verifies.
+        assert!(manifest
+            .verify_with_policy(None, &base_policy, Some("bluejay"))
+            .is_ok());
+
+        let binding =
+            |publisher_id: &str, channel: &str, hosts: &[&str]| registry::PublisherBinding {
+                key_id: "maintainer-bluejay-k1".to_string(),
+                publisher_id: publisher_id.to_string(),
+                channel_handle: channel.to_string(),
+                allowed_hosts: hosts.iter().map(|h| (*h).to_string()).collect(),
+            };
+
+        // Matching binding (identity + global host also in binding allowlist) verifies.
+        let mut bound = base_policy.clone();
+        bound.publisher_bindings = vec![binding(
+            "maintainer-alice",
+            "@rompilot_maintainer",
+            &["sourceforge.net"],
+        )];
+        assert!(matches!(
+            manifest.verify_with_policy(None, &bound, Some("bluejay")),
+            Ok(verified) if verified.trust_tier == TrustTier::PinnedProductionKey
+        ));
+
+        // Wrong publisher identity is rejected even though the signature is valid.
+        let mut wrong_publisher = base_policy.clone();
+        wrong_publisher.publisher_bindings =
+            vec![binding("maintainer-bob", "@rompilot_maintainer", &[])];
+        assert!(matches!(
+            manifest.verify_with_policy(None, &wrong_publisher, Some("bluejay")),
+            Err(SourceError::InvalidPublisherManifest(_))
+        ));
+
+        // Wrong channel identity is rejected.
+        let mut wrong_channel = base_policy.clone();
+        wrong_channel.publisher_bindings = vec![binding("maintainer-alice", "@other_channel", &[])];
+        assert!(matches!(
+            manifest.verify_with_policy(None, &wrong_channel, Some("bluejay")),
+            Err(SourceError::InvalidPublisherManifest(_))
+        ));
+
+        // Binding host allowlist narrows the global allowlist (sourceforge not bound here).
+        let mut wrong_host = base_policy.clone();
+        wrong_host.publisher_bindings = vec![binding(
+            "maintainer-alice",
+            "@rompilot_maintainer",
+            &["downloads.example.org"],
+        )];
+        assert!(matches!(
+            manifest.verify_with_policy(None, &wrong_host, Some("bluejay")),
+            Err(SourceError::InvalidPublisherManifest(_))
+        ));
+
+        // Non-empty bindings table + pinned key without a binding fails closed.
+        let mut unbound = base_policy.clone();
+        unbound.publisher_bindings = vec![registry::PublisherBinding {
+            key_id: "some-other-key".to_string(),
+            publisher_id: "maintainer-carol".to_string(),
+            channel_handle: "@carol_builds".to_string(),
+            allowed_hosts: Vec::new(),
+        }];
+        assert!(matches!(
+            manifest.verify_with_policy(None, &unbound, Some("bluejay")),
+            Err(SourceError::InvalidPublisherManifest(_))
         ));
     }
 }

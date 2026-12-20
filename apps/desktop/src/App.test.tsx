@@ -603,6 +603,15 @@ describe('App (Step 1 Stabilize UI)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(document.documentElement.lang).toBe('en');
 
+    fireEvent.click(screen.getByRole('button', { name: 'Español' }));
+    expect(document.documentElement.lang).toBe('es');
+    expect(
+      screen.getByRole('heading', { name: /triaje de incidentes/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(document.documentElement.lang).toBe('en');
+
     fireEvent.click(screen.getByRole('button', { name: 'Build Scrubbed Incident Report' }));
     expect(await screen.findByText(/Incident report opt-in is OFF by default/i)).toBeInTheDocument();
 

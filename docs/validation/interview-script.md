@@ -1,4 +1,4 @@
-# 15-Person User Validation Interview Script (`06_STARTUP_PLAN.md`)
+# 15-Person User Validation Interview Script ([`06_STARTUP_PLAN.md`](../archive/next/06_STARTUP_PLAN.md))
 
 > [!IMPORTANT]
 > **Prep kit only (`[VALIDATION]`):** Do not pitch features, show mocks upfront, or ask *"Would you use RomPilot?"*. Ask only about **concrete past events** ("last time you flashed or bricked a phone"). Record anonymized IDs (`P01`–`P15`) with **zero** personal names, emails, handles, IMEIs, or serial numbers.

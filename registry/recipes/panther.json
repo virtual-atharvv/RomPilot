@@ -1,0 +1,40 @@
+{
+  "format_version": "1.0.0",
+  "codename": "panther",
+  "models": [
+    "Pixel 7"
+  ],
+  "skus": [],
+  "family": "pixel",
+  "unlock_method": "fastboot_flashing_unlock",
+  "unlock_policy": {
+    "kind": "allowed"
+  },
+  "variant_constraints": {
+    "blocked_carriers": [],
+    "allowed_regions": [],
+    "blocked_project_ids": []
+  },
+  "roms": [
+    {
+      "project": "crDroid",
+      "version": "13.1",
+      "sha256": "65ba7145b1f09feb6d8ad0a7c56af3bca00fdb636ecaafc956d7ab05920b55e5",
+      "archive_filename": "crDroidAndroid-17.0-20261108-panther-v13.1.zip",
+      "archive_bytes": 1696398324,
+      "boot_partitions": []
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-20 UTC | Facts and primary sources: codename panther is Pixel 7, an A/B Tensor GS201 device; stock Android 17 firmware prerequisite (ships_fw: true, version 17); recovery partition is vendor_boot and the boot stack is boot/dtbo/vendor_kernel_boot; unlock command is fastboot flashing unlock (https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/panther.yml); official crDroid 17.0-branch OTA feed entry for crDroidAndroid-17.0-20261108-panther-v13.1.zip gives the SHA-256, byte size and download URL (https://raw.githubusercontent.com/crdroidandroid/android_vendor_crDroidOTA/17.0/panther.json). Per-image boot partition hashes omitted because no primary-source table was fetched for this draft. Carrier and SKU constraints were not primary-sourced, so variant_constraints stay empty until verified. No stock_restore entry: no verified primary-source fastboot stock hash fetched."
+  }
+}

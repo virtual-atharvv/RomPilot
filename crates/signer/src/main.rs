@@ -24,7 +24,7 @@ USAGE:
 
   rompilot-signer lint-registry \\
     [--input <JSON_OR_DIR> | --recipes <JSON_OR_DIR> | --recipes-dir <DIR>] \\
-    [--brands-dir <DIR>]
+    [--brands-dir <DIR>] [--attestations-dir <DIR>]
 
   rompilot-signer bundle-registry \\
     --dir <DIR> [--key-file <PATH|-> --key-id <ID> --issued-at <RFC3339_UTC> \\
@@ -246,7 +246,8 @@ fn run(raw_args: Vec<String>) -> Result<(), SignerError> {
             }
             let recipe_target = recipe_targets.first().map(|p| Path::new(*p));
             let brands_dir = parsed.singles.get("--brands-dir").map(Path::new);
-            let report = lint_registry(recipe_target, brands_dir)?;
+            let attestations_dir = parsed.singles.get("--attestations-dir").map(Path::new);
+            let report = lint_registry(recipe_target, brands_dir, attestations_dir)?;
             let out_json = serde_json::to_string_pretty(&report)?;
             println!("{out_json}");
             Ok(())

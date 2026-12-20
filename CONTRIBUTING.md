@@ -7,7 +7,7 @@
 **Contents:** [Ground rules](#ground-rules) | [Ways to help](#ways-to-help) | [Setup](#setup) | [Workflow](#workflow) | [Testing](#testing) | [Safety-critical changes](#safety-critical-changes) | [Device recipes](#device-recipes) | [Review](#review) | [AI-assisted work](#ai-assisted-work) | [Reporting problems](#reporting-problems)
 
 > [!NOTE]
-> The project is pre-alpha (`v0.0 Bedrock`). The workspace scaffold and simulator checks work now; real hardware scanning arrives with `v0.1`. Check [`mind.md`](mind.md) for the current state.
+> The project is pre-alpha (`v0.0.1`). Default and `Nightly` desktop builds keep device writes **disabled (`real_flash_enabled: false`)**; software Phases A–G are built and merged on `main`, while physical hardware testing (`V1`–`V17`, `2/10` real scans, `0` real phones flashed) and owner key/settings gates (`O1`–`O10`) remain parked. Check [`mind.md`](mind.md) and [`docs/BUILD_README.md`](docs/BUILD_README.md) for the current state.
 
 ## Ground rules
 

@@ -1,4 +1,7 @@
-# Prompt 1: finish `docs/next` (no hardware, no testing)
+# Prompt 1: finish `docs/next` (no hardware, no testing) — Archived
+
+> [!NOTE]
+> **Archived:** Prompt 1 is complete (`T1`–`T7` merged) and `docs/next/` has been archived into `docs/archive/next/`. See [`docs/BUILD_README.md`](../../BUILD_README.md) for the live single source of truth.
 
 Run this first. When it is merged, move on to `BUILD_README.md`.
 
