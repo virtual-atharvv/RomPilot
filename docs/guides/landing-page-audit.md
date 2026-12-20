@@ -15,7 +15,7 @@ Every headline, stat badge, FAQ card, and feature list on `rompilot.vercel.app` 
 | **Default & Nightly Write Status** | Default and `Nightly` builds compile with `default = []` (`real_flash_enabled: false` — **Writes Disabled (Nightly Safe)**). Only read-only USB/Wi-Fi Scout, `platform-tools` provisioning, official ROM source lookup, and offline **Drop & Check** run in default builds | "One-click flashing works today", "Install any custom ROM now", or hiding the write-disabled status | `README.md`, `apps/desktop/src-tauri/Cargo.toml` |
 | **Physical Hardware Scans** | **`2/10`** real Android devices scanned read-only over USB on Linux (`RMX5030` Android 16 and `SM-T225`/`gta7lite` Android 14). **`8/10`** more scans, `< Android 11` USB test, dual USB+Wi-Fi merge hardware check, and clean Windows check remain open | "Tested across 10+ phones", "Verified on Windows", or citing simulator tests as phone tests | `README.md`, `mind.md` |
 | **Physical Flashes Executed** | **`0` real phones have been flashed yet** (`0/5` physical stock restores, `0/20` physical guided installs, `0/100` physical beta units). Step 5 execution exists only behind opt-in `--features test-flash` test builds and simulator tests | "Zero bricks across real devices", "Proven on real phones", or presenting `crates/sim` 100/100 runs as physical phones | `README.md`, `docs/guides/v0.9-public-beta.md`, `docs/guides/v1.0-ga-readiness.md` |
-| **Signed Recipes vs. Unsigned Drafts** | Compiled-in production pinned key tables are **empty** (`&[]`, fail-closed `UnknownDevice`) pending Owner `O1` offline key ceremony. [`registry/recipes/`](../../registry/recipes/README.md) currently holds **`6` unsigned `experimental: true` drafts** (`bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`) plus `5` brand unlock-policy records in `registry/brands/` with `hardware_attested: false`, `tested_units: 0` | "Signed recipes available", listing `Pixel 6a` / `Motorola edge 30` / `OnePlus 8T` / `Xiaomi 12` as hardware-attested, or equating LineageOS wiki compatibility (`809` rows in `CanIFlash`) with signed RomPilot support | `README.md`, `crates/registry/src/pinned_keys.rs`, `registry/recipes/` |
+| **Signed Recipes vs. Unsigned Drafts** | Compiled-in production pinned key tables are **empty** (`&[]`, fail-closed `UnknownDevice`) pending Owner `O1` offline key ceremony. [`registry/recipes/`](../../registry/recipes/README.md) currently holds **`8` unsigned `experimental: true` drafts** (`bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade`) plus `5` brand unlock-policy records in `registry/brands/` with `hardware_attested: false`, `tested_units: 0` | "Signed recipes available", listing `Pixel 6a` / `Motorola edge 30` / `OnePlus 8T` / `Xiaomi 12` as hardware-attested, or equating LineageOS wiki compatibility (`809` rows in `CanIFlash`) with signed RomPilot support | `README.md`, `crates/registry/src/pinned_keys.rs`, `registry/recipes/` |
 | **Drop & Check Trust Tiers** | Inspects local files into `0700` staging using **`L3 Verified`**, **`L2 Source-matched`**, **`L1 Fits, unknown origin`** (Expert lane only), and **`L0 Refused`**. States plainly that file checks cannot prove an unknown ROM is malware-free | "Guarantees ROM is safe/malware-free" or allowing `L0` overrides | `README.md`, `crates/inspect/src/lib.rs`, `docs/adr/0011-drop-and-check-trust-levels-and-expert-lane.md` |
 | **Backup Scope & Data Erasure** | Bootloader unlock / factory reset / stock restore **erases all user data**. Planned Vault backup covers **media and shared files only** (`/sdcard/DCIM`, `Pictures`, `Documents`, `Download`) — **not** apps, settings, accounts, or keystore secrets/2FA | "Full phone backup" or "Keep all your apps and chats when unlocking" | `README.md`, `crates/vault/src/lib.rs`, `docs/guides/user-guide-en.md` |
 | **Installer Signing & Provenance** | Nightly & pre-secret builds are **unsigned** (`WINDOWS_SIGNED=false`, `MACOS_SIGNED=false`), verified via `SHA256SUMS` + GitHub SLSA Build Provenance (`gh attestation verify`). Production signing secrets (`APPLE_*`, `WINDOWS_*`) await owner setup | "Signed & notarised installers ready now" | `docs/security/signing-and-notarisation.md` |
@@ -49,7 +49,7 @@ Per [`docs/BUILD_README.md`](../BUILD_README.md) Phase B (*"Device pages generat
    - Surface primary-source citation URLs and `retrieved` dates for every claim.
 3. **Pre-ceremony state (today):**
    - Until Owner **O1** executes [`docs/security/key-ceremony.md`](../security/key-ceremony.md) and signs a production `rompilot.registry.v1` bundle, **no production-trusted `devices.json` exists**.
-   - If the landing page previews the `6` draft recipes (`bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`), it MUST show an unambiguous **`Unsigned Draft — Experimental (0 units tested)`** banner matching [`registry/recipes/README.md`](../../registry/recipes/README.md).
+   - If the landing page previews the `8` draft recipes (`bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade`), it MUST show an unambiguous **`Unsigned Draft — Experimental (0 units tested)`** banner matching [`registry/recipes/README.md`](../../registry/recipes/README.md).
 
 ---
 
@@ -57,7 +57,7 @@ Per [`docs/BUILD_README.md`](../BUILD_README.md) Phase B (*"Device pages generat
 
 Before announcing `rompilot.vercel.app` publicly or updating its copy after any release:
 
-- [ ] Every numeric metric matches `README.md` (`2/10` Linux USB scans, `0` real flashes, `6` unsigned drafts, `0` signed production recipes).
+- [ ] Every numeric metric matches `README.md` (`2/10` Linux USB scans, `0` real flashes, `8` unsigned drafts, `0` signed production recipes).
 - [ ] Download buttons link directly to `/releases` and `/releases/tag/nightly`, paired with instructions to verify `SHA256SUMS`.
 - [ ] Nightly and default builds are explicitly labelled **Read-Only Scout & Drop-and-Check (`Writes Disabled`)**.
 - [ ] Bootloader-unlock data erasure and media-only backup limits (`/sdcard/DCIM`, `Pictures`, `Documents`, `Download`) are shown before any install CTA.
@@ -71,14 +71,40 @@ Before announcing `rompilot.vercel.app` publicly or updating its copy after any 
 Method: fetched `https://rompilot.vercel.app` HTML (SPA shell; claims live in the JS bundle
 `/assets/index-*.js`) and string-inspected the bundle. Live copy **not** in this repo; fixes are owner `O10` actions.
 
-**Accurate today (no change needed):**
+**Accurate at that 2026-12-20 fetch (no change needed then):**
 
-- Footer/docs modal state `v0.0.1 PRE-ALPHA · READ-ONLY NIGHTLY`, `real_flash_enabled: false`, `2/10` scans (`RMX5030`, `SM-T225`), `0` phones flashed, `809` CanIFlash devices (CC BY-SA 3.0), EN/हिन्दी/ES with `279` keys, `6` unsigned drafts / `0` signed, gates `V1`–`V18` + `O1`–`O10` open, Tier A empty GA rule — all match `README.md`/`mind.md`.
+- Footer/docs modal state `v0.0.1 PRE-ALPHA · READ-ONLY NIGHTLY`, `real_flash_enabled: false`, `2/10` scans (`RMX5030`, `SM-T225`), `0` phones flashed, `809` CanIFlash devices (CC BY-SA 3.0), EN/हिन्दी/ES with `279` keys, `6` unsigned drafts / `0` signed as of that 2026-12-20 fetch (registry now has `8` drafts after `#80`/`#81`; PR `#1` preview syncs the page to `8`), gates `V1`–`V18` + `O1`–`O10` open, Tier A empty GA rule — all match `README.md`/`mind.md` at that time.
 - Nightly CTA links to `https://github.com/virtual-atharvv/RomPilot/releases/tag/nightly`.
 - `bluejay` appears only as an explicitly **illustrative** device preview (`bluejay (Illustrative)`), not as supported/attested. No one-click-flash claims found.
 
 **Nits for owner `O10` (P2, copy only):**
 
 1. HTML meta/OG taglines ("Flash with confidence", "safer installation") imply flashing capability that does not exist in default builds — soften to verdict/scan language until Prompt 2 M5 exits.
-2. No `SHA256SUMS` verification guidance found in the bundle strings — add a one-line checksum-verify instruction next to the Nightly CTA (matches §2 above).
-3. Device previews must keep the §3 illustrative labelling until a signed bundle + `devices.json` exist (today: correct).
+2. No `SHA256SUMS` verification guidance found in the bundle strings — add a one-line checksum-verify instruction next to the Nightly CTA (matches §2 above). *Addressed in external PR `#1` preview (see §6); owner verification pending.*
+3. Device previews must keep the §3 illustrative labelling until a signed bundle + `devices.json` exist (today: correct). *External PR `#1` keeps `devices.json` empty and renders `unsigned-drafts.json` with `Unsigned Draft — Experimental (0 units tested)`; owner verification pending (§6).*
+
+---
+
+## 6. Issue `#90` implementation evidence — external `RomPilot-web` PR `#1` (2026-12-21)
+
+> [!NOTE]
+> **Status: open for owner review and `O10` sign-off — not merged or published by the agent.** The web changes live in the separate [`virtual-atharvv/RomPilot-web`](https://github.com/virtual-atharvv/RomPilot-web) repository; merging PR `#1` into its `main` branch triggers a production Vercel deployment.
+
+- **Pull request:** [`virtual-atharvv/RomPilot-web#1`](https://github.com/virtual-atharvv/RomPilot-web/pull/1) (`feat/devices-json-claims` → `main`, head commit `6b2f6ac3e1d32a46a34114aba59a4f9768fe997c`), observed `OPEN` / `MERGEABLE` / `mergeStateStatus: CLEAN`, `0` reviews; Vercel preview checks reported `SUCCESS` (preview only; production unchanged).
+- **Device pages and generated data:** `DevicePages` is wired into `App.tsx` and renders generated static `src/data/devices.json` (`[]` — **no signed production recipes exist**) plus `src/data/unsigned-drafts.json` (**`8`** unsigned experimental drafts: `bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade`) with verbatim `experimental: true`, `hardware_attested: false`, `tested_units: 0` labels and the **`Unsigned Draft — Experimental (0 units tested)`** / **`Experimental / Unsigned Draft`** badges. Nothing renders as `Supported`.
+- **Copy and truth fixes:** Hero/Navbar/FinalCTA/DocumentationModal now link `/releases` and `/releases/tag/nightly` and include `SHA256SUMS`/provenance verification guidance; stale `6` drafts / `808` devices / `Writes Off` / `Experimental · Unsigned` copy was corrected to `8` drafts / `809` devices / **`Writes Disabled (Nightly Safe)`** / **`0 real phones flashed`**; data-erasure and media-only backup limits (`/sdcard/DCIM`, `Pictures`, `Documents`, `Download`) plus the brand-survey source/date are shown before install CTAs.
+- **Fail-closed checks added:** `scripts/check-devices.mjs` rejects missing/mismatched device data and expects the `8` specific unsigned drafts; `scripts/check-claims.mjs` runs after `vite build` and enforces `18` required truth strings while blocking `23` stale/forbidden phrases; `scripts/sync-devices-export.mjs` refuses `custom_key_unpinned`; `scripts/sync-unsigned-drafts.mjs` is deterministic.
+- **Checks observed after the last web edit:** `npm run lint` (`tsc --noEmit`) PASS; `npm run build` PASS (`check-devices`: `signed=0, unsignedDrafts=8`; renderer assertions PASS; Vite build succeeded — `557.49 kB` JS, chunk-size warning only; `check-claims` PASS).
+
+### Map to §4 `O10` checklist (all boxes remain unchecked)
+
+| §4 item | Implementation evidence in PR `#1` | Owner `O10` verification |
+|---|---|---|
+| Numeric metrics match `README.md` (`2/10`, `0` flashes, `8` drafts, `0` signed) | Copy and `check-claims.mjs` assertions cover `2/10`, `0 real phones flashed`, `809` devices, `signed production recipes`, and `8` unsigned drafts | [ ] Verify preview/production copy |
+| Download buttons → `/releases` + `/releases/tag/nightly` + `SHA256SUMS` guidance | Navbar/Hero/FinalCTA/Docs modal links and checksum/provenance instructions updated | [ ] Verify rendered links |
+| Nightly/default labelled **Read-Only Scout & Drop-and-Check (`Writes Disabled`)** | `Writes Disabled (Nightly Safe)` and `real_flash_enabled: false` required by `check-claims.mjs` | [ ] Verify rendered labels |
+| Erasure + media-only backup limits before any install CTA | Erasure and `/sdcard/DCIM` / `Pictures` / `Documents` / `Download` limits added to Hero/Docs/device pages | [ ] Verify placement |
+| Device page shows `experimental: true` / `hardware_attested: false` / `tested_units: 0` until attestation | `DevicePages` renders static `unsigned-drafts.json` verbatim with `Unsigned Draft — Experimental (0 units tested)`; `devices.json` is empty `[]` | [ ] Verify with owner preview |
+| Brand unlock summary cites primary/survey sources and dates (S10) | Brand-survey source/date added; no unlock-bypass claims (blocked by `check-claims.mjs`) | [ ] Verify sources |
+
+**Remaining owner actions (not completed by the agent):** review and merge PR `#1` (merge publishes via Vercel), confirm the production deployment target (`https://rom-pilot-web.vercel.app` was reported by the web repo API as its homepage while docs expect `https://rompilot.vercel.app`), tick the §4 boxes only after verifying the live preview/production site, and close issue `#90`. The external repo has no lockfile or CI; the local web checks above are the only observed validation. Owner `O10` remains open.

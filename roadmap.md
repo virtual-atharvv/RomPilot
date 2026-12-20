@@ -130,7 +130,7 @@ Ship in order. A version is done only when its **exit gate** passes with recorde
 |---|---|---|---|---|
 | v0.0 | Bedrock | Workspace, CI, ADRs, simulator | none | **Passed** |
 | v0.1 | Scout | USB and Wi-Fi connect, read-only scan, redacted reports, Android Scout | Preview | Built; gates parked (2 of 10 scans) |
-| v0.2 | Oracle | Signed registry, verdict engine, brand policies, recipes, device pages | Preview | Built; 6 unsigned experimental drafts, 0 signed (keys not provisioned) |
+| v0.2 | Oracle | Signed registry, verdict engine, brand policies, recipes, device pages | Preview | Built; 8 unsigned experimental drafts, 0 signed (keys not provisioned) |
 | v0.3 | Vault | Verified downloads, backup, Drop and Check, ROM sources | Preview | Built; real-input gates parked |
 | v0.4 | Rehearsal | Planner, executor, journal, dry run, fault injection | Preview (dry run only) | **Passed** (simulator gate) |
 | v0.5 | Lifeline | USB transport, restore to stock | Test build | Built behind `test-flash`; parked |
