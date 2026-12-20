@@ -65,3 +65,10 @@ path = "fuzz_targets/registry_bundle.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "vault_updater"
+path = "fuzz_targets/vault_updater.rs"
+test = false
+doc = false
+bench = false

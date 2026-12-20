@@ -674,9 +674,9 @@ pub fn stage_verified_update_download(
 #[cfg(test)]
 mod tests {
     use super::{
-        stage_verified_update_download, verify_signed_update_manifest, SignedUpdateManifest,
-        UpdateArtifactEntry, UpdateChannel, UpdatePayload, UpdatePlatform, UpdateTrustPolicy,
-        DEFAULT_ALLOWED_UPDATE_HOSTS, UPDATE_MANIFEST_SCHEMA_VERSION,
+        stage_verified_update_download, validate_update_payload, verify_signed_update_manifest,
+        SignedUpdateManifest, UpdateArtifactEntry, UpdateChannel, UpdatePayload, UpdatePlatform,
+        UpdateTrustPolicy, DEFAULT_ALLOWED_UPDATE_HOSTS, UPDATE_MANIFEST_SCHEMA_VERSION,
     };
     use crate::{DownloadChunk, DownloadFetcher, Sha256, VaultError};
     use registry::{EphemeralSigningKey, PinnedVerifyingKey, TrustTier};
@@ -1024,5 +1024,210 @@ mod tests {
             ),
             Err(VaultError::UpdateUntrustedKey(ref kid)) if kid == "ga-updater-2026"
         ));
+    }
+    #[test]
+    fn updater_rejects_malformed_json_deep_nesting_huge_numbers_and_authority_smuggling() {
+        let signer = EphemeralSigningKey::from_seed([0x44u8; 32]);
+        let payload = sample_payload(b"signed-binary-bytes");
+        let manifest = SignedUpdateManifest::sign_with(
+            "ga-updater-2026",
+            "2026-12-15T00:00:00Z",
+            Some("2027-06-01T00:00:00Z".to_string()),
+            5,
+            UpdateChannel::Stable,
+            "1.0.0",
+            &payload,
+            DEFAULT_ALLOWED_UPDATE_HOSTS,
+            &signer,
+        )
+        .expect("manifest signs");
+        let policy = UpdateTrustPolicy {
+            pinned_keys: vec![PinnedVerifyingKey {
+                key_id: "ga-updater-2026".to_string(),
+                verifying_key_hex: signer.verifying_key().to_hex(),
+            }],
+            revoked_key_ids: Vec::new(),
+            current_app_version: "0.9.0".to_string(),
+            min_manifest_version: 1,
+            target_platform: UpdatePlatform::Linux,
+            allowed_hosts: DEFAULT_ALLOWED_UPDATE_HOSTS
+                .iter()
+                .map(|h| (*h).to_string())
+                .collect(),
+            allow_prerelease: false,
+            current_time_utc: Some("2026-12-15T12:00:00Z".to_string()),
+            allow_unpinned_custom_key: false,
+        };
+        let compact = serde_json::to_string(&manifest).expect("compact json");
+        assert!(verify_signed_update_manifest(&compact, None, &policy).is_ok());
+
+        // Malformed / truncated / wrong-shape JSON is rejected cleanly without panicking.
+        for raw in [
+            "",
+            "{",
+            "null",
+            "[]",
+            "{}",
+            r#"{"schema_version":"rompilot.update.v1"}"#,
+            r#"{"schema_version":"rompilot.update.v1","manifest_version":1e999}"#,
+        ] {
+            assert!(
+                matches!(
+                    verify_signed_update_manifest(raw, None, &policy),
+                    Err(VaultError::InvalidUpdateManifest(_))
+                ),
+                "raw={raw}"
+            );
+        }
+
+        // Deeply nested JSON must fail via serde recursion limits, not overflow the stack.
+        let nested = format!("{}0{}", "[".repeat(500), "]".repeat(500));
+        assert!(matches!(
+            verify_signed_update_manifest(&nested, None, &policy),
+            Err(VaultError::InvalidUpdateManifest(_))
+        ));
+
+        // Huge numeric fields outside u64 range fail parsing cleanly.
+        assert!(compact.contains("\"manifest_version\":5"));
+        let huge_version = compact.replace(
+            "\"manifest_version\":5",
+            "\"manifest_version\":999999999999999999999999999999999",
+        );
+        assert!(matches!(
+            verify_signed_update_manifest(&huge_version, None, &policy),
+            Err(VaultError::InvalidUpdateManifest(_))
+        ));
+        let huge_bytes_payload = format!(
+            "{{\"summary\":\"x\",\"artifacts\":[{{\"platform\":\"linux\",\"filename\":\"ok.AppImage\",\"url\":\"https://github.com/ok.AppImage\",\"sha256\":\"{}\",\"bytes\":999999999999999999999999999999999999}}]}}",
+            "a".repeat(64)
+        );
+        let mut huge_bytes_manifest = manifest.clone();
+        huge_bytes_manifest.payload_json = huge_bytes_payload;
+        huge_bytes_manifest.signature_hex = signer.sign_hex(&huge_bytes_manifest.signing_payload());
+        assert!(matches!(
+            verify_signed_update_manifest(
+                &huge_bytes_manifest.to_pretty_json().expect("json"),
+                None,
+                &policy
+            ),
+            Err(VaultError::InvalidUpdateManifest(_))
+        ));
+
+        // Signature is verified BEFORE untrusted payload_json is parsed: corrupt signature
+        // always reports UpdateSignatureInvalid even when payload_json is garbage or deeply nested.
+        let mut bad_payload_manifest = manifest.clone();
+        bad_payload_manifest.payload_json = "{not valid json".to_string();
+        bad_payload_manifest.signature_hex =
+            signer.sign_hex(&bad_payload_manifest.signing_payload());
+        assert!(matches!(
+            verify_signed_update_manifest(
+                &bad_payload_manifest.to_pretty_json().expect("json"),
+                None,
+                &policy
+            ),
+            Err(VaultError::InvalidUpdateManifest(ref msg)) if msg.contains("invalid verified update payload JSON")
+        ));
+        let mut corrupt_sig = bad_payload_manifest.clone();
+        corrupt_sig.signature_hex = "00".repeat(64);
+        assert!(matches!(
+            verify_signed_update_manifest(
+                &corrupt_sig.to_pretty_json().expect("json"),
+                None,
+                &policy
+            ),
+            Err(VaultError::UpdateSignatureInvalid)
+        ));
+
+        // Validly signed deeply nested payload JSON fails cleanly after signature verification.
+        let mut nested_payload = manifest.clone();
+        nested_payload.payload_json = format!("{}0{}", "[".repeat(400), "]".repeat(400));
+        nested_payload.signature_hex = signer.sign_hex(&nested_payload.signing_payload());
+        assert!(matches!(
+            verify_signed_update_manifest(
+                &nested_payload.to_pretty_json().expect("json"),
+                None,
+                &policy
+            ),
+            Err(VaultError::InvalidUpdateManifest(_))
+        ));
+
+        // URL authority smuggling / scheme downgrade / port tricks are rejected everywhere.
+        let malicious_urls = [
+            "https://github.com@evil.example/rom.AppImage",
+            "https://user:pass@github.com/rom.AppImage",
+            "https://github.com\\@evil.example/rom.AppImage",
+            "https://github.com:8443/rom.AppImage",
+            "https://github.com:443@evil.example/rom.AppImage",
+            "https://github.com:0443/rom.AppImage",
+            "https://github.com:/rom.AppImage",
+            "https://github.com%40evil.example/rom.AppImage",
+            "https://evil.example/?u=https://github.com/rom.AppImage",
+            "https://github.com.evil.example/rom.AppImage",
+            "https://github.com\\evil/rom.AppImage",
+            "https:///rom.AppImage",
+            "https://github.com\n/rom.AppImage",
+            "http://github.com/rom.AppImage",
+            "ftp://github.com/rom.AppImage",
+        ];
+        for bad in malicious_urls {
+            let mut artifact_payload = payload.clone();
+            artifact_payload.artifacts[0].url = bad.to_string();
+            assert!(
+                matches!(
+                    validate_update_payload(&artifact_payload, DEFAULT_ALLOWED_UPDATE_HOSTS),
+                    Err(VaultError::UntrustedUrl(_))
+                ),
+                "artifact url {bad}"
+            );
+            assert!(SignedUpdateManifest::sign_with(
+                "ga-updater-2026",
+                "2026-12-15T00:00:00Z",
+                Some("2027-06-01T00:00:00Z".to_string()),
+                5,
+                UpdateChannel::Stable,
+                "1.0.0",
+                &artifact_payload,
+                DEFAULT_ALLOWED_UPDATE_HOSTS,
+                &signer,
+            )
+            .is_err());
+
+            let mut notes_payload = payload.clone();
+            notes_payload.release_notes_url = Some(bad.to_string());
+            assert!(
+                matches!(
+                    validate_update_payload(&notes_payload, DEFAULT_ALLOWED_UPDATE_HOSTS),
+                    Err(VaultError::UntrustedUrl(_))
+                ),
+                "notes url {bad}"
+            );
+        }
+
+        // Fuzz corpus seeds are deterministic regression inputs: every seed must be rejected
+        // cleanly (unsigned/bogus signature or malformed JSON) with no panic.
+        let corpus_dir =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/vault_updater");
+        let mut seed_count = 0usize;
+        for entry in fs::read_dir(&corpus_dir).expect("vault_updater fuzz corpus dir") {
+            let path = entry.expect("dir entry").path();
+            if !path.is_file() {
+                continue;
+            }
+            seed_count += 1;
+            let bytes = fs::read(&path).expect("read fuzz seed");
+            let text = String::from_utf8_lossy(&bytes);
+            let _ = SignedUpdateManifest::from_json(text.as_ref());
+            assert!(
+                verify_signed_update_manifest(text.as_ref(), None, &policy).is_err(),
+                "seed {} must fail closed",
+                path.display()
+            );
+            let default_policy = UpdateTrustPolicy::default();
+            assert!(verify_signed_update_manifest(text.as_ref(), None, &default_policy).is_err());
+        }
+        assert!(
+            seed_count >= 4,
+            "expected at least 4 vault_updater fuzz seeds, found {seed_count}"
+        );
     }
 }

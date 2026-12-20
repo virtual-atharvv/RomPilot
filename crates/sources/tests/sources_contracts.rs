@@ -1,8 +1,9 @@
 use sources::{
     download_verified_source_build, search_all_sources, search_crdroid, search_eos,
-    search_lineageos, to_official_inspect_hash_match, ConnectorResult, HttpResponse, MetadataCache,
-    PublisherTrustPolicy, ReqwestSourceHttpClient, RomSourceBuild, SignedPublisherManifest,
-    SourceError, SourceHttpClient, DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES,
+    search_lineageos, to_official_inspect_hash_match, validate_no_telegram_scraping_url,
+    ConnectorResult, HttpResponse, MetadataCache, PublisherTrustPolicy, ReqwestSourceHttpClient,
+    RomSourceBuild, SignedPublisherManifest, SourceError, SourceHttpClient,
+    DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES,
 };
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -474,4 +475,253 @@ fn live_lineageos_reference_bluejay_api_matches_real_schema() {
         builds[0].size,
         builds[0].sha256.as_deref().and_then(|s| s.get(..12)).unwrap_or("")
     );
+}
+
+struct EchoSourceClient {
+    body: Vec<u8>,
+}
+
+impl SourceHttpClient for EchoSourceClient {
+    fn get_allowed(
+        &self,
+        url: &str,
+        allowed_hosts: &[&str],
+        allowed_host_suffixes: &[&str],
+        _max_redirects: usize,
+        _max_bytes: usize,
+    ) -> Result<HttpResponse, SourceError> {
+        vault::validate_https_allowlisted_url_with_suffixes(
+            url,
+            allowed_hosts,
+            allowed_host_suffixes,
+        )?;
+        Ok(HttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: self.body.clone(),
+        })
+    }
+}
+
+#[test]
+fn adversarial_json_urls_and_fuzz_seeds_fail_closed_without_panicking() {
+    let prod_policy = PublisherTrustPolicy::production_pinned(
+        Some("2026-12-16T00:00:00Z".to_string()),
+        DEFAULT_SOURCE_DOWNLOAD_HOSTS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+        DEFAULT_SOURCE_DOWNLOAD_SUFFIXES
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+    );
+
+    // Every deterministic fuzz seed parses or fails cleanly and can never surface an untrusted URL.
+    let corpus_dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/sources_json");
+    let mut seed_count = 0usize;
+    for entry in fs::read_dir(&corpus_dir).expect("sources_json fuzz corpus dir") {
+        let path = entry.expect("dir entry").path();
+        if !path.is_file() {
+            continue;
+        }
+        seed_count += 1;
+        let bytes = fs::read(&path).expect("read seed");
+        let text = String::from_utf8_lossy(&bytes);
+        let _ = validate_no_telegram_scraping_url(text.as_ref());
+        if let Ok(manifest) = SignedPublisherManifest::from_json(text.as_ref()) {
+            assert!(
+                manifest
+                    .verify_with_policy(None, &prod_policy, Some("bluejay"))
+                    .is_err(),
+                "seed {} must not verify under production policy",
+                path.display()
+            );
+        }
+
+        let client = EchoSourceClient {
+            body: bytes.clone(),
+        };
+        let mut cache = MetadataCache::new(900);
+        let results = [
+            (
+                "lineageos",
+                search_lineageos("bluejay", &client, &mut cache, 1_800_000_000),
+            ),
+            (
+                "crdroid",
+                search_crdroid("bluejay", &client, &mut cache, 1_800_000_000),
+            ),
+            (
+                "eos",
+                search_eos("bluejay", &client, &mut cache, 1_800_000_000),
+            ),
+        ];
+        for (name, result) in results {
+            if let ConnectorResult::Available { builds, .. } = result {
+                for build in builds {
+                    assert!(
+                        vault::validate_https_allowlisted_url_with_suffixes(
+                            &build.url,
+                            DEFAULT_SOURCE_DOWNLOAD_HOSTS,
+                            DEFAULT_SOURCE_DOWNLOAD_SUFFIXES,
+                        )
+                        .is_ok(),
+                        "seed {} {name} build URL must be allowlisted: {}",
+                        path.display(),
+                        build.url
+                    );
+                    assert!(
+                        validate_no_telegram_scraping_url(&build.url).is_ok(),
+                        "seed {} {name} build URL must not be scraping: {}",
+                        path.display(),
+                        build.url
+                    );
+                    for aux in build.auxiliary_files {
+                        assert!(vault::validate_https_allowlisted_url_with_suffixes(
+                            &aux.url,
+                            DEFAULT_SOURCE_DOWNLOAD_HOSTS,
+                            DEFAULT_SOURCE_DOWNLOAD_SUFFIXES,
+                        )
+                        .is_ok());
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        seed_count >= 8,
+        "expected >= 8 sources_json fuzz seeds, found {seed_count}"
+    );
+
+    // Deeply nested JSON is rejected at serde recursion limit, never stack-overflows.
+    let deep = format!("{}0{}", "[".repeat(500), "]".repeat(500));
+    let deep_client = EchoSourceClient {
+        body: deep.clone().into_bytes(),
+    };
+    let mut cache = MetadataCache::new(900);
+    assert!(matches!(
+        search_lineageos("bluejay", &deep_client, &mut cache, 1_800_000_000),
+        ConnectorResult::Unavailable { .. }
+    ));
+    assert!(matches!(
+        search_crdroid("bluejay", &deep_client, &mut cache, 1_800_000_000),
+        ConnectorResult::Unavailable { .. }
+    ));
+    assert!(matches!(
+        search_eos("bluejay", &deep_client, &mut cache, 1_800_000_000),
+        ConnectorResult::Unavailable { .. }
+    ));
+    assert!(matches!(
+        SignedPublisherManifest::from_json(&deep),
+        Err(SourceError::InvalidPublisherManifest(_))
+    ));
+
+    // Huge numeric fields / malformed URL authority smuggling stay filtered across every connector.
+    let malicious_urls = [
+        "https://sourceforge.net@evil.example/x.zip",
+        "https://user:pass@sourceforge.net/x.zip",
+        "https://sourceforge.net\\@evil.example/x.zip",
+        "https://sourceforge.net:8443/x.zip",
+        "https://sourceforge.net:0443/x.zip",
+        "https://sourceforge.net:/x.zip",
+        "https://sourceforge.net%40evil.example/x.zip",
+        "https://evil.example/?u=https://sourceforge.net/x.zip",
+        "https://sourceforge.net.evil.example/x.zip",
+        "https://download.lineageos.org@evil.example/x.zip",
+        "https://images.ecloud.global@evil.example/x.zip",
+        "https://t.me/s/evil_channel/1",
+        "http://sourceforge.net/x.zip",
+        "https:///x.zip",
+    ];
+    let crdroid_entries: Vec<serde_json::Value> = malicious_urls
+        .iter()
+        .enumerate()
+        .map(|(idx, url)| {
+            serde_json::json!({
+                "filename": format!("evil-{idx}.zip"),
+                "download": url,
+                "sha256": "a".repeat(64),
+                "size": 120,
+                "timestamp": 1_797_000_000u64,
+                "version": "1.0",
+                "os_sdk_level": 35,
+                "buildtype": "Official"
+            })
+        })
+        .collect();
+    let crdroid_body = serde_json::to_vec(&serde_json::json!({"response": crdroid_entries}))
+        .expect("serialize crdroid feed");
+    let crdroid_client = EchoSourceClient { body: crdroid_body };
+    let mut cache = MetadataCache::new(900);
+    let res = search_crdroid("bluejay", &crdroid_client, &mut cache, 1_800_000_000);
+    match res {
+        ConnectorResult::Available { builds, .. } => assert!(builds.is_empty()),
+        other => panic!("unexpected crdroid result {other:?}"),
+    }
+
+    let lineage_entries: Vec<serde_json::Value> = malicious_urls
+        .iter()
+        .enumerate()
+        .map(|(idx, url)| {
+            serde_json::json!({
+                "date": "2026-12-20",
+                "datetime": 1_797_000_000u64,
+                "version": "24.0",
+                "files": [{
+                    "filename": format!("lineage-24.0-evil-{idx}.zip"),
+                    "url": url,
+                    "sha256": "b".repeat(64),
+                    "size": 120,
+                    "os_sdk_level": 36,
+                    "type": "nightly"
+                }]
+            })
+        })
+        .collect();
+    let lineage_body = serde_json::to_vec(&lineage_entries).expect("serialize lineage feed");
+    let lineage_client = EchoSourceClient { body: lineage_body };
+    let mut cache = MetadataCache::new(900);
+    let res = search_lineageos("bluejay", &lineage_client, &mut cache, 1_800_000_000);
+    match res {
+        ConnectorResult::Available { builds, .. } => assert!(builds.is_empty()),
+        other => panic!("unexpected lineage result {other:?}"),
+    }
+
+    let eos_entries: Vec<serde_json::Value> = malicious_urls
+        .iter()
+        .enumerate()
+        .map(|(idx, url)| {
+            serde_json::json!({
+                "filename": format!("e-evil-{idx}.zip"),
+                "url": url,
+                "version": "1.0",
+                "android_version": "16",
+                "size": 120,
+                "datetime": 1_797_000_000u64,
+                "romtype": "community"
+            })
+        })
+        .collect();
+    let eos_body = serde_json::to_vec(&serde_json::json!({"response": eos_entries}))
+        .expect("serialize eos feed");
+    let eos_client = EchoSourceClient { body: eos_body };
+    let mut cache = MetadataCache::new(900);
+    let res = search_eos("bluejay", &eos_client, &mut cache, 1_800_000_000);
+    match res {
+        ConnectorResult::Available { builds, .. } => assert!(builds.is_empty()),
+        other => panic!("unexpected eos result {other:?}"),
+    }
+
+    // Huge numeric fields in otherwise-shaped feeds are parse errors, not panics or wrong hashes.
+    let huge_feed = br#"{"response":[{"filename":"huge.zip","download":"https://sourceforge.net/x.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":999999999999999999999999999999999999,"timestamp":9999999999999999999999999999999999,"version":"1.0"}]}"#;
+    let huge_client = EchoSourceClient {
+        body: huge_feed.to_vec(),
+    };
+    let mut cache = MetadataCache::new(900);
+    assert!(matches!(
+        search_crdroid("bluejay", &huge_client, &mut cache, 1_800_000_000),
+        ConnectorResult::Unavailable { .. }
+    ));
 }

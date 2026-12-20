@@ -432,12 +432,19 @@ pub fn validate_publisher_payload(
 
 #[cfg(test)]
 mod tests {
-    use super::{PublisherPayload, PublisherTrustPolicy, SignedPublisherManifest};
+    use super::{
+        validate_no_telegram_scraping_url, PublisherPayload, PublisherTrustPolicy,
+        SignedPublisherManifest, PUBLISHER_MANIFEST_SCHEMA_VERSION,
+    };
     use crate::contract::to_official_inspect_hash_match;
     use crate::http_client::{DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES};
     use crate::SourceError;
     use registry::pinned_keys::{production_publisher_bindings, production_publisher_pinned_keys};
     use registry::{EphemeralSigningKey, PinnedVerifyingKey, TrustTier};
+
+    fn sign_raw_manifest(manifest: &mut SignedPublisherManifest, signer: &EphemeralSigningKey) {
+        manifest.signature_hex = signer.sign_hex(&manifest.signing_payload());
+    }
 
     #[test]
     fn telegram_path_b_enforces_pinned_keys_revocation_expiry_non_scraping_and_claim_honesty() {
@@ -660,5 +667,144 @@ mod tests {
             manifest.verify_with_policy(None, &unbound, Some("bluejay")),
             Err(SourceError::InvalidPublisherManifest(_))
         ));
+    }
+    #[test]
+    fn publisher_manifest_rejects_malformed_deep_json_huge_numbers_and_url_smuggling() {
+        let signer = EphemeralSigningKey::from_seed([0x79; 32]);
+        let policy = PublisherTrustPolicy {
+            pinned_keys: vec![PinnedVerifyingKey {
+                key_id: "maintainer-k1".to_string(),
+                verifying_key_hex: signer.verifying_key().to_hex(),
+            }],
+            publisher_bindings: Vec::new(),
+            revoked_key_ids: Default::default(),
+            current_utc: Some("2026-12-16T00:00:00Z".to_string()),
+            allow_unpinned_custom_key: false,
+            allowed_download_hosts: DEFAULT_SOURCE_DOWNLOAD_HOSTS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            allowed_download_host_suffixes: DEFAULT_SOURCE_DOWNLOAD_SUFFIXES
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+        };
+
+        // Malformed / deeply nested / huge numeric outer envelopes fail JSON parsing cleanly.
+        for raw in [
+            "",
+            "{",
+            "null",
+            "[]",
+            r#"{"schema_version":"rompilot.publisher.v1"}"#,
+            r#"{"schema_version":"rompilot.publisher.v1","manifest_version":999999999999999999999999999}"#,
+        ] {
+            assert!(matches!(
+                SignedPublisherManifest::from_json(raw),
+                Err(SourceError::InvalidPublisherManifest(_))
+            ));
+        }
+        let deep = format!("{}0{}", "[".repeat(500), "]".repeat(500));
+        assert!(matches!(
+            SignedPublisherManifest::from_json(&deep),
+            Err(SourceError::InvalidPublisherManifest(_))
+        ));
+
+        let mut base = SignedPublisherManifest {
+            schema_version: PUBLISHER_MANIFEST_SCHEMA_VERSION.to_string(),
+            key_id: "maintainer-k1".to_string(),
+            publisher_id: "maintainer-alice".to_string(),
+            channel_handle: "@rompilot_maintainer".to_string(),
+            manifest_version: 1,
+            issued_at: "2026-12-15T12:00:00Z".to_string(),
+            expires_at: "2026-12-30T12:00:00Z".to_string(),
+            payload_json: String::new(),
+            signature_hex: String::new(),
+        };
+
+        // Signature is checked BEFORE payload_json is parsed.
+        base.payload_json = "{malformed payload".to_string();
+        sign_raw_manifest(&mut base, &signer);
+        assert!(matches!(
+            base.verify_with_policy(None, &policy, Some("bluejay")),
+            Err(SourceError::InvalidPublisherManifest(ref msg)) if msg.contains("invalid signed payload_json")
+        ));
+        let mut bad_sig = base.clone();
+        bad_sig.signature_hex = "00".repeat(64);
+        assert!(matches!(
+            bad_sig.verify_with_policy(None, &policy, Some("bluejay")),
+            Err(SourceError::InvalidPublisherSignature)
+        ));
+
+        // Validly signed but deeply nested / huge-numeric payload_json fails cleanly.
+        let mut deep_payload = base.clone();
+        deep_payload.payload_json = format!("{}0{}", "[".repeat(400), "]".repeat(400));
+        sign_raw_manifest(&mut deep_payload, &signer);
+        assert!(matches!(
+            deep_payload.verify_with_policy(None, &policy, Some("bluejay")),
+            Err(SourceError::InvalidPublisherManifest(_))
+        ));
+        let mut huge_payload = base.clone();
+        huge_payload.payload_json = format!(
+            "{{\"codename\":\"bluejay\",\"project\":\"P\",\"version\":\"1\",\"download_url\":\"https://sourceforge.net/x.zip\",\"sha256\":\"{}\",\"bytes\":999999999999999999999999999999,\"published_at\":\"2026-12-15T00:00:00Z\"}}",
+            "a".repeat(64)
+        );
+        sign_raw_manifest(&mut huge_payload, &signer);
+        assert!(matches!(
+            huge_payload.verify_with_policy(None, &policy, Some("bluejay")),
+            Err(SourceError::InvalidPublisherManifest(_))
+        ));
+
+        // Signed payloads with URL authority smuggling, scraping links, or wrong ports fail closed.
+        let signing_payload = PublisherPayload {
+            codename: "bluejay".to_string(),
+            project: "Test".to_string(),
+            version: "1.0".to_string(),
+            android: None,
+            download_url: "https://sourceforge.net/x.zip".to_string(),
+            sha256: "a".repeat(64),
+            bytes: 123,
+            published_at: "2026-12-15T00:00:00Z".to_string(),
+            maintainer_claim: None,
+        };
+        let malicious_urls = [
+            "https://sourceforge.net@evil.example/x.zip",
+            "https://user:pass@sourceforge.net/x.zip",
+            "https://sourceforge.net\\@evil.example/x.zip",
+            "https://sourceforge.net:8443/x.zip",
+            "https://sourceforge.net:0443/x.zip",
+            "https://sourceforge.net:/x.zip",
+            "https://sourceforge.net%40evil.example/x.zip",
+            "https://evil.example/?u=https://sourceforge.net/x.zip",
+            "https://sourceforge.net.evil.example/x.zip",
+            "http://sourceforge.net/x.zip",
+            "https:///x.zip",
+            "https://sourceforge.net\n/x.zip",
+            "https://t.me/s/evil_channel/1",
+            "HTTPS://T.ME/S/EVIL/1",
+        ];
+        for bad in malicious_urls {
+            let payload = PublisherPayload {
+                download_url: bad.to_string(),
+                ..signing_payload.clone()
+            };
+            let mut manifest = base.clone();
+            manifest.payload_json = serde_json::to_string(&payload).expect("serialize payload");
+            sign_raw_manifest(&mut manifest, &signer);
+            let result = manifest.verify_with_policy(None, &policy, Some("bluejay"));
+            assert!(result.is_err(), "URL must be rejected: {bad}");
+            if bad.to_ascii_lowercase().contains("t.me/s/") {
+                assert!(matches!(result, Err(SourceError::ScrapingForbidden(_))));
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(SourceError::Vault(vault::VaultError::UntrustedUrl(_)))
+                ));
+            }
+            assert!(
+                validate_no_telegram_scraping_url(bad).is_err()
+                    == bad.to_ascii_lowercase().contains("t.me/s/")
+            );
+        }
     }
 }

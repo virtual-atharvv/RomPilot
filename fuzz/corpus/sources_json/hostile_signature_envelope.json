@@ -1,0 +1,11 @@
+{
+  "schema_version": "rompilot.publisher.v1",
+  "key_id": "untrusted-k1",
+  "publisher_id": "attacker",
+  "channel_handle": "@evil_channel",
+  "manifest_version": 999999999999999999999999,
+  "issued_at": "2026-12-15T00:00:00Z",
+  "expires_at": "2026-12-30T00:00:00Z",
+  "payload_json": "{\"codename\":\"bluejay\",\"project\":\"Evil\",\"version\":\"1\",\"download_url\":\"https://sourceforge.net@evil.example/x.zip\",\"sha256\":\"c\",\"bytes\":0,\"published_at\":\"2026-12-15T00:00:00Z\"}",
+  "signature_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+}

@@ -1,0 +1,3 @@
+post-build=lineage/bluejay:15
+post-security-patch-level=2026-06-01
+ota-type=AB

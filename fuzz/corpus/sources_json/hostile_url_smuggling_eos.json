@@ -1,0 +1,13 @@
+{
+  "response": [
+    {
+      "filename": "e.zip",
+      "url": "https://images.ecloud.global@evil.example/e.zip",
+      "version": "1",
+      "android_version": "16",
+      "size": 10,
+      "datetime": 1797000000,
+      "romtype": "community"
+    }
+  ]
+}

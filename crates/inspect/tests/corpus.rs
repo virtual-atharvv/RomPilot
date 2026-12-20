@@ -1094,3 +1094,286 @@ fn gsi_zip_is_experimental_expert_only_and_capped_below_guided() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn malformed_inspect_inputs_fail_closed_and_never_escalate_or_panic() {
+    use inspect::fastboot::evaluate_android_info;
+    use inspect::legacy::evaluate_updater_script;
+    use inspect::ota::evaluate_ota_metadata;
+
+    let dir = test_temp_dir("malformed-edge");
+    let dev = bluejay_profile();
+
+    // Truncated ZIP headers / EOCD-only / corrupt central directory: always L0, never panic.
+    for (idx, bytes) in [
+        b"PK\x03\x04".to_vec(),
+        b"PK\x03\x04\x14\x00\x00\x00\x08\x00".to_vec(),
+        b"PK\x05\x06".to_vec(),
+        b"PK\x05\x06\x00\x00".to_vec(),
+        b"PK\x07\x08\x00\x00\x00\x00".to_vec(),
+        b"PK\x03\x04\xff\xff\xff\xffPK\x01\x02\xff\xff".to_vec(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let report = inspect_memory_bytes(
+            &dir,
+            &format!("truncated_{idx}.zip"),
+            &bytes,
+            dev.clone(),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(report.trust_level, TrustLevel::L0Refused, "case {idx}");
+        assert!(!report.may_flash_guided, "case {idx}");
+        assert!(!report.may_flash_expert_only, "case {idx}");
+    }
+
+    // Malformed OTA metadata must deny device fit and rollback even if an official hash matches.
+    let malformed_ota_zip = build_zip_bytes(&[(
+        "META-INF/com/android/metadata",
+        b"pre-device=bluejay\npost-build=lineage/bluejay:15\npost-security-patch-level=2026-13-40\n=empty-key\ngarbage-line\n",
+        CompressionMethod::Deflated,
+        None,
+    )]);
+    let malformed_sha = Sha256::digest_hex(&malformed_ota_zip);
+    let eval = evaluate_ota_metadata(
+        &dev,
+        "pre-device=bluejay\npost-build=x\npost-security-patch-level=2026-13-40\n=oops\n",
+        None,
+        false,
+        false,
+    );
+    assert!(!eval.matches_device);
+    assert!(!eval.rollback_ok);
+    assert!(eval.device_details.contains("Malformed OTA metadata"));
+    let report = inspect_memory_bytes(
+        &dir,
+        "malformed_ota.zip",
+        &malformed_ota_zip,
+        dev.clone(),
+        None,
+        None,
+        Some(OfficialSourceHashMatch {
+            project: "LineageOS".to_string(),
+            version: "24.0".to_string(),
+            source_url: "https://download.lineageos.org/api/v2/devices/bluejay/builds".to_string(),
+            expected_sha256: malformed_sha,
+        }),
+    );
+    assert_eq!(report.trust_level, TrustLevel::L0Refused);
+    assert!(!report.may_flash_guided);
+
+    // Malformed patch level alone (with otherwise clean metadata) must fail rollback closed.
+    let bad_spl = evaluate_ota_metadata(
+        &dev,
+        "pre-device=bluejay\npost-build=x\npost-security-patch-level=not-a-date\n",
+        None,
+        false,
+        false,
+    );
+    assert!(bad_spl.matches_device);
+    assert!(!bad_spl.rollback_ok);
+    assert!(bad_spl.rollback_details.contains("malformed"));
+
+    // Crafted payload_properties.txt never panics or promotes trust; duplicate/empty keys ignored safely.
+    let crafted_props_zip = build_zip_bytes(&[
+        (
+            "META-INF/com/android/metadata",
+            b"pre-device=bluejay\npost-build=lineage/bluejay:15\npost-security-patch-level=2026-06-01\npost-timestamp=1780000000\nota-type=AB\n",
+            CompressionMethod::Deflated,
+            None,
+        ),
+        (
+            "payload_properties.txt",
+            b"FILE_HASH=\nFILE_SIZE=999999999999999999999999999999999999\n=missing\nline_without_equals\n\xff\xfe\n",
+            CompressionMethod::Deflated,
+            None,
+        ),
+        ("payload.bin", b"PAYLOAD", CompressionMethod::Stored, None),
+    ]);
+    let report = inspect_memory_bytes(
+        &dir,
+        "crafted_props.zip",
+        &crafted_props_zip,
+        dev.clone(),
+        None,
+        None,
+        None,
+    );
+    // Invalid UTF-8 metadata text is rejected at the archive safety gate (L0).
+    assert_eq!(report.trust_level, TrustLevel::L0Refused);
+    assert!(!report.may_flash_guided);
+
+    let ascii_crafted_props_zip = build_zip_bytes(&[
+        (
+            "META-INF/com/android/metadata",
+            b"pre-device=bluejay\npost-build=lineage/bluejay:15\npost-security-patch-level=2026-06-01\npost-timestamp=1780000000\nota-type=AB\n",
+            CompressionMethod::Deflated,
+            None,
+        ),
+        (
+            "payload_properties.txt",
+            b"FILE_HASH=\nFILE_SIZE=999999999999999999999999999999999999\n=missing\nline_without_equals\nDUPLICATE=1\nDUPLICATE=2\n",
+            CompressionMethod::Deflated,
+            None,
+        ),
+        ("payload.bin", b"PAYLOAD", CompressionMethod::Stored, None),
+    ]);
+    let report = inspect_memory_bytes(
+        &dir,
+        "ascii_crafted_props.zip",
+        &ascii_crafted_props_zip,
+        dev.clone(),
+        None,
+        None,
+        None,
+    );
+    assert_eq!(report.trust_level, TrustLevel::L1FitsUnknownOrigin);
+    assert!(!report.may_flash_guided);
+
+    // android-info.txt whitespace/newline/NUL tricks: malformed directives fail closed.
+    for (name, text, expected) in [
+        ("requireboard=bluejay", "requireboard=bluejay", false),
+        (
+            "valid_lf",
+            "require board=bluejay\nrequire version-bootloader=bluejay-1.2\n",
+            true,
+        ),
+        (
+            "valid_tabs",
+            "require\tboard=bluejay\nrequire\tversion-bootloader=bluejay-1.2\n",
+            true,
+        ),
+        (
+            "valid_crlf",
+            "require board=bluejay\r\nrequire version-bootloader=bluejay-1.2\r\n",
+            true,
+        ),
+        (
+            "lone_cr",
+            "require board=bluejay\rrequire version-bootloader=bluejay-1.2",
+            false,
+        ),
+        ("embedded_nul", "require board=bluejay\u{0000}\n", false),
+        ("newline_in_require", "require\nboard=bluejay\n", false),
+        ("uppercase_keyword", " REQUIRE board=bluejay\n", false),
+        ("pipe_empty_values", "require board=bluejay| |raven\n", true),
+        (
+            "conflicting_product",
+            "require board=bluejay\nrequire product=oriole\n",
+            false,
+        ),
+        (
+            "unknown_requirement",
+            "require board=bluejay\nrequire unknown-pin=1\n",
+            false,
+        ),
+        ("empty", "", false),
+    ] {
+        let result = evaluate_android_info(&dev, text);
+        assert_eq!(
+            result.matches_all_requirements, expected,
+            "android-info case {name}"
+        );
+    }
+
+    // Legacy updater-script AST edge cases: fail closed cleanly, bounded recursion, no panics.
+    let huge_bangs = format!(
+        "assert({}getprop(\"ro.product.device\") == \"bluejay\");",
+        "!".repeat(500)
+    );
+    let deep_parens = format!(
+        "assert({}getprop(\"ro.product.device\") == \"bluejay\"{});",
+        "(".repeat(400),
+        ")".repeat(400)
+    );
+    let long_chain = format!(
+        "assert({});",
+        vec!["getprop(\"ro.product.device\") == \"bluejay\""; 200].join(" || ")
+    );
+    let too_many_tokens = "ui_print(\"x\");".repeat(2000);
+    for (name, script, expect_verified) in [
+        (
+            "valid_bom",
+            "\u{feff}assert(getprop(\"ro.product.device\") == \"bluejay\");",
+            true,
+        ),
+        (
+            "valid_inline_comment",
+            "# comment\nassert(getprop(\"ro.product.device\") == \"bluejay\"); # trailing\n",
+            true,
+        ),
+        ("unterminated_string", "assert(\"bluejay);", false),
+        ("unterminated_escape", "assert(\"bluejay\\", false),
+        (
+            "unexpected_char",
+            "assert(getprop(\"ro.product.device\") $ \"bluejay\");",
+            false,
+        ),
+        (
+            "unterminated_comment_only",
+            "# comment without newline",
+            false,
+        ),
+        ("unknown_assert_fn", "assert(evil(\"bluejay\"));", false),
+        ("empty_assert", "assert();", false),
+        ("unconditional_abort", "abort(\"stop\");", false),
+        ("bare_identifier", "assert(getprop);", false),
+        (
+            "empty_substring_needle",
+            "assert(is_substring(\"\", getprop(\"ro.product.device\")));",
+            false,
+        ),
+        ("huge_bangs", huge_bangs.as_str(), false),
+        ("deep_parens", deep_parens.as_str(), false),
+        ("long_chain", long_chain.as_str(), false),
+        ("too_many_tokens", too_many_tokens.as_str(), false),
+        (
+            "unknown_top_level_op",
+            "some_unknown_command(\"x\");\nassert(getprop(\"ro.product.device\") == \"bluejay\");",
+            false,
+        ),
+    ] {
+        let eval = evaluate_updater_script(&dev, script);
+        assert_eq!(eval.verified, expect_verified, "legacy case {name}");
+        if !expect_verified {
+            assert!(!eval.details.is_empty(), "legacy case {name}");
+        }
+    }
+
+    // The same hostile scripts inside a real ZIP remain bounded to L0/L1, never L2/L3.
+    for (idx, script) in [
+        huge_bangs.as_str(),
+        deep_parens.as_str(),
+        long_chain.as_str(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let zip = build_zip_bytes(&[(
+            "META-INF/com/google/android/updater-script",
+            script.as_bytes(),
+            CompressionMethod::Deflated,
+            None,
+        )]);
+        let report = inspect_memory_bytes(
+            &dir,
+            &format!("hostile_legacy_{idx}.zip"),
+            &zip,
+            dev.clone(),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            report.trust_level,
+            TrustLevel::L0Refused,
+            "legacy zip {idx}"
+        );
+        assert!(!report.may_flash_guided);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

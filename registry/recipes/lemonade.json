@@ -1,0 +1,76 @@
+{
+  "format_version": "1.0.0",
+  "codename": "lemonade",
+  "models": [
+    "LE2110",
+    "LE2111",
+    "LE2113",
+    "LE2115"
+  ],
+  "skus": [],
+  "family": "one_plus_global",
+  "unlock_method": "fastboot_oem_unlock",
+  "unlock_policy": {
+    "kind": "allowed"
+  },
+  "variant_constraints": {
+    "blocked_carriers": [
+      "t-mobile"
+    ],
+    "allowed_regions": [],
+    "blocked_project_ids": [
+      "LE2117"
+    ]
+  },
+  "roms": [
+    {
+      "project": "LineageOS",
+      "version": "24.0",
+      "sha256": "d541b65d6f74c1355a163c70c989872fbbfa0cbe0f7c76e14858a97c8160a942",
+      "archive_filename": "lineage-24.0-20261214-nightly-lemonade-signed.zip",
+      "archive_bytes": 1773629082,
+      "boot_partitions": [
+        {
+          "partition": "boot",
+          "image_filename": "boot.img",
+          "sha256": "198a492f21d0da93bb6e0f65cac84d1a2646200adc3bff58886bddc4512f3349",
+          "bytes": 201326592,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "dtbo",
+          "image_filename": "dtbo.img",
+          "sha256": "c09cf2c16d1989a8e687c33674c5457beb493d49672b41d8933d1a32b9035a16",
+          "bytes": 25165824,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "vbmeta",
+          "image_filename": "vbmeta.img",
+          "sha256": "4694baba562b414252aa9ba2c23a4632fdc2f26f644b14a7441a70717ba9a726",
+          "bytes": 8192,
+          "allow_critical_partition": false
+        },
+        {
+          "partition": "vendor_boot",
+          "image_filename": "vendor_boot.img",
+          "sha256": "93c783e615fcf367d9693e48b5d6daa7a78b62b2d118915954d42aace760f9f6",
+          "bytes": 201326592,
+          "allow_critical_partition": false
+        }
+      ]
+    }
+  ],
+  "actions": [
+    "UnlockGuidance",
+    "RebootBootloader",
+    "FlashPartition",
+    "VerifyBoot"
+  ],
+  "hardware_attestation": {
+    "experimental": true,
+    "hardware_attested": false,
+    "tested_units": 0,
+    "notes": "unsigned: owner signs offline | Retrieved 2026-12-20 UTC | Facts & primary sources: codename lemonade is OnePlus 9; supported global variant 1 models LE2110/LE2111/LE2113/LE2115 and T-Mobile US variant 2 model LE2117 (install_method fastboot_oneplus_tmo) from https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/lemonade_variant1.yml and https://raw.githubusercontent.com/LineageOS/lineage_wiki/main/_data/devices/lemonade_variant2.yml. Install guide variant 1 requires exact models LE2110/LE2111/LE2113/LE2115, stock Android 13/14 firmware (ships_fw: true), fastboot oem unlock after OEM unlocking, additional partitions dtbo.img/dtbo, vbmeta.img/vbmeta, vendor_boot.img/vendor_boot, and recovery partition boot (boot.img); uses no copy-partitions step (https://wiki.lineageos.org/devices/lemonade/install/variant1/). Carrier exclusion: T-Mobile Edition LE2117 is blocked via blocked_carriers t-mobile and blocked_project_ids LE2117; variant 2 guide directs T-Mobile users to OnePlus Support unlock flow (https://wiki.lineageos.org/devices/lemonade/install/variant2/). OnePlus support article op588 states T-Mobile Edition requires SIM unlock and an OEM unlock-token application, with the token emailed within 7 days; the unlock-token page says the process may take 1-2 weeks (https://www.oneplus.com/support/answer/detail/op588 and https://www.oneplus.com/us/unlock_token?type=2; both rendered as JavaScript shells to direct HTTP on 2026-12-20, content verified via the official OnePlus search index per ADR 0012). Official OnePlus 9 technical specs checked at https://www.oneplus.com/global/support/spec/oneplus-9. Official LineageOS 24.0 20261214 zip and partition SHA-256/byte sizes from https://download.lineageos.org/api/v2/devices/lemonade/builds. No stock_restore entry because no verified primary-source stock fastboot hash was fetched; no copy-partitions or vendor flash-script hashes invented."
+  }
+}

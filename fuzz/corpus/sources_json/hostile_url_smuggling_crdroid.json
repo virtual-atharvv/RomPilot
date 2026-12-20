@@ -1,0 +1,39 @@
+{
+  "response": [
+    {
+      "filename": "at.zip",
+      "download": "https://sourceforge.net@evil.example/a.zip",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 10,
+      "version": "1"
+    },
+    {
+      "filename": "backslash.zip",
+      "download": "https://evil.example\\@sourceforge.net/b.zip",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 10,
+      "version": "1"
+    },
+    {
+      "filename": "port.zip",
+      "download": "https://sourceforge.net:8443/c.zip",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 10,
+      "version": "1"
+    },
+    {
+      "filename": "path-sneak.zip",
+      "download": "https://evil.example/?u=https://sourceforge.net/d.zip",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 10,
+      "version": "1"
+    },
+    {
+      "filename": "scrape.zip",
+      "download": "https://t.me/s/evil/1",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 10,
+      "version": "1"
+    }
+  ]
+}

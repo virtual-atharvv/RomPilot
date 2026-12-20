@@ -1,0 +1,2 @@
+requireboard=bluejay
+require version-bootloader=bluejay-1.2

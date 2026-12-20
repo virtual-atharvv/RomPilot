@@ -1,0 +1,10 @@
+# crafted payload_properties edges
+FILE_HASH=
+FILE_SIZE=999999999999999999999999999999999999999999999999
+METADATA_HASH=!!!!not-base64!!!!
+=missing_key
+DUPLICATE=1
+DUPLICATE=2
+POWERWASH=maybe
+line_without_equals
+====

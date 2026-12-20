@@ -2944,6 +2944,8 @@ mod tests {
             "cupid.json",
             "panther.json",
             "shiba.json",
+            "lynx.json",
+            "lemonade.json",
         ] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../registry/recipes")
