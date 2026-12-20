@@ -165,10 +165,24 @@ Google की Android SDK शर्तों (§3.4) के अनुसार �
 
 ### Windows OEM USB और फ़ास्टबूट ड्राइवर
 - **लक्षण:** Windows पर `ADB Devices` या **Inspect USB Bootloader (Read-Only)** में फ़ोन नहीं दिखता।
-- **कारण:** RomPilot कभी चुपचाप ड्राइवर इंस्टॉल नहीं करता।
-- **समाधान:**
-  1. अपने फ़ोन निर्माता की आधिकारिक समर्थन (support) वेबसाइट से आधिकारिक USB ड्राइवर डाउनलोड करके इंस्टॉल करें (Pixel के लिए Google USB Driver, Motorola Device Manager / USB Drivers, OnePlus USB Drivers, Xiaomi USB Drivers, Samsung Android USB Driver आदि)।
-  2. फ़ोन को चालू हालत में और Fastboot मोड में जोड़कर Windows **Device Manager** खोलें और **Other devices** / **Android Device** में पीले चेतावनी चिह्न (`Android ADB Interface` या `Android Bootloader Interface`) की जाँच करें। **Windows Update -> Optional updates -> Driver updates** भी देखें।
+- **कारण:** RomPilot कभी भी USB/कर्नेल ड्राइवर बंडल, डाउनलोड या चुपचाप इंस्टॉल नहीं करता, और Windows driver signature enforcement बंद करने के लिए नहीं कहता। केवल फ़ोन निर्माता की **आधिकारिक ड्राइवर** इंस्टॉल करें; तीसरी-पार्टी द्वारा repackaged ड्राइवर पैक या "all-in-one" ड्राइवर साइटों का उपयोग न करें।
+- **समाधान — Device Manager में दोनों USB स्थितियाँ जाँचें:**
+  1. सत्यापित USB डेटा केबल से फ़ोन जोड़ें। **Device Manager** खोलें (**Start** बटन पर right-click → **Device Manager**, या `Win+X` → **Device Manager**) और **Android Device**, **Portable Devices** तथा **Other devices** फैलाएँ।
+  2. **ADB स्थिति (फ़ोन Android में बूट, Developer options → USB debugging चालू और authorised):** स्वस्थ कनेक्शन पर पीला चेतावनी त्रिकोण नहीं होता और आमतौर पर **Android Composite ADB Interface** या **Android ADB Interface** दिखता है। उस पर right-click → **Properties** और पुष्टि करें कि डिवाइस स्थिति ठीक से काम कर रही है। यदि इसके बजाय **Other devices** में सामान्य **Android** डिवाइस पीले त्रिकोण के साथ दिखे — या `ADB Devices` फिर भी खाली हो — तो नीचे दिया आधिकारिक ड्राइवर इंस्टॉल करें। यदि `adb devices` में `unauthorized` दिखे, तो अगला अनुभाग देखें।
+  3. **Bootloader / Fastboot स्थिति (फ़ोन Fastboot/bootloader मोड में बूट और USB से जुड़ा):** स्वस्थ कनेक्शन आमतौर पर बिना चेतावनी त्रिकोण के **Android Bootloader Interface** दिखाता है। यदि **Inspect USB Bootloader (Read-Only)** फिर भी फ़ोन नहीं पहचानता, तो **Other devices** में पीले त्रिकोण वाला अज्ञात/Android डिवाइस जाँचें और आधिकारिक ड्राइवर इंस्टॉल करें। दोनों स्थितियाँ जाँचें क्योंकि Windows ADB और Fastboot के लिए अलग ड्राइवर इस्तेमाल कर सकता है।
+  4. डाउनलोड किया ड्राइवर इंस्टॉल करने के लिए चिह्नित डिवाइस पर right-click → **Update driver** → **Browse my computer for drivers** और एक्सट्रैक्ट किया हुआ आधिकारिक ड्राइवर फ़ोल्डर चुनें (या निर्माता के निर्देशानुसार उसका installer चलाएँ)। फ़ोन जोड़ने के बाद **Windows Update → View optional updates → Driver updates** भी देखें। फ़ोन दोबारा जोड़ें और पुष्टि करें कि पीला त्रिकोण नहीं है।
+
+**आधिकारिक विक्रेता ड्राइवर स्रोत:**
+
+| ब्रांड | आधिकारिक स्रोत | नोट्स |
+|---|---|---|
+| Google Pixel | [Google USB Driver](https://developer.android.com/studio/run/win-usb) | manual **Browse my computer for drivers** के लिए ZIP डाउनलोड और unzip करें, या Android Studio के SDK Manager से **Google USB Driver** इंस्टॉल करें। Device Manager में ADB सामान्यतः **Android Composite ADB Interface** और Fastboot **Android Bootloader Interface** दिखाता है। |
+| Motorola | [Motorola USB Drivers / Device Manager](https://en-us.support.motorola.com/app/usb-drivers) | Motorola का आधिकारिक Windows ड्राइवर डाउनलोड करें। Driver version के अनुसार Device Manager नाम बदल सकते हैं, पर ADB और Fastboot दोनों बिना पीले त्रिकोण के दिखने चाहिए (अक्सर **Android Composite ADB Interface** या **Android Bootloader Interface**)। |
+| OnePlus | [OnePlus USB connection & driver support](https://www.oneplus.com/support/answer/detail/op630) | फ़ोन को **File Transfer** पर रखने पर आधिकारिक OnePlus ड्राइवर installer File Explorer में virtual CD drive की तरह दिख सकता है। Support पृष्ठ पर उपलब्ध होने पर OnePlus के manual driver निर्देशों का लिंक भी है। |
+| Xiaomi | [Xiaomi Boot Loader Lock FAQ](https://www.mi.com/global/support/faq/details/KA-07238) और [Mi Unlock tool](https://en.miui.com/unlock/) | Xiaomi का FAQ कहता है कि यदि Windows फ़ोन नहीं देख पाता तो आधिकारिक Mi Unlock tool का driver module खोलें (top-right menu → **Drivers**)। ड्राइवर इंस्टॉल करने के लिए bootloader अनलॉक करना ज़रूरी नहीं है; केवल read-only स्कैन के लिए अनलॉक न करें। |
+| Samsung | [Samsung Android USB Driver for Windows](https://developer.samsung.com/android-usb-driver) | Samsung का आधिकारिक ड्राइवर इंस्टॉल करें। ADB सामान्यतः **Samsung Android ADB Interface** या **Android ADB Interface** दिखाता है। Galaxy फ़ोन Fastboot के बजाय Download mode/Odin का उपयोग करते हैं, और RomPilot Odin या Download mode से फ़्लैश नहीं करता। |
+
+**यदि फ़ोन फिर भी न दिखे:** **Developer options → USB debugging** दोबारा जाँचें, USB notification को **File Transfer** पर सेट करें, सत्यापित डेटा केबल के साथ PC के पीछे/मुख्य USB पोर्ट का प्रयास करें, और हब से बचें। ड्राइवर इंस्टॉल करने के बाद फ़ोन दोबारा जोड़ें और ज़रूरत पड़ने पर `adb` रीस्टार्ट करें; driver signature enforcement बंद न करें और अज्ञात ड्राइवर पैक इंस्टॉल न करें।
 
 ### `unauthorized` या `authorizing`
 - **लक्षण:** डिवाइस की स्थिति `unauthorized` या `authorizing` दिखती है।
