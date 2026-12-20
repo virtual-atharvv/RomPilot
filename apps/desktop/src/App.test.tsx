@@ -144,7 +144,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: 'RomPilot' })).toBeInTheDocument();
-    expect(screen.getByText('v0.0.1 Pre-Alpha')).toBeInTheDocument();
+    expect(screen.getByText('v0.0.1 Preview')).toBeInTheDocument();
     expect(screen.getByText('Flashing Not Implemented Yet')).toBeInTheDocument();
     expect(
       screen.getByText(/Read-only USB cable & Wi-Fi discovery work today; flashing does not/i),

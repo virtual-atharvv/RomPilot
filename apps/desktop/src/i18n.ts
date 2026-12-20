@@ -285,7 +285,7 @@ export interface TranslationDictionary {
 export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
   en: {
     appSubtitle:
-      'v0.0.1 Pre-Alpha — Read-Only Phone Scout (USB Cable & Wi-Fi ADB Discovery, Fastboot Probe & SHA-256 Checks)',
+      'v0.0.1 Preview — Read-Only Phone Scout (USB Cable & Wi-Fi ADB Discovery, Fastboot Probe & SHA-256 Checks)',
     languageLabel: 'Language / भाषा:',
     languageEnglish: 'English',
     languageHindi: 'हिन्दी',
@@ -485,7 +485,7 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'Privacy & Full-Access Warning (L1): An unverified custom ROM has full access to everything on this phone (photos, messages, accounts, and keys). Proceed in Expert Lane ONLY with an already-unlocked bootloader, verified S4 stock restore on disk, and typed confirmation.',
     platformToolsShowDetailsButton: 'Show Paths & SHA-256',
     platformToolsHideDetailsButton: 'Hide Paths',
-    topbarPreAlphaBadge: 'v0.0.1 Pre-Alpha',
+    topbarPreAlphaBadge: 'v0.0.1 Preview',
     topbarProbeBadge: 'Read-Only USB / Wi-Fi ADB & Fastboot Probe',
     topbarFlashDisabledBadge: 'Flashing Not Implemented Yet',
     topbarFlashTestBadge: 'Test Flash Build (test-flash)',
@@ -612,7 +612,7 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
   },
   hi: {
     appSubtitle:
-      'v0.0.1 प्री-अल्फ़ा — रीड-ऑनली फ़ोन स्काउट (USB केबल व Wi-Fi ADB जांच, फ़ास्टबूट प्रोब और SHA-256 सत्यापन)',
+      'v0.0.1 प्रीव्यू — रीड-ऑनली फ़ोन स्काउट (USB केबल व Wi-Fi ADB जांच, फ़ास्टबूट प्रोब और SHA-256 सत्यापन)',
     languageLabel: 'Language / भाषा:',
     languageEnglish: 'English',
     languageHindi: 'हिन्दी',
@@ -811,7 +811,7 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'गोपनीयता चेतावनी (L1): असत्यापित कस्टम ROM के पास पूरे फ़ोन की पहुँच होती है और वह फ़ोन का सारा डेटा (फ़ोटो, संदेश, खाते, कुंजियाँ) पढ़ सकता है। केवल पहले से अनलॉक बूटलोडर, सत्यापित स्टॉक बैकअप (S4) और टाइप पुष्टि के बाद ही आगे बढ़ें।',
     platformToolsShowDetailsButton: 'पथ और SHA-256 दिखाएँ',
     platformToolsHideDetailsButton: 'पथ छिपाएँ',
-    topbarPreAlphaBadge: 'v0.0.1 प्री-अल्फ़ा',
+    topbarPreAlphaBadge: 'v0.0.1 प्रीव्यू',
     topbarProbeBadge: 'रीड-ऑनली USB / Wi-Fi ADB व फ़ास्टबूट जांच',
     topbarFlashDisabledBadge: 'फ़्लैशिंग अभी बंद है',
     topbarFlashTestBadge: 'टेस्ट फ़्लैश बिल्ड (test-flash)',
@@ -938,7 +938,7 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     fleetSuiteFourButton: 'पूर्ण 4-परिवार फ़्लीट सूट चलाएँ',
   },
   es: {
-    appSubtitle: 'v0.0.1 Pre-Alpha — Explorador de teléfono de solo lectura (descubrimiento por cable USB y Wi-Fi ADB, sonda Fastboot y comprobaciones SHA-256)',
+    appSubtitle: 'v0.0.1 Vista previa — Explorador de teléfono de solo lectura (descubrimiento por cable USB y Wi-Fi ADB, sonda Fastboot y comprobaciones SHA-256)',
     languageLabel: 'Idioma / Language:',
     languageEnglish: 'English',
     languageHindi: 'हिन्दी',
@@ -1106,7 +1106,7 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5ExpertPrivacyWarning: 'Advertencia de privacidad y acceso total (L1): una ROM personalizada no verificada tiene acceso completo a todo en este teléfono (fotos, mensajes, cuentas y claves). Procede en la vía experta SOLO con un gestor de arranque ya desbloqueado, la restauración de stock S4 verificada en disco y confirmación escrita.',
     platformToolsShowDetailsButton: 'Mostrar rutas y SHA-256',
     platformToolsHideDetailsButton: 'Ocultar rutas',
-    topbarPreAlphaBadge: 'v0.0.1 Pre-Alpha',
+    topbarPreAlphaBadge: 'v0.0.1 Vista previa',
     topbarProbeBadge: 'Sonda USB / Wi-Fi ADB y Fastboot de solo lectura',
     topbarFlashDisabledBadge: 'Flasheo aún no implementado',
     topbarFlashTestBadge: 'Compilación de flasheo de prueba (test-flash)',
