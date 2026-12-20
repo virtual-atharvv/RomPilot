@@ -31,8 +31,10 @@ image and anti-rollback data recorded.
 | `bluejay` | Pixel 6a | LineageOS 24.0 | Pixel |
 | `panther` | Pixel 7 | crDroid 13.1 | Pixel |
 | `shiba` | Pixel 8 | /e/OS 4.5.2 | Pixel |
+| `lynx` | Pixel 7a | LineageOS 24.0 | Pixel |
 | `dubai` | Motorola (XT2203-1) | LineageOS 24.0 | Motorola |
 | `kebab` | OnePlus 8T family | LineageOS 24.0 | OnePlus (global) |
+| `lemonade` | OnePlus 9 family (LE2110/11/13/15; LE2117 excluded) | LineageOS 24.0 | OnePlus (global) |
 | `cupid` | Xiaomi 12 (2201123C/G) | LineageOS 24.0 | Xiaomi (approval-gated) |
 
 Drafts live in [`registry/recipes/`](../../registry/recipes/README.md) with per-fact

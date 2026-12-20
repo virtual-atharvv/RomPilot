@@ -23,7 +23,7 @@ read-only Scout scan, reports the compatibility verdict with evidence, and lets 
 ROM or image files offline with four trust tiers (`L3` verified … `L0` refused). It does not
 promise flashing: the current `v0.0.1` Preview is read-only, default and Nightly builds
 compile out all device-write commands (`real_flash_enabled: false`), and no physical phone has
-been flashed by the project. Registry recipes are unsigned experimental drafts (`6` exist)
+been flashed by the project. Registry recipes are unsigned experimental drafts (`8` exist)
 awaiting the maintainer's offline key ceremony and hardware attestation. The UI is
 available in English, Hindi and Spanish.
 
@@ -38,7 +38,7 @@ available in English, Hindi and Spanish.
 | Write capability | **None** in default/Nightly builds (`real_flash_enabled: false`) | build config |
 | Physical phones flashed | **0** | `docs/BUILD_README.md` |
 | Physical devices scanned (read-only) | **2 of 10** (`RMX5030`, `SM-T225`/`gta7lite`) on Linux | `mind.md` |
-| Registry recipes | `6` **unsigned** `experimental: true` drafts (`bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`) | `registry/recipes/` |
+| Registry recipes | `8` **unsigned** `experimental: true` drafts (`bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade`) | `registry/recipes/` |
 | Brand unlock-policy records | `5` | `registry/brands/` |
 | Languages | English, हिन्दी (Hindi), Español | `apps/desktop/src/i18n.ts` (279 keys ×3) |
 | Platforms | Windows, Linux, macOS desktop (Tauri 2); Android Scout app source (`CanIFlash`) | repo |
