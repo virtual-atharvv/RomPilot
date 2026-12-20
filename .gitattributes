@@ -1,0 +1,4 @@
+# Keep text fuzz seeds byte-identical across platforms so CRLF checkout never
+# alters corpus inputs or regression assertions.
+fuzz/corpus/**/*.txt text eol=lf
+fuzz/corpus/**/*.json text eol=lf
