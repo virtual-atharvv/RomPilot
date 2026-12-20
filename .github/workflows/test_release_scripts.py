@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Standard-library tests for RomPilot release-note generation & layout helpers."""
+"""Standard-library tests for RomPilot release-notes and Telegram CI scripts."""
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
+import os
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 
 WORKFLOWS_DIR = Path(__file__).resolve().parent
 
@@ -23,6 +28,7 @@ def load_module(name: str, filename: str):
 
 
 gen = load_module("generate_release_notes", "generate_release_notes.py")
+notify = load_module("notify_telegram", "notify_telegram.py")
 
 
 class ReleaseNotesScriptTests(unittest.TestCase):
@@ -286,6 +292,478 @@ class ReleaseNotesScriptTests(unittest.TestCase):
         self.assertNotIn("pull/40", cleaned)
         self.assertNotIn("## New Contributors", cleaned)
         self.assertNotIn("### Docs, CI and maintenance", cleaned)
+
+    def test_release_header_renders_prerelease_stable_and_nightly_banners(self) -> None:
+        ctx = {
+            "app_name": "RomPilot",
+            "app_version": "0.0.1",
+            "recipe_count": 8,
+            "brand_policy_count": 5,
+            "attested_recipes": 0,
+            "tested_units": 0,
+            "schema_families": ["pixel", "motorola"],
+        }
+        prerelease = gen.format_release_header(
+            ctx=ctx,
+            target_tag="v0.1.0-beta.1",
+            git_target_ref="origin/main",
+            target_sha="abcdef1234567",
+            previous_tag="v0.0.9",
+            release_name="RomPilot v0.1.0-beta.1",
+            is_prerelease=True,
+        )
+        self.assertIn("> [!NOTE]", prerelease)
+        self.assertIn("**Pre-release (`v0.1.0-beta.1`):**", prerelease)
+        self.assertIn(
+            "Physical hardware testing & external security review remain pending.",
+            prerelease,
+        )
+        self.assertIn("**Commit:** `origin/main` (`abcdef1`)", prerelease)
+        self.assertNotIn("**Release `", prerelease)
+
+        stable = gen.format_release_header(
+            ctx=ctx,
+            target_tag="v0.1.0",
+            git_target_ref="origin/main",
+            target_sha="abcdef1234567",
+            previous_tag="v0.0.9",
+            release_name="RomPilot v0.1.0",
+            is_prerelease=False,
+        )
+        self.assertIn("> [!NOTE]", stable)
+        self.assertIn("**Release `v0.1.0`:**", stable)
+        self.assertIn(
+            "Verify installer digests & build provenance before flashing any device.",
+            stable,
+        )
+        self.assertNotIn("Pre-release (`v0.1.0`)", stable)
+
+        nightly = gen.format_release_header(
+            ctx=ctx,
+            target_tag="nightly",
+            git_target_ref="nightly",
+            target_sha="abcdef1234567",
+            previous_tag="v0.1.0",
+            release_name="",
+            is_prerelease=True,
+        )
+        self.assertIn("> [!WARNING]", nightly)
+        self.assertIn("**Automated Nightly Pre-release (`nightly`):**", nightly)
+        self.assertIn("## RomPilot Nightly (`abcdef1`)", nightly)
+
+    def test_checksums_section_handles_missing_empty_and_malformed_sums(self) -> None:
+        missing_message = (
+            "_No `SHA256SUMS` asset was available for this release target._"
+        )
+        for value in (None, "", "  \n\t\n"):
+            with self.subTest(value=value):
+                section = gen.format_checksums_section(value)
+                self.assertIn("### Downloads & Integrity (`SHA256SUMS`)", section)
+                self.assertIn(missing_message, section)
+                self.assertNotIn("| Platform |", section)
+
+        malformed_text = (
+            "not-a-checksum-line\n"
+            + "a" * 63
+            + "  RomPilot_0.1.0_x64-setup.exe\n"
+            + "z" * 64
+            + "  RomPilot_0.1.0_amd64.AppImage\n"
+        )
+        malformed = gen.format_checksums_section(
+            malformed_text, gh_repo="virtual-atharvv/RomPilot", target_tag="v0.1.0"
+        )
+        self.assertIn("### Downloads & Integrity (`SHA256SUMS`)", malformed)
+        self.assertIn("```text", malformed)
+        self.assertIn("not-a-checksum-line", malformed)
+        self.assertIn("RomPilot_0.1.0_x64-setup.exe", malformed)
+        self.assertIn("RomPilot_0.1.0_amd64.AppImage", malformed)
+        self.assertNotIn("| Platform |", malformed)
+        self.assertNotIn("Verify downloads", malformed)
+
+        mixed = gen.format_checksums_section(
+            "a" * 64
+            + "  RomPilot_0.1.0_amd64.AppImage\n"
+            + "malformed trailing line\n",
+            gh_repo="virtual-atharvv/RomPilot",
+            target_tag="v0.1.0",
+        )
+        self.assertIn("| Platform | Package Type | Artifact | SHA-256 |", mixed)
+        self.assertIn("| **Linux** | AppImage (`x86_64`) |", mixed)
+        self.assertIn("```text\nmalformed trailing line\n```", mixed)
+        self.assertIn(
+            "https://github.com/virtual-atharvv/RomPilot/releases/download/v0.1.0/RomPilot_0.1.0_amd64.AppImage",
+            mixed,
+        )
+
+    def test_download_release_checksums_handles_missing_asset_and_offline_failures(self) -> None:
+        repo_root = Path(".")
+        with mock.patch.object(gen, "run_cmd") as run_cmd:
+            run_cmd.side_effect = AssertionError("no gh call expected when asset is absent")
+            self.assertIsNone(
+                gen.download_release_checksums(
+                    repo_root, "virtual-atharvv/RomPilot", "v0.1.0", None
+                )
+            )
+            self.assertIsNone(
+                gen.download_release_checksums(
+                    repo_root,
+                    "virtual-atharvv/RomPilot",
+                    "v0.1.0",
+                    {"assets": [{"name": "notes.txt"}]},
+                )
+            )
+            run_cmd.assert_not_called()
+
+        failed = mock.Mock(returncode=1, stdout="", stderr="download failed")
+        with mock.patch.object(gen, "run_cmd", return_value=failed) as run_cmd:
+            self.assertIsNone(
+                gen.download_release_checksums(
+                    repo_root,
+                    "virtual-atharvv/RomPilot",
+                    "v0.1.0",
+                    {"assets": [{"name": "sha256sums"}]},
+                )
+            )
+            run_cmd.assert_called_once()
+            args = run_cmd.call_args.args[0]
+            self.assertIn("--pattern", args)
+            self.assertEqual(args[args.index("--pattern") + 1], "sha256sums")
+
+        def write_empty_file(args: list[str], cwd: Path, timeout: int = 30):
+            out_dir = Path(args[args.index("--dir") + 1])
+            (out_dir / "SHA256SUMS").write_text("", encoding="utf-8")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(gen, "run_cmd", side_effect=write_empty_file):
+            empty = gen.download_release_checksums(
+                repo_root,
+                "virtual-atharvv/RomPilot",
+                "v0.1.0",
+                {"assets": [{"name": "SHA256SUMS"}]},
+            )
+        self.assertEqual(empty, "")
+        self.assertIn(
+            "_No `SHA256SUMS` asset was available for this release target._",
+            gen.format_checksums_section(empty),
+        )
+
+    def test_fallback_changelog_groups_commits_without_github_prs(self) -> None:
+        commits = [
+            {
+                "sha": "1" * 40,
+                "short_sha": "1111111",
+                "author": "Alice Dev",
+                "subject": "fix(executor): verify slot",
+                "body": "",
+                "files": ["crates/executor/src/lib.rs"],
+            },
+            {
+                "sha": "2" * 40,
+                "short_sha": "2222222",
+                "author": "Alice Dev",
+                "subject": "fix(safety)!: enforce consent",
+                "body": "",
+                "files": ["crates/planner/src/lib.rs"],
+            },
+            {
+                "sha": "3" * 40,
+                "short_sha": "3333333",
+                "author": "Bob Dev",
+                "subject": "feat(device): support example phone",
+                "body": "",
+                "files": ["docs/guide.md"],
+            },
+            {
+                "sha": "4" * 40,
+                "short_sha": "4444444",
+                "author": "Bob Dev",
+                "subject": "feat(ui): refresh workspace",
+                "body": "",
+                "files": ["apps/desktop/src/App.tsx"],
+            },
+            {
+                "sha": "5" * 40,
+                "short_sha": "5555555",
+                "author": "Alice Dev",
+                "subject": "fix(probe): handle empty response",
+                "body": "",
+                "files": ["crates/probe/src/lib.rs"],
+            },
+            {
+                "sha": "6" * 40,
+                "short_sha": "6666666",
+                "author": "Bob Dev",
+                "subject": "docs: update guides",
+                "body": "",
+                "files": ["README.md"],
+            },
+            {
+                "sha": "7" * 40,
+                "short_sha": "7777777",
+                "author": "Bob Dev",
+                "subject": "chore!: drop legacy config",
+                "body": "",
+                "files": ["README.md"],
+            },
+            {
+                "sha": "8" * 40,
+                "short_sha": "8888888",
+                "author": "Alice Dev",
+                "subject": "Random untagged change",
+                "body": "",
+                "files": ["tmp.txt"],
+            },
+        ]
+        with mock.patch.object(
+            gen, "run_cmd", side_effect=AssertionError("no live network/git calls")
+        ) as run_cmd:
+            body = gen.format_fallback_changelog(
+                repo_root=Path("."),
+                commits=commits,
+                total_count=len(commits),
+                truncated=False,
+                gh_repo="virtual-atharvv/RomPilot",
+                target_tag="v0.2.0",
+                git_target_ref="HEAD",
+                previous_tag="v0.1.0",
+            )
+            run_cmd.assert_not_called()
+
+        self.assertIn("## What's Changed", body)
+        self.assertIn(
+            "Generated from git commit history via Conventional Commits fallback",
+            body,
+        )
+        headings = [
+            "### ⚠️ Safety-critical changes",
+            "### Breaking changes",
+            "### Device support",
+            "### Features",
+            "### Bug fixes",
+            "### Docs, CI and maintenance",
+            "### Other",
+        ]
+        positions = [body.index(heading) for heading in headings]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("- fix(executor): verify slot (`1111111`)", body)
+        self.assertIn(
+            "- **[BREAKING]** fix(safety)!: enforce consent (`2222222`)", body
+        )
+        self.assertIn("- chore!: drop legacy config (`7777777`)", body)
+        self.assertIn("**Full Changelog**: https://github.com/virtual-atharvv/RomPilot/compare/v0.1.0...v0.2.0", body)
+        self.assertNotIn("Pull Request", body)
+
+        truncated_body = gen.format_fallback_changelog(
+            repo_root=Path("."),
+            commits=commits[:2],
+            total_count=12,
+            truncated=True,
+            gh_repo="",
+            target_tag="HEAD",
+            git_target_ref="HEAD",
+            previous_tag=None,
+        )
+        self.assertIn(
+            "_Showing latest 2 of 12 non-merge commits._", truncated_body
+        )
+        empty_body = gen.format_fallback_changelog(
+            repo_root=Path("."),
+            commits=[],
+            total_count=0,
+            truncated=False,
+            gh_repo="",
+            target_tag="HEAD",
+            git_target_ref="HEAD",
+            previous_tag=None,
+        )
+        self.assertIn("_No non-merge commits found in this range._", empty_body)
+
+    def test_commit_only_contributors_and_highlights_group_without_network(self) -> None:
+        fallback_commits = [
+            {
+                "short_sha": "aaaaaaa",
+                "author": "Alice Dev",
+                "subject": "feat(scout): add probe screen",
+            },
+            {
+                "short_sha": "bbbbbbb",
+                "author": "Alice Dev",
+                "subject": "docs: clarify install notes",
+            },
+            {
+                "short_sha": "ccccccc",
+                "author": "Bob Dev",
+                "subject": "fix(executor): guard slot",
+            },
+        ]
+        with mock.patch.object(
+            gen, "run_cmd", side_effect=AssertionError("no live network/git calls")
+        ) as run_cmd:
+            contributors = gen.format_pr_highlights_and_contributors(
+                prs_in_range=[],
+                prior_prs=[],
+                fallback_commits=fallback_commits,
+                gh_repo="virtual-atharvv/RomPilot",
+                release_label="RomPilot v0.2.0",
+            )
+            highlights = gen.format_highlights_section(
+                prs_in_range=[],
+                fallback_commits=fallback_commits,
+                release_label="RomPilot v0.2.0",
+            )
+            run_cmd.assert_not_called()
+
+        self.assertIn("## ❤️ Contributors", contributors)
+        self.assertIn(
+            "- **Alice Dev** — 2 commit(s) (`aaaaaaa`, `bbbbbbb`).", contributors
+        )
+        self.assertIn("- **Bob Dev** — 1 commit(s) (`ccccccc`).", contributors)
+        self.assertNotIn("@", contributors)
+        self.assertNotIn("Pull Request Highlights", contributors)
+        self.assertNotIn("New Contributors", contributors)
+        self.assertNotIn("https://github.com", contributors)
+
+        self.assertIn("**RomPilot v0.2.0** brings **3 commits** across **2 contributors**", highlights)
+        self.assertIn("## ✨ Highlights", highlights)
+        self.assertIn("### 🛡️ Safety, Signing & Trust Architecture", highlights)
+        self.assertIn("- **executor:** Guard slot (`ccccccc`)", highlights)
+        self.assertIn("- **scout:** Add probe screen (`aaaaaaa`)", highlights)
+        self.assertIn("- Clarify install notes (`bbbbbbb`)", highlights)
+        self.assertIn("### 🔍 Device Discovery, Transport & Android Scout", highlights)
+        self.assertIn("### 🧱 Build, Release Tooling & Documentation", highlights)
+        self.assertNotIn("Pull Request", highlights)
+
+
+class NotifyTelegramRedactionTests(unittest.TestCase):
+    TOKEN = "123456789:AAH-super-secret-telegram-token_xyz"
+
+    def _run_notify(
+        self,
+        args: list[str],
+        side_effect: BaseException,
+    ) -> tuple[int, str, str, mock.Mock]:
+        env = {
+            "BOT_TOKEN": self.TOKEN,
+            "TELEGRAM_BOT_TOKEN": self.TOKEN,
+            "CHAT_ID": "-100123456",
+            "TOPIC_ID": "",
+        }
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env, clear=False),
+            mock.patch.object(sys, "argv", ["notify_telegram.py", *args]),
+            mock.patch.object(notify, "build_message", return_value="status"),
+            mock.patch.object(
+                notify.urllib.request, "urlopen", side_effect=side_effect
+            ) as urlopen_mock,
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            exit_code = notify.main()
+        return exit_code, stdout.getvalue(), stderr.getvalue(), urlopen_mock
+
+    def _assert_secret_redacted(
+        self, exit_code: int, stdout: str, stderr: str, urlopen_mock: mock.Mock
+    ) -> str:
+        combined = stdout + stderr
+        self.assertEqual(exit_code, 1)
+        urlopen_mock.assert_called_once()
+        self.assertNotIn(self.TOKEN, combined)
+        self.assertNotIn(self.TOKEN, stdout)
+        self.assertNotIn(self.TOKEN, stderr)
+        self.assertIn("[REDACTED]", combined)
+        return combined
+
+    def test_redact_secret_helper_removes_embedded_token(self) -> None:
+        formatted = notify.redact_secret(
+            f"Telegram HTTP 401 for https://api.telegram.org/bot{self.TOKEN}/sendMessage",
+            self.TOKEN,
+        )
+        self.assertNotIn(self.TOKEN, formatted)
+        self.assertIn("[REDACTED]", formatted)
+        self.assertEqual(notify.redact_secret("plain text", ""), "plain text")
+
+    def test_send_message_http_failure_redacts_token_from_url_and_body(self) -> None:
+        request_url = f"https://api.telegram.org/bot{self.TOKEN}/sendMessage"
+        error = urllib.error.HTTPError(
+            request_url,
+            401,
+            "Unauthorized",
+            {},
+            io.BytesIO(f"rejected token={self.TOKEN}".encode()),
+        )
+        exit_code, stdout, stderr, urlopen_mock = self._run_notify([], error)
+        combined = self._assert_secret_redacted(exit_code, stdout, stderr, urlopen_mock)
+        self.assertIn("Telegram rejected the message: HTTP 401", combined)
+        self.assertIn("rejected token=[REDACTED]", combined)
+
+    def test_send_message_network_failures_redact_token(self) -> None:
+        cases = [
+            (
+                "urlerror",
+                urllib.error.URLError(
+                    f"connection refused for https://api.telegram.org/bot{self.TOKEN}/sendMessage"
+                ),
+                "Could not reach Telegram:",
+            ),
+            (
+                "oserror",
+                TimeoutError(
+                    f"timed out calling https://api.telegram.org/bot{self.TOKEN}/sendMessage"
+                ),
+                "Network error sending Telegram message:",
+            ),
+        ]
+        for label, error, expected_prefix in cases:
+            with self.subTest(failure=label):
+                exit_code, stdout, stderr, urlopen_mock = self._run_notify([], error)
+                combined = self._assert_secret_redacted(
+                    exit_code, stdout, stderr, urlopen_mock
+                )
+                self.assertIn(expected_prefix, combined)
+
+    def test_document_upload_failures_redact_token_for_http_and_network_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp) / "RELEASE_NOTES.md"
+            doc.write_text("# Release\n", encoding="utf-8")
+            request_url = f"https://api.telegram.org/bot{self.TOKEN}/sendDocument"
+            cases = [
+                (
+                    "http",
+                    urllib.error.HTTPError(
+                        request_url,
+                        403,
+                        "Forbidden",
+                        {},
+                        io.BytesIO(f"document refused for token {self.TOKEN}".encode()),
+                    ),
+                    "Telegram upload rejected for RELEASE_NOTES.md: HTTP 403",
+                ),
+                (
+                    "urlerror",
+                    urllib.error.URLError(
+                        f"DNS error for https://api.telegram.org/bot{self.TOKEN}/sendDocument"
+                    ),
+                    "Could not reach Telegram for RELEASE_NOTES.md:",
+                ),
+                (
+                    "oserror",
+                    ConnectionResetError(
+                        f"reset while uploading with token={self.TOKEN}"
+                    ),
+                    "Network error uploading RELEASE_NOTES.md to Telegram:",
+                ),
+            ]
+            for label, error, expected_prefix in cases:
+                with self.subTest(failure=label):
+                    exit_code, stdout, stderr, urlopen_mock = self._run_notify(
+                        ["--document-dir", tmp], error
+                    )
+                    combined = self._assert_secret_redacted(
+                        exit_code, stdout, stderr, urlopen_mock
+                    )
+                    self.assertIn(expected_prefix, combined)
 
 
 if __name__ == "__main__":
