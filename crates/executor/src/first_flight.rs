@@ -6,7 +6,7 @@ use crate::{
     format_vault_error_without_host_paths, record_phase, ExecutionJournal, ExecutorError,
     JournalContext, StepPhase,
 };
-use inspect::{InspectionReport, TrustLevel};
+use inspect::{ArtifactKind, InspectionReport, TrustLevel};
 use planner::EXPERT_LANE_CONFIRMATION_PHRASE;
 use probe::{
     discover_devices, discover_fastboot_devices, extract_motorola_unlock_data,
@@ -360,6 +360,14 @@ impl fmt::Debug for FirstFlightConfig {
 
 /// Validates ADR `D-011` / amended S3: guided installs may ONLY use `L3Verified` or `L2SourceMatched`.
 pub fn validate_guided_inspection_gate(report: &InspectionReport) -> Result<(), String> {
+    // GSI defense-in-depth (ADR 0016): generic system images are experimental and never
+    // guided-installable, independent of the trust cap applied at inspection time.
+    if report.artifact_kind == ArtifactKind::GsiZip {
+        return Err(
+            "Generic system image (GSI) cannot enter guided install: experimental, never guided (R4, ADR 0016)."
+                .to_string(),
+        );
+    }
     if report.may_flash_guided
         && matches!(
             report.trust_level,
@@ -385,6 +393,14 @@ pub fn validate_expert_lane_prerequisites(
     typed_confirmation: &str,
     requested_partitions: &[String],
 ) -> Result<(), String> {
+    // GSI defense-in-depth (ADR 0016): no GSI flash path exists yet; refuse explicitly even
+    // though inspect caps GSIs at L1, so a future trust/hash change cannot silently enable it.
+    if report.artifact_kind == ArtifactKind::GsiZip {
+        return Err(
+            "Expert lane refuses generic system images (GSI): detection-only until the ADR 0016 flash path passes M5 hardware gates."
+                .to_string(),
+        );
+    }
     if report.trust_level != TrustLevel::L1FitsUnknownOrigin {
         return Err(format!(
             "Expert lane requires TrustLevel::L1FitsUnknownOrigin (got '{}').",
@@ -3006,6 +3022,24 @@ mod tests {
             &["boot".to_string()],
         )
         .is_ok());
+
+        // ADR 0016 defense-in-depth: a GSI report must be refused by BOTH lanes even when
+        // every other expert prerequisite (unlocked, phrase, stock, safe partition) holds.
+        let mut gsi_report = l1_report.clone();
+        gsi_report.artifact_kind = inspect::ArtifactKind::GsiZip;
+        let guided_err = super::validate_guided_inspection_gate(&gsi_report)
+            .expect_err("GSI must never enter guided install");
+        assert!(guided_err.contains("GSI"), "{guided_err}");
+        let expert_err = super::validate_expert_lane_prerequisites(
+            &moto_profile,
+            &stock_dir,
+            &moto_stock_spec,
+            &gsi_report,
+            planner::EXPERT_LANE_CONFIRMATION_PHRASE,
+            &["boot".to_string()],
+        )
+        .expect_err("GSI must be refused by the expert lane until ADR 0016 M5 gates pass");
+        assert!(expert_err.contains("GSI"), "{expert_err}");
 
         let _ = fs::remove_dir_all(&dir);
     }
