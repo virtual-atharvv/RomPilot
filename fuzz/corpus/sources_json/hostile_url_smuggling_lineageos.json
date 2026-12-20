@@ -1,0 +1,17 @@
+[
+  {
+    "date": "2026-12-20",
+    "datetime": 1797000000,
+    "version": "24.0",
+    "files": [
+      {
+        "filename": "lineage-24.0-20261220-nightly-bluejay-signed.zip",
+        "url": "https://download.lineageos.org:444/evil.zip",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "size": 10,
+        "os_sdk_level": 36,
+        "type": "nightly"
+      }
+    ]
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "response": [
+    {
+      "filename": "huge.zip",
+      "url": "https://download.lineageos.org/huge.zip",
+      "download": "https://sourceforge.net/projects/x/files/huge.zip/download",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 1000000000000000000000000000000000000000000000000000000000000,
+      "timestamp": 1000000000000000000000000000000000000000000000000000000000000,
+      "version": "1",
+      "os_sdk_level": 1000000000000000000000000000000,
+      "buildtype": "Official"
+    }
+  ]
+}
