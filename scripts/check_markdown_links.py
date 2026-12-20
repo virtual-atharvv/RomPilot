@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Verify local relative Markdown links and heading anchors across the repository.
+"""Verify relative Markdown links and GitHub Action SHA pins across the repository.
 
-Standard-library only. Skips `.git`, `target`, `node_modules`, and `.gravitas`.
-Ignores `http://`, `https://`, `mailto:`, and same-file `#anchor` targets.
+Standard-library only. Checks every Markdown file under the repo (skipping
+`.git`, `target`, `node_modules`, and `.gravitas`) for broken or stale
+`docs/next/` links, and validates that every third-party `uses:` reference in
+`.github/workflows/*.yml` is pinned to a 40-character commit SHA (local actions
+are allowed; container actions must use a digest). Ignores `http://`,
+`https://`, `mailto:`, and same-file `#anchor` targets.
 """
 
 from __future__ import annotations
@@ -25,6 +29,12 @@ ATX_HEADING_RE = re.compile(r"^[ ]{0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 SETEXT_UNDERLINE_RE = re.compile(r"^[ ]{0,3}(=+|-+)[ \t]*$")
 HTML_ID_RE = re.compile(r"<[A-Za-z][^>]*\b(?:id|name)\s*=\s*(['\"])([^'\"]+)\1", re.IGNORECASE)
 LINE_FRAGMENT_RE = re.compile(r"^L\d+(?:-L\d+)?$", re.IGNORECASE)
+USES_LINE_RE = re.compile(r"^[ \t]*(?:-[ \t]+)?['\"]?uses['\"]?[ \t]*:[ \t]*(?P<value>.*)$")
+BLOCK_SCALAR_RE = re.compile(
+    r"^[ \t]*(?:-[ \t]+)?(?:[A-Za-z0-9_.-]+|['\"][^'\"]+['\"])[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*(?:#.*)?$"
+)
+PINNED_ACTION_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.\-/]+@[0-9a-fA-F]{40}$")
+PINNED_DOCKER_RE = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-fA-F]{64}$")
 
 
 def iter_markdown_files(root: Path) -> list[Path]:
@@ -36,6 +46,110 @@ def iter_markdown_files(root: Path) -> list[Path]:
             if name.lower().endswith(".md"):
                 files.append(Path(dirpath) / name)
     return files
+
+
+def iter_workflow_files(root: Path) -> list[Path]:
+    """Return sorted GitHub workflow files (`.yml`/`.yaml`) under `.github/workflows`."""
+    workflows_dir = root / ".github" / "workflows"
+    if not workflows_dir.is_dir():
+        return []
+    return sorted(
+        path
+        for path in workflows_dir.iterdir()
+        if path.is_file() and path.suffix.lower() in {".yml", ".yaml"}
+    )
+
+
+def _is_stale_docs_next_path(relative_path: Path) -> bool:
+    """Return True for paths pointing into the pre-archive `docs/next/` directory."""
+    parts = relative_path.parts
+    return len(parts) >= 2 and parts[0] == "docs" and parts[1] == "next"
+
+
+def _strip_yaml_comment(raw_value: str) -> str:
+    """Strip an unquoted trailing YAML comment while preserving quoted scalars."""
+    quote = ""
+    escaped = False
+    for idx, ch in enumerate(raw_value):
+        if escaped:
+            escaped = False
+            continue
+        if quote == '"' and ch == "\\":
+            escaped = True
+            continue
+        if quote:
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (idx == 0 or raw_value[idx - 1].isspace()):
+            return raw_value[:idx].rstrip()
+    return raw_value.strip()
+
+
+def _parse_uses_value(raw_value: str) -> str:
+    """Extract a scalar action reference from a YAML `uses:` line."""
+    value = _strip_yaml_comment(raw_value).strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1].strip()
+    return value
+
+
+def check_workflow_pins(root: Path) -> tuple[list[str], int, int]:
+    """Check third-party `uses:` refs are SHA-pinned; return `(errors, files, refs)`."""
+    root_resolved = root.resolve()
+    workflow_files = iter_workflow_files(root_resolved)
+    errors: list[str] = []
+    pinned_refs = 0
+
+    for workflow_path in workflow_files:
+        rel_src = workflow_path.relative_to(root_resolved).as_posix()
+        lines = workflow_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        block_scalar_indent: int | None = None
+
+        for line_no, line in enumerate(lines, start=1):
+            if not line.strip():
+                continue
+            indent = len(line) - len(line.lstrip(" \t"))
+            if block_scalar_indent is not None:
+                if indent > block_scalar_indent:
+                    continue
+                block_scalar_indent = None
+
+            stripped = line.lstrip()
+            if stripped.startswith("#"):
+                continue
+            if BLOCK_SCALAR_RE.match(line):
+                block_scalar_indent = indent
+                continue
+
+            uses_match = USES_LINE_RE.match(line)
+            if not uses_match:
+                continue
+            value = _parse_uses_value(uses_match.group("value"))
+            if not value:
+                errors.append(f"{rel_src}:{line_no}: empty uses: value")
+                continue
+            if value.startswith("./"):
+                continue
+            if value.startswith("docker://"):
+                if PINNED_DOCKER_RE.match(value):
+                    pinned_refs += 1
+                    continue
+                errors.append(
+                    f"{rel_src}:{line_no}: container action {value!r} is not pinned by a sha256 digest"
+                )
+                continue
+            if PINNED_ACTION_RE.match(value):
+                pinned_refs += 1
+                continue
+            errors.append(
+                f"{rel_src}:{line_no}: unpinned GitHub Action reference {value!r} "
+                "(pin to a 40-character commit SHA)"
+            )
+
+    return errors, len(workflow_files), pinned_refs
 
 
 def _skip_inline_code(line: str, pos: int) -> int:
@@ -297,9 +411,16 @@ def check_markdown_links(root: Path) -> tuple[list[str], int, int]:
                     f"{rel_src}:{line_no}: link target escapes repository root: {target}"
                 )
                 continue
+            resolved_rel = resolved.relative_to(root_resolved)
+            if _is_stale_docs_next_path(resolved_rel):
+                errors.append(
+                    f"{rel_src}:{line_no}: stale unarchived docs/next link {target!r} "
+                    "(use docs/archive/next/ or current docs)"
+                )
+                continue
             if not resolved.exists():
                 errors.append(
-                    f"{rel_src}:{line_no}: broken local link {target!r} (missing {resolved.relative_to(root_resolved)})"
+                    f"{rel_src}:{line_no}: broken local link {target!r} (missing {resolved_rel})"
                 )
                 continue
 
@@ -323,7 +444,8 @@ def check_markdown_links(root: Path) -> tuple[list[str], int, int]:
 
 
 def run_self_test() -> int:
-    """Exercise valid links, broken links, #fragment handling, skipped dirs, and external URLs."""
+    """Exercise valid/invalid links and workflow `uses:` pinning fixtures."""
+    valid_sha = "3d3c42e5aac5ba805825da76410c181273ba90b1"
     with tempfile.TemporaryDirectory(prefix="rompilot-md-links-") as tmp:
         root = Path(tmp)
         (root / "docs").mkdir(parents=True)
@@ -342,7 +464,7 @@ def run_self_test() -> int:
             encoding="utf-8",
         )
         readme = root / "README.md"
-        readme.write_text(
+        valid_readme = (
             "# Sample\n\n"
             "- Valid: [Guide](docs/guide.md)\n"
             "- Code label: [`guide`](docs/guide.md)\n"
@@ -353,39 +475,117 @@ def run_self_test() -> int:
             "- Inline code ignored: `[NotALink](nonexistent.md)`\n\n"
             "```markdown\n"
             "[FencedFake](also-missing.md)\n"
-            "```\n",
-            encoding="utf-8",
+            "```\n"
         )
+        readme.write_text(valid_readme, encoding="utf-8")
 
-        exit_valid = main(["--root", str(root)])
+        workflows_dir = root / ".github" / "workflows"
+        workflows_dir.mkdir(parents=True)
+        workflow = workflows_dir / "ci.yml"
+        valid_workflow = (
+            "name: CI\n"
+            "on: push\n"
+            "jobs:\n"
+            "  test:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            f"      - uses: actions/checkout@{valid_sha} # v7.0.1\n"
+            f"      - uses: 'actions/setup-node@{valid_sha}' # quoted scalar\n"
+            "      - uses: ./.github/actions/local\n"
+            "      - name: Fake uses inside a shell block\n"
+            "        run: |\n"
+            "          echo 'uses: actions/checkout@v4'\n"
+            "      # - uses: actions/checkout@main\n"
+        )
+        workflow.write_text(valid_workflow, encoding="utf-8")
+
+        def run_without_output() -> int:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return main(["--root", str(root)])
+
+        exit_valid = run_without_output()
         if exit_valid != 0:
             print("SELF-TEST FAIL: valid fixture unexpectedly failed", file=sys.stderr)
             return 1
 
         # Broken local file link must exit non-zero.
         readme.write_text(
-            readme.read_text(encoding="utf-8") + "- Broken: [Missing](docs/nope.md)\n",
+            valid_readme + "- Broken: [Missing](docs/nope.md)\n",
             encoding="utf-8",
         )
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            exit_broken = main(["--root", str(root)])
-        if exit_broken == 0:
+        if run_without_output() == 0:
             print("SELF-TEST FAIL: broken file link unexpectedly exited 0", file=sys.stderr)
             return 1
 
         # Broken heading anchor on an existing file must exit non-zero.
         readme.write_text(
-            "- Bad Anchor: [MissingSec](docs/guide.md#no-such-heading)\n",
+            valid_readme + "- Bad Anchor: [MissingSec](docs/guide.md#no-such-heading)\n",
             encoding="utf-8",
         )
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            exit_bad_anchor = main(["--root", str(root)])
-        if exit_bad_anchor == 0:
+        if run_without_output() == 0:
             print("SELF-TEST FAIL: broken heading anchor unexpectedly exited 0", file=sys.stderr)
             return 1
 
+        # Stale docs/next link must fail even when the target file exists.
+        readme.write_text(valid_readme, encoding="utf-8")
+        stale_dir = root / "docs" / "next"
+        stale_dir.mkdir(parents=True)
+        (stale_dir / "legacy.md").write_text("# Legacy\n", encoding="utf-8")
+        readme.write_text(
+            valid_readme + "- Stale: [Legacy](docs/next/legacy.md)\n",
+            encoding="utf-8",
+        )
+        if run_without_output() == 0:
+            print(
+                "SELF-TEST FAIL: unarchived docs/next link unexpectedly exited 0",
+                file=sys.stderr,
+            )
+            return 1
+        readme.write_text(valid_readme, encoding="utf-8")
+
+        # Unpinned action refs (version tag, branch, short SHA) must exit non-zero.
+        for bad_ref in ("v4", "main", "3d3c42e"):
+            workflow.write_text(
+                valid_workflow.replace(f"actions/checkout@{valid_sha}", f"actions/checkout@{bad_ref}"),
+                encoding="utf-8",
+            )
+            if run_without_output() == 0:
+                print(
+                    f"SELF-TEST FAIL: unpinned action ref @{bad_ref} unexpectedly exited 0",
+                    file=sys.stderr,
+                )
+                return 1
+        workflow.write_text(valid_workflow, encoding="utf-8")
+
+        # Container actions without a digest must fail; digest-pinned refs pass.
+        workflow.write_text(
+            "jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+            "      - uses: docker://alpine:3.18\n",
+            encoding="utf-8",
+        )
+        if run_without_output() == 0:
+            print(
+                "SELF-TEST FAIL: unpinned container action unexpectedly exited 0",
+                file=sys.stderr,
+            )
+            return 1
+        workflow.write_text(
+            "jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+            "      - uses: docker://alpine@sha256:"
+            + "0" * 64
+            + "\n",
+            encoding="utf-8",
+        )
+        if run_without_output() != 0:
+            print(
+                "SELF-TEST FAIL: digest-pinned container action unexpectedly failed",
+                file=sys.stderr,
+            )
+            return 1
+
     print(
-        "SELF-TEST PASS: check_markdown_links.py verified valid links, #fragment anchors, skipped dirs, external URLs, and non-zero failure on broken links."
+        "SELF-TEST PASS: check_markdown_links.py verified valid links, #fragment anchors, "
+        "skipped dirs, external URLs, stale docs/next rejection, and workflow uses: SHA pinning."
     )
     return 0
 
@@ -393,7 +593,7 @@ def run_self_test() -> int:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     default_root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(
-        description="Verify local relative Markdown links across the repository."
+        description="Verify relative Markdown links and GitHub Action SHA pins across the repository."
     )
     parser.add_argument(
         "--root",
@@ -414,15 +614,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_test:
         return run_self_test()
 
-    errors, file_count, link_count = check_markdown_links(args.root)
-    if errors:
-        print("FAIL: broken Markdown link(s) detected:", file=sys.stderr)
-        for err in errors:
-            print(f"  - {err}", file=sys.stderr)
+    link_errors, file_count, link_count = check_markdown_links(args.root)
+    pin_errors, workflow_count, pin_count = check_workflow_pins(args.root)
+    if link_errors or pin_errors:
+        if link_errors:
+            print("FAIL: broken Markdown link(s) detected:", file=sys.stderr)
+            for err in link_errors:
+                print(f"  - {err}", file=sys.stderr)
+        if pin_errors:
+            print("FAIL: unpinned GitHub Action reference(s) detected:", file=sys.stderr)
+            for err in pin_errors:
+                print(f"  - {err}", file=sys.stderr)
         return 1
 
     print(
         f"PASS: verified {link_count} local Markdown link(s) across {file_count} file(s)."
+    )
+    print(
+        f"PASS: verified {pin_count} pinned third-party uses: reference(s) across "
+        f"{workflow_count} workflow file(s)."
     )
     return 0
 

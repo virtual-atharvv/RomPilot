@@ -96,11 +96,16 @@ jobs:
           python3 -B scripts/generate_package_manifests.py --self-test
           python3 -B scripts/check_i18n_parity.py --self-test
           python3 -B scripts/check_i18n_parity.py
-          python3 -B scripts/check_markdown_links.py --self-test
-          python3 -B scripts/check_markdown_links.py
           python3 -B scripts/create_good_first_issues.py --self-test
           python3 -B scripts/create_good_first_issues.py --dry-run
           python3 -B scripts/test_telegram_channel_bot.py
+
+      - name: Markdown link & GitHub Action SHA-pinning checks
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -B scripts/check_markdown_links.py --self-test
+          python3 -B scripts/check_markdown_links.py
 
   windows-check:
     needs: detect
