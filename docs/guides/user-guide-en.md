@@ -165,10 +165,24 @@ You can also run **Verify Local ROM / Stock Restore SHA-256** or export a redact
 
 ### Windows OEM USB & Fastboot Drivers
 - **Symptom:** Nothing appears in `ADB Devices` or **Inspect USB Bootloader (Read-Only)** on Windows.
-- **Why:** RomPilot **never** installs kernel or USB drivers silently.
-- **Fix:**
-  1. Download and install the **official USB driver** from your phone manufacturer's support site (Google USB Driver for Pixel, Motorola Device Manager / USB Drivers, OnePlus USB Drivers, Xiaomi USB Drivers, Samsung Android USB Driver, etc.).
-  2. Open Windows **Device Manager** while the phone is plugged in (both in booted Android and in Fastboot mode) and check under **Other devices** or **Android Device** for a yellow warning triangle (`Android ADB Interface` or `Android Bootloader Interface`). Also check **Windows Update -> View optional updates -> Driver updates** after plugging the phone in.
+- **Why:** RomPilot **never** bundles, downloads, or silently installs kernel or USB drivers, and never asks you to disable Windows driver signature enforcement. Install only the **official driver** from your phone manufacturer; do not use third-party repackaged driver packs or "all-in-one" driver sites.
+- **Fix — check both USB modes in Device Manager:**
+  1. Connect the phone with a verified USB data cable. Open **Device Manager** (right-click the **Start** button → **Device Manager**, or press `Win+X` → **Device Manager**) and expand **Android Device**, **Portable Devices**, and **Other devices**.
+  2. **ADB state (phone booted into Android, Developer options → USB debugging on and authorised):** A healthy connection has no yellow warning triangle and usually appears as **Android Composite ADB Interface** or **Android ADB Interface**. Right-click it → **Properties** and confirm the device status says it is working properly. If it instead appears as a generic **Android** device under **Other devices** with a yellow triangle — or `ADB Devices` is still empty — install the official driver below. If `adb devices` says `unauthorized`, see the next section instead.
+  3. **Bootloader / Fastboot state (phone booted into Fastboot/bootloader mode and connected over USB):** A healthy connection usually appears as **Android Bootloader Interface** with no warning triangle. If **Inspect USB Bootloader (Read-Only)** still does not detect the phone, check **Other devices** for an unknown/Android device with a yellow triangle and install the official driver. Check both states because Windows can use different drivers for ADB and Fastboot.
+  4. To install a downloaded driver, right-click the flagged device → **Update driver** → **Browse my computer for drivers** and select the extracted official driver folder (or run the manufacturer's installer as directed). Also check **Windows Update → View optional updates → Driver updates** after plugging in the phone. Reconnect the phone and confirm the yellow triangle is gone.
+
+**Official vendor driver sources:**
+
+| Brand | Official source | Notes |
+|---|---|---|
+| Google Pixel | [Google USB Driver](https://developer.android.com/studio/run/win-usb) | Download and unzip the ZIP for manual **Browse my computer for drivers**, or install **Google USB Driver** from Android Studio's SDK Manager. In Device Manager, ADB normally shows **Android Composite ADB Interface** and Fastboot shows **Android Bootloader Interface**. |
+| Motorola | [Motorola USB Drivers / Device Manager](https://en-us.support.motorola.com/app/usb-drivers) | Download Motorola's official Windows driver. Device Manager names vary by driver version, but ADB and Fastboot should each appear without a yellow triangle (often **Android Composite ADB Interface** or **Android Bootloader Interface**). |
+| OnePlus | [OnePlus USB connection & driver support](https://www.oneplus.com/support/answer/detail/op630) | With the phone set to **File Transfer**, the official OnePlus driver installer may appear as a virtual CD drive in File Explorer. The support page also links OnePlus's manual driver instructions when available. |
+| Xiaomi | [Xiaomi Boot Loader Lock FAQ](https://www.mi.com/global/support/faq/details/KA-07238) and [Mi Unlock tool](https://en.miui.com/unlock/) | Xiaomi's FAQ says to open the official Mi Unlock tool's driver module (top-right menu → **Drivers**) if Windows cannot see the phone. Installing the driver does not require unlocking the bootloader; do not unlock just for a read-only scan. |
+| Samsung | [Samsung Android USB Driver for Windows](https://developer.samsung.com/android-usb-driver) | Install Samsung's official driver. ADB normally shows **Samsung Android ADB Interface** or **Android ADB Interface**. Galaxy phones use Download mode/Odin rather than Fastboot, and RomPilot does not flash through Odin or Download mode. |
+
+**If the phone is still missing:** Recheck **Developer options → USB debugging**, set the USB notification to **File Transfer**, try a rear/main USB port with a verified data cable, and avoid hubs. Reconnect after installing the driver and restart `adb` if needed; do not disable driver signature enforcement or install unknown driver packs.
 
 ### `unauthorized` or `authorizing`
 - **Symptom:** Device appears with pill `unauthorized` or `authorizing`.
