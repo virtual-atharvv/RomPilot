@@ -16,6 +16,21 @@ from pathlib import Path
 MAX_TELEGRAM_FILE_BYTES = 50_000_000
 
 
+def redact_secret(text: str, secret: str) -> str:
+    """Replace any literal occurrence of `secret` in `text` before logging."""
+    if not secret:
+        return text
+    return text.replace(secret, "[REDACTED]")
+
+
+def _http_error_body(err: urllib.error.HTTPError) -> str:
+    """Read an HTTP error response body defensively for safe logging."""
+    try:
+        return err.read().decode(errors="replace")
+    except Exception:
+        return ""
+
+
 def git(fmt: str) -> str:
     return subprocess.check_output(
         ["git", "log", "-1", f"--pretty=format:{fmt}"], text=True, encoding="utf-8"
@@ -111,13 +126,18 @@ def upload_document_dir(doc_dir: Path, dry_run: bool) -> int:
             with urllib.request.urlopen(request, timeout=60):
                 print(f"Uploaded {path.name}.")
         except urllib.error.HTTPError as err:  # never print URL: it contains BOT_TOKEN
+            body = redact_secret(_http_error_body(err), token)
             print(
-                f"::warning::Telegram upload rejected for {path.name}: HTTP {err.code} "
-                f"{err.read().decode(errors='replace')}"
+                f"::warning::Telegram upload rejected for {path.name}: HTTP {err.code} {body}"
             )
             failed = True
         except urllib.error.URLError as err:
-            print(f"::warning::Could not reach Telegram for {path.name}: {err.reason}")
+            reason = redact_secret(str(err.reason), token)
+            print(f"::warning::Could not reach Telegram for {path.name}: {reason}")
+            failed = True
+        except OSError as err:
+            reason = redact_secret(str(err), token)
+            print(f"::warning::Network error uploading {path.name} to Telegram: {reason}")
             failed = True
 
     return 1 if failed else 0
@@ -161,9 +181,14 @@ def main() -> int:
             print("Message sent.")
         return 0
     except urllib.error.HTTPError as err:  # never print the URL: it contains the token
-        print(f"Telegram rejected the message: HTTP {err.code} {err.read().decode(errors='replace')}")
+        body = redact_secret(_http_error_body(err), token)
+        print(f"Telegram rejected the message: HTTP {err.code} {body}")
     except urllib.error.URLError as err:
-        print(f"Could not reach Telegram: {err.reason}")
+        reason = redact_secret(str(err.reason), token)
+        print(f"Could not reach Telegram: {reason}")
+    except OSError as err:
+        reason = redact_secret(str(err), token)
+        print(f"Network error sending Telegram message: {reason}")
     return 1
 
 
