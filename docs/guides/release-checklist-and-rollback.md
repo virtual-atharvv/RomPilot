@@ -84,10 +84,13 @@ After the draft is approved and published:
    Submit or update PRs to `winget-pkgs`, Homebrew tap/cask, Flathub (`io.rompilot.desktop`), and AUR (`rompilot-bin`) **only from the published release** and its verified `SHA256SUMS`.
 3. **Offline update & registry manifest signing (never in CI):**
    - If shipping a signed `rompilot.update.v1` manifest or `rompilot.registry.v1` bundle, sign strictly offline on the air-gapped key workstation using `crates/signer` (`rompilot-signer sign-update` / `sign-registry`) per [`docs/security/key-ceremony.md`](../security/key-ceremony.md).
+4. **Clean-machine install smoke (Prompt 2 M2/M3 evidence):** a person other than the releaser installs the published release on a clean machine (no pre-existing `adb`/`fastboot`, no RomPilot data), follows the user guide for their OS/language, and runs the first-run wizard + a read-only Scout scan. Record machine OS, app version, guide language, and outcome (pass/friction points) on the release issue. This is install evidence for the release — it does not by itself close any `V` gate, which still need their named hardware/people.
 
 ---
 
 ## 4. Rollback Policy (Immutable Tags & Fix-Forward Only)
+
+Registry-bundle recall (bad recipe / compromised signing or publisher key) follows [`registry-recall-runbook.md`](./registry-recall-runbook.md) — newer signed bundle + compiled floor/revocation ship, never an edited published bundle. Incident tabletop drills: [`incident-drill.md`](./incident-drill.md).
 
 > [!CAUTION]
 > **Hard rule: NEVER move, force-push, or delete a published `v*.*.*` git tag, and NEVER silently swap binary assets on an already-published `v*.*.*` release.**
