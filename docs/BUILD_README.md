@@ -15,7 +15,7 @@ Single source of truth, synced to `main` post-PR #66 (`8da3e2e`; Phases A–G so
 | Area | State (checked against `main` post-PR #66) |
 |---|---|
 | Branches | `pvt` is the active development branch, integrated via `dev` and merged into `main` with merge commits (Phases A–G built on `main`; docs archive & truth-sync finishing on `pvt`) |
-| Code | 11 Rust crates (~41.4k lines across `crates/*` plus standalone `fuzz/` package), desktop app (~19.0k lines across `apps/desktop/src` & `src-tauri`), Android Scout app (`CanIFlash`, Java, no Gradle, `808` devices) |
+| Code | 11 Rust crates (~41.4k lines across `crates/*` plus standalone `fuzz/` package), desktop app (~19.0k lines across `apps/desktop/src` & `src-tauri`), Android Scout app (`CanIFlash`, Java, no Gradle, `809` devices) |
 | Real devices | `2` of `10` scanned, read-only over USB on Linux: Realme `RMX5030`, Samsung `SM-T225` (per [`mind.md`](../mind.md)); `0` real phones flashed |
 | Write path | Built behind `--features test-flash`. Default and nightly builds keep writes off (`real_flash_enabled: false`) |
 | Keys | Compiled-in production pinned-key tables (`PRODUCTION_REGISTRY_PINNED_KEYS`, `PRODUCTION_UPDATE_PINNED_KEYS`, `PRODUCTION_PUBLISHER_PINNED_KEYS`) remain empty `&[]`, so production builds fail closed until `O1`/`O9` |
@@ -25,7 +25,7 @@ Single source of truth, synced to `main` post-PR #66 (`8da3e2e`; Phases A–G so
 | Landing page | `rompilot.vercel.app`; its source is not in this repository (Phase F truth spec at [`docs/guides/landing-page-audit.md`](./guides/landing-page-audit.md); `O10` open) |
 | Community | First outside pull request (#45) merged; 15 ready-to-file Section 9 issues documented in [`docs/contributors/good-first-issues.md`](./contributors/good-first-issues.md) (`0` live GitHub issues filed yet) |
 
-Verified locally (2026-12-20, Phase H on `pvt`): `168` Rust workspace tests (`2` `#[ignore]`: 1 physical-USB desktop test + 1 live-network sources test), `26` `rompilot-desktop --features test-flash` tests (`1` `#[ignore]`), `17` Vitest desktop UI tests, `808` Android Scout device rows (`./apps/android-scout/test.sh`), `279` EN/HI/ES i18n keys (`scripts/check_i18n_parity.py`), `10` Telegram channel-bot tests (`scripts/test_telegram_channel_bot.py`), `539` verified Markdown links (`scripts/check_markdown_links.py`), and all registry/package-manifest/pinned-key/release-script self-tests; `0` hardware writes executed.
+Verified locally (2026-12-20, Phase H on `pvt`): `168` Rust workspace tests (`2` `#[ignore]`: 1 physical-USB desktop test + 1 live-network sources test), `26` `rompilot-desktop --features test-flash` tests (`1` `#[ignore]`), `17` Vitest desktop UI tests, `809` Android Scout device rows (`./apps/android-scout/test.sh`), `279` EN/HI/ES i18n keys (`scripts/check_i18n_parity.py`), `10` Telegram channel-bot tests (`scripts/test_telegram_channel_bot.py`), `539` verified Markdown links (`scripts/check_markdown_links.py`), and all registry/package-manifest/pinned-key/release-script self-tests; `0` hardware writes executed.
 
 **Where old steps went** *(archived in [`docs/archive/next/`](./archive/next/00_START_HERE.md))*
 | Old step | Now |
@@ -115,13 +115,13 @@ Without recipes every phone is `UnknownDevice`. This phase makes the verdict use
 - [x] First-run wizard: platform-tools licence, connect, scan, verdict in one flow — **Built:** [`FirstRunWizard.tsx`](../apps/desktop/src/components/FirstRunWizard.tsx) wired into [`App.tsx`](../apps/desktop/src/App.tsx) (tested in `App.test.tsx`)
 - [x] English and Hindi key parity check in CI — **Built:** [`scripts/check_i18n_parity.py`](../scripts/check_i18n_parity.py) (`278` EN/HI keys verified) wired into `build_pull_request.yml`
 - [x] User guide in both languages: cable and driver troubleshooting, what erases data, what to back up — **Built:** [`docs/guides/user-guide-en.md`](./guides/user-guide-en.md) & [`docs/guides/user-guide-hi.md`](./guides/user-guide-hi.md)
-- [x] Android Scout release: scripted build in CI, APK attached to releases, privacy statement — **Built:** [`apps/android-scout/PRIVACY.md`](../apps/android-scout/PRIVACY.md), keystore-isolated [`apps/android-scout/build.sh`](../apps/android-scout/build.sh), `fastlane/metadata/android/en-US/`, & APK builds attached in `nightly.yml` + `release.yml` (`test.sh` 808 devices passes)
+- [x] Android Scout release: scripted build in CI, APK attached to releases, privacy statement — **Built:** [`apps/android-scout/PRIVACY.md`](../apps/android-scout/PRIVACY.md), keystore-isolated [`apps/android-scout/build.sh`](../apps/android-scout/build.sh), `fastlane/metadata/android/en-US/`, & APK builds attached in `nightly.yml` + `release.yml` (`test.sh` 809 devices passes)
 - [x] Landing page claims audited against the README; links to nightly and releases; device pages from Phase B — **Built:** [`docs/guides/landing-page-audit.md`](./guides/landing-page-audit.md) & `rompilot-signer export-pages` JSON
 - [x] "Report a problem" flow that produces a redacted bundle for the Flash failure template — **Built:** `crates/probe::beta_ledger`, `get_latest_step5_incident_context` in `src-tauri`, & Flash Failure prefill in [`DiagnosticsIncidentScreen.tsx`](../apps/desktop/src/screens/DiagnosticsIncidentScreen.tsx)
 - [x] At least 15 labelled contributor issues from section 9 — **Built (in-repo ready-to-file issue specs, avoiding GitHub spam):** [`docs/contributors/good-first-issues.md`](./contributors/good-first-issues.md) (15 issues across all 8 Section 9 categories)
 
 **Owner:** Android signing key (O9); landing page deploys (`O10`).
-**Build exit:** built and verified across desktop UI (`17/17` Vitest), i18n parity (`278` keys), Android Scout (`808` devices), and end-user guides (`O9`/`O10` remain open).
+**Build exit:** built and verified across desktop UI (`17/17` Vitest), i18n parity (`278` keys), Android Scout (`809` devices), and end-user guides (`O9`/`O10` remain open).
 
 ### Phase G: GA build (v1.0)
 **Build tasks**
