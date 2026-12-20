@@ -1,0 +1,8 @@
+# malformed OTA metadata must fail closed
+pre-device=bluejay
+post-build=lineage/bluejay:15/AP4A/123:userdebug/release-keys
+post-security-patch-level=2026-13-40
+=empty-key
+line-without-equals
+post-timestamp=not-a-number
+ota-type=AB

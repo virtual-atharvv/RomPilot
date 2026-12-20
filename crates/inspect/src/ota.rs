@@ -32,6 +32,33 @@ fn parse_kv_lines(input: &str) -> BTreeMap<String, String> {
     map
 }
 
+/// Strict metadata parser: malformed non-blank/non-comment lines or empty keys fail closed
+/// instead of being silently skipped.
+fn parse_metadata_kv_strict(input: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut map = BTreeMap::new();
+    for (idx, raw) in input.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            return Err(format!(
+                "malformed OTA metadata line {} (missing '=')",
+                idx + 1
+            ));
+        };
+        let key = k.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return Err(format!(
+                "malformed OTA metadata line {} (empty key)",
+                idx + 1
+            ));
+        }
+        map.insert(key, v.trim().to_string());
+    }
+    Ok(map)
+}
+
 fn parse_spl_yyyymmdd(spl: &str) -> Option<(u32, u8, u8)> {
     let parts: Vec<&str> = spl.trim().split('-').collect();
     if parts.len() != 3 {
@@ -54,7 +81,24 @@ pub fn evaluate_ota_metadata(
     has_payload_bin: bool,
     has_whole_file_cert: bool,
 ) -> OtaEvaluation {
-    let meta = parse_kv_lines(metadata_text);
+    let meta = match parse_metadata_kv_strict(metadata_text) {
+        Ok(meta) => meta,
+        Err(reason) => {
+            return OtaEvaluation {
+                matches_device: false,
+                rollback_ok: false,
+                device_details: format!("Malformed OTA metadata refused (fail closed): {reason}."),
+                firmware_details: "OTA metadata was not trusted due to malformed syntax."
+                    .to_string(),
+                rollback_details: "Rollback check refused because OTA metadata is malformed."
+                    .to_string(),
+                extra_not_checked: vec![
+                    "Malformed metadata file was rejected without trusting any fields.".to_string(),
+                ],
+                warnings: Vec::new(),
+            };
+        }
+    };
     let payload_props = payload_props_text.map(parse_kv_lines).unwrap_or_default();
 
     let mut warnings = Vec::new();
@@ -148,16 +192,29 @@ pub fn evaluate_ota_metadata(
     }
 
     // Security patch monotonicity check against current device SPL (downgrade detection).
-    let (rollback_ok, rollback_details) = match (
-        profile
-            .security_patch
-            .as_deref()
-            .and_then(parse_spl_yyyymmdd),
-        post_spl.as_deref().and_then(parse_spl_yyyymmdd),
-    ) {
-        (Some(dev_spl), Some(pkg_spl)) => {
-            if pkg_spl < dev_spl {
-                (
+    // A present but malformed artifact patch level must fail closed, not look "not checked".
+    let malformed_post_spl = post_spl
+        .as_deref()
+        .is_some_and(|raw| raw.trim().is_empty() || parse_spl_yyyymmdd(raw).is_none());
+    let (rollback_ok, rollback_details) = if malformed_post_spl {
+        (
+            false,
+            format!(
+                "Rollback/SPL check refused: malformed post-security-patch-level '{}' (fail closed).",
+                post_spl.as_deref().unwrap_or("")
+            ),
+        )
+    } else {
+        match (
+            profile
+                .security_patch
+                .as_deref()
+                .and_then(parse_spl_yyyymmdd),
+            post_spl.as_deref().and_then(parse_spl_yyyymmdd),
+        ) {
+            (Some(dev_spl), Some(pkg_spl)) => {
+                if pkg_spl < dev_spl {
+                    (
                     false,
                     format!(
                         "Rollback/SPL downgrade blocked: artifact patch '{}' is older than device patch '{}'.",
@@ -165,25 +222,26 @@ pub fn evaluate_ota_metadata(
                         profile.security_patch.as_deref().unwrap_or("")
                     ),
                 )
-            } else {
-                (
-                    true,
-                    format!(
-                        "Security patch '{}' >= current device patch '{}'.",
-                        post_spl.as_deref().unwrap_or(""),
-                        profile.security_patch.as_deref().unwrap_or("")
-                    ),
-                )
+                } else {
+                    (
+                        true,
+                        format!(
+                            "Security patch '{}' >= current device patch '{}'.",
+                            post_spl.as_deref().unwrap_or(""),
+                            profile.security_patch.as_deref().unwrap_or("")
+                        ),
+                    )
+                }
             }
-        }
-        _ => {
-            extra_not_checked.push(
+            _ => {
+                extra_not_checked.push(
                 "Anti-rollback bootloader index inside payload.bin was not verified against fastboot.".to_string(),
             );
-            (
+                (
                 true,
                 "Artifact or device security patch missing; full hardware ARB check happens over fastboot.".to_string(),
             )
+            }
         }
     };
 

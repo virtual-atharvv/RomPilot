@@ -14,6 +14,11 @@ pub struct LegacyScriptEvaluation {
     pub matched_device_asserts: usize,
 }
 
+/// Hard safety bounds for hostile legacy scripts (prevent stack exhaustion / huge ASTs).
+const MAX_TOKENS: usize = 8192;
+const MAX_EXPR_DEPTH: usize = 64;
+const MAX_OPERATOR_CHAIN: usize = 64;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Ident(String),
@@ -162,6 +167,11 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
         }
     }
 
+    if out.len() > MAX_TOKENS {
+        return Err(format!(
+            "updater-script token count exceeds safety cap ({MAX_TOKENS})"
+        ));
+    }
     Ok(out)
 }
 
@@ -202,7 +212,7 @@ impl<'a> Parser<'a> {
                 self.next();
                 continue;
             }
-            let expr = self.parse_or()?;
+            let expr = self.parse_or(0)?;
             if matches!(self.peek(), Some(Token::Semi)) {
                 self.next();
             }
@@ -211,70 +221,98 @@ impl<'a> Parser<'a> {
         Ok(stmts)
     }
 
-    fn parse_or(&mut self) -> Result<Expr, String> {
-        let mut left = self.parse_and()?;
+    fn parse_or(&mut self, depth: usize) -> Result<Expr, String> {
+        if depth > MAX_EXPR_DEPTH {
+            return Err("updater-script expression nesting exceeds safety cap".to_string());
+        }
+        let mut left = self.parse_and(depth)?;
+        let mut chain = 0usize;
         while matches!(self.peek(), Some(Token::OrOr)) {
+            chain += 1;
+            if chain > MAX_OPERATOR_CHAIN {
+                return Err("updater-script operator chain exceeds safety cap".to_string());
+            }
             self.next();
-            let right = self.parse_and()?;
+            let right = self.parse_and(depth)?;
             left = Expr::Or(Box::new(left), Box::new(right));
         }
         Ok(left)
     }
 
-    fn parse_and(&mut self) -> Result<Expr, String> {
-        let mut left = self.parse_eq()?;
+    fn parse_and(&mut self, depth: usize) -> Result<Expr, String> {
+        let mut left = self.parse_eq(depth)?;
+        let mut chain = 0usize;
         while matches!(self.peek(), Some(Token::AndAnd)) {
+            chain += 1;
+            if chain > MAX_OPERATOR_CHAIN {
+                return Err("updater-script operator chain exceeds safety cap".to_string());
+            }
             self.next();
-            let right = self.parse_eq()?;
+            let right = self.parse_eq(depth)?;
             left = Expr::And(Box::new(left), Box::new(right));
         }
         Ok(left)
     }
 
-    fn parse_eq(&mut self) -> Result<Expr, String> {
-        let mut left = self.parse_concat()?;
+    fn parse_eq(&mut self, depth: usize) -> Result<Expr, String> {
+        let mut left = self.parse_concat(depth)?;
+        let mut chain = 0usize;
         loop {
-            match self.peek() {
-                Some(Token::EqEq) => {
-                    self.next();
-                    let right = self.parse_concat()?;
-                    left = Expr::Eq(Box::new(left), Box::new(right));
-                }
-                Some(Token::NotEq) => {
-                    self.next();
-                    let right = self.parse_concat()?;
-                    left = Expr::Ne(Box::new(left), Box::new(right));
-                }
+            let is_eq = match self.peek() {
+                Some(Token::EqEq) => true,
+                Some(Token::NotEq) => false,
                 _ => break,
+            };
+            chain += 1;
+            if chain > MAX_OPERATOR_CHAIN {
+                return Err("updater-script comparison chain exceeds safety cap".to_string());
             }
+            self.next();
+            let right = self.parse_concat(depth)?;
+            left = if is_eq {
+                Expr::Eq(Box::new(left), Box::new(right))
+            } else {
+                Expr::Ne(Box::new(left), Box::new(right))
+            };
         }
         Ok(left)
     }
 
-    fn parse_concat(&mut self) -> Result<Expr, String> {
-        let mut left = self.parse_unary()?;
+    fn parse_concat(&mut self, depth: usize) -> Result<Expr, String> {
+        let mut left = self.parse_unary(depth)?;
+        let mut chain = 0usize;
         while matches!(self.peek(), Some(Token::Plus)) {
+            chain += 1;
+            if chain > MAX_OPERATOR_CHAIN {
+                return Err("updater-script concatenation chain exceeds safety cap".to_string());
+            }
             self.next();
-            let right = self.parse_unary()?;
+            let right = self.parse_unary(depth)?;
             left = Expr::Concat(Box::new(left), Box::new(right));
         }
         Ok(left)
     }
 
-    fn parse_unary(&mut self) -> Result<Expr, String> {
+    fn parse_unary(&mut self, depth: usize) -> Result<Expr, String> {
+        if depth >= MAX_EXPR_DEPTH {
+            return Err("updater-script expression nesting exceeds safety cap".to_string());
+        }
         if matches!(self.peek(), Some(Token::Bang)) {
             self.next();
-            return Ok(Expr::Not(Box::new(self.parse_unary()?)));
+            return Ok(Expr::Not(Box::new(self.parse_unary(depth + 1)?)));
         }
-        self.parse_primary()
+        self.parse_primary(depth)
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, String> {
+    fn parse_primary(&mut self, depth: usize) -> Result<Expr, String> {
+        if depth > MAX_EXPR_DEPTH {
+            return Err("updater-script expression nesting exceeds safety cap".to_string());
+        }
         match self.next().cloned() {
             Some(Token::Str(s)) => Ok(Expr::Str(s)),
             Some(Token::Num(n)) => Ok(Expr::Str(n)),
             Some(Token::LParen) => {
-                let inner = self.parse_or()?;
+                let inner = self.parse_or(depth + 1)?;
                 if matches!(self.peek(), Some(Token::Semi)) {
                     self.next();
                 }
@@ -291,7 +329,7 @@ impl<'a> Parser<'a> {
                 let mut args = Vec::new();
                 if !matches!(self.peek(), Some(Token::RParen)) {
                     loop {
-                        args.push(self.parse_or()?);
+                        args.push(self.parse_or(depth + 1)?);
                         // Real Edify scripts sometimes end `abort("msg");` with a `;` before `)`.
                         if matches!(self.peek(), Some(Token::Semi)) {
                             self.next();
@@ -361,32 +399,36 @@ fn eval_expr(
     expr: &Expr,
     profile: &DeviceProfile,
     seen_device_props: &mut BTreeSet<String>,
+    depth: usize,
 ) -> Result<Val, String> {
+    if depth > MAX_EXPR_DEPTH {
+        return Err("updater-script expression evaluation depth exceeds safety cap".to_string());
+    }
     match expr {
         Expr::Str(s) => Ok(Val::Text(s.clone())),
         Expr::Concat(a, b) => {
-            let lhs = eval_expr(a, profile, seen_device_props)?;
+            let lhs = eval_expr(a, profile, seen_device_props, depth + 1)?;
             if let Val::Aborted(msg) = lhs {
                 return Ok(Val::Aborted(msg));
             }
-            let rhs = eval_expr(b, profile, seen_device_props)?;
+            let rhs = eval_expr(b, profile, seen_device_props, depth + 1)?;
             match (lhs, rhs) {
                 (Val::Text(l), Val::Text(r)) => Ok(Val::Text(format!("{l}{r}"))),
                 (_, Val::Aborted(msg)) | (Val::Aborted(msg), _) => Ok(Val::Aborted(msg)),
             }
         }
-        Expr::Not(inner) => match eval_expr(inner, profile, seen_device_props)? {
+        Expr::Not(inner) => match eval_expr(inner, profile, seen_device_props, depth + 1)? {
             Val::Aborted(msg) => Ok(Val::Aborted(msg)),
             val => Ok(Val::Text(
                 if val.is_truthy() { "" } else { "t" }.to_string(),
             )),
         },
         Expr::Eq(a, b) => {
-            let lhs = eval_expr(a, profile, seen_device_props)?;
+            let lhs = eval_expr(a, profile, seen_device_props, depth + 1)?;
             if let Val::Aborted(msg) = lhs {
                 return Ok(Val::Aborted(msg));
             }
-            let rhs = eval_expr(b, profile, seen_device_props)?;
+            let rhs = eval_expr(b, profile, seen_device_props, depth + 1)?;
             match (lhs, rhs) {
                 (Val::Text(l), Val::Text(r)) => {
                     Ok(Val::Text(if l == r { "t" } else { "" }.to_string()))
@@ -395,11 +437,11 @@ fn eval_expr(
             }
         }
         Expr::Ne(a, b) => {
-            let lhs = eval_expr(a, profile, seen_device_props)?;
+            let lhs = eval_expr(a, profile, seen_device_props, depth + 1)?;
             if let Val::Aborted(msg) = lhs {
                 return Ok(Val::Aborted(msg));
             }
-            let rhs = eval_expr(b, profile, seen_device_props)?;
+            let rhs = eval_expr(b, profile, seen_device_props, depth + 1)?;
             match (lhs, rhs) {
                 (Val::Text(l), Val::Text(r)) => {
                     Ok(Val::Text(if l != r { "t" } else { "" }.to_string()))
@@ -408,14 +450,14 @@ fn eval_expr(
             }
         }
         Expr::Or(a, b) => {
-            let lhs = eval_expr(a, profile, seen_device_props)?;
+            let lhs = eval_expr(a, profile, seen_device_props, depth + 1)?;
             if let Val::Aborted(msg) = lhs {
                 return Ok(Val::Aborted(msg));
             }
             if lhs.is_truthy() {
                 return Ok(Val::Text("t".to_string()));
             }
-            let rhs = eval_expr(b, profile, seen_device_props)?;
+            let rhs = eval_expr(b, profile, seen_device_props, depth + 1)?;
             if let Val::Aborted(msg) = rhs {
                 return Ok(Val::Aborted(msg));
             }
@@ -424,14 +466,14 @@ fn eval_expr(
             ))
         }
         Expr::And(a, b) => {
-            let lhs = eval_expr(a, profile, seen_device_props)?;
+            let lhs = eval_expr(a, profile, seen_device_props, depth + 1)?;
             if let Val::Aborted(msg) = lhs {
                 return Ok(Val::Aborted(msg));
             }
             if !lhs.is_truthy() {
                 return Ok(Val::Text(String::new()));
             }
-            let rhs = eval_expr(b, profile, seen_device_props)?;
+            let rhs = eval_expr(b, profile, seen_device_props, depth + 1)?;
             if let Val::Aborted(msg) = rhs {
                 return Ok(Val::Aborted(msg));
             }
@@ -444,7 +486,7 @@ fn eval_expr(
                 if args.len() != 1 {
                     return Err("getprop expects 1 argument".to_string());
                 }
-                match eval_expr(&args[0], profile, seen_device_props)? {
+                match eval_expr(&args[0], profile, seen_device_props, depth + 1)? {
                     Val::Text(key) => Ok(Val::Text(lookup_profile_prop(
                         profile,
                         &key,
@@ -457,11 +499,11 @@ fn eval_expr(
                 if args.len() != 2 {
                     return Err("is_substring expects 2 arguments".to_string());
                 }
-                let needle = match eval_expr(&args[0], profile, seen_device_props)? {
+                let needle = match eval_expr(&args[0], profile, seen_device_props, depth + 1)? {
                     Val::Text(s) => s,
                     Val::Aborted(msg) => return Ok(Val::Aborted(msg)),
                 };
-                let hay = match eval_expr(&args[1], profile, seen_device_props)? {
+                let hay = match eval_expr(&args[1], profile, seen_device_props, depth + 1)? {
                     Val::Text(s) => s,
                     Val::Aborted(msg) => return Ok(Val::Aborted(msg)),
                 };
@@ -476,7 +518,7 @@ fn eval_expr(
             }
             "abort" => {
                 let msg = if let Some(first) = args.first() {
-                    match eval_expr(first, profile, seen_device_props)? {
+                    match eval_expr(first, profile, seen_device_props, depth + 1)? {
                         Val::Text(s) | Val::Aborted(s) => s,
                     }
                 } else {
@@ -560,7 +602,7 @@ pub fn evaluate_updater_script(profile: &DeviceProfile, script: &str) -> LegacyS
                 }
                 for arg in args {
                     let mut seen_props = BTreeSet::new();
-                    match eval_expr(arg, profile, &mut seen_props) {
+                    match eval_expr(arg, profile, &mut seen_props, 0) {
                         Ok(Val::Aborted(msg)) => {
                             return LegacyScriptEvaluation {
                                 verified: false,
