@@ -16,6 +16,7 @@ import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 import re
+import shlex
 import sys
 import tempfile
 from urllib.parse import quote
@@ -31,8 +32,19 @@ DEFAULT_REPO = "virtual-atharvv/RomPilot"
 PACKAGE_ID = "virtual-atharvv.RomPilot"
 APP_ID = "io.rompilot.desktop"
 APP_NAME = "RomPilot"
+DEVELOPER_ID = "io.github.virtual-atharvv"
+DEVELOPER_NAME = "RomPilot Contributors"
 SHORT_DESCRIPTION = "Fail-closed Android diagnostics and recovery installer"
 LICENSE_SPDX = "GPL-3.0-only"
+FLATPAK_RUNTIME_VERSION = "24.08"
+AUR_PACKAGE_NAME = "rompilot-bin"
+AUR_RUNTIME_DEPENDS = (
+    "webkit2gtk-4.1",
+    "gtk3",
+    "libayatana-appindicator",
+    "openssl",
+    "android-udev",
+)
 WINGET_MANIFEST_VERSION = "1.6.0"
 WINGET_VERSION_SCHEMA = f"winget-manifest.version.{WINGET_MANIFEST_VERSION}.schema.json"
 WINGET_LOCALE_SCHEMA = f"winget-manifest.defaultLocale.{WINGET_MANIFEST_VERSION}.schema.json"
@@ -328,7 +340,7 @@ def render_flatpak_manifest(
         [
             f"id: {APP_ID}",
             "runtime: org.freedesktop.Platform",
-            "runtime-version: '24.08'",
+            f"runtime-version: '{FLATPAK_RUNTIME_VERSION}'",
             "sdk: org.freedesktop.Sdk",
             "command: rompilot",
             "finish-args:",
@@ -366,8 +378,9 @@ def render_flatpak_metainfo(version: str, tag: str, repo: str, release_date: str
             f"  <id>{APP_ID}</id>",
             "  <metadata_license>CC0-1.0</metadata_license>",
             f"  <project_license>{LICENSE_SPDX}</project_license>",
-            f"  <name>{APP_NAME}</name>",
+            f"  <name>{xml_escape(APP_NAME)}</name>",
             f"  <summary>{xml_escape(SHORT_DESCRIPTION)}</summary>",
+            f'  <developer id="{DEVELOPER_ID}"><name>{xml_escape(DEVELOPER_NAME)}</name></developer>',
             "  <description>",
             "    <p>",
             "      RomPilot provides read-only Android device inspection over USB and Wi-Fi ADB,",
@@ -375,10 +388,10 @@ def render_flatpak_metainfo(version: str, tag: str, repo: str, release_date: str
             "      ROM source lookup, and safety-gated recovery workflows.",
             "    </p>",
             "  </description>",
-            f"  <launchable type=\"desktop-id\">{APP_ID}.desktop</launchable>",
-            f"  <url type=\"homepage\">{xml_escape(repo_url)}</url>",
-            f"  <url type=\"bugtracker\">{xml_escape(repo_url + '/issues')}</url>",
-            f"  <url type=\"vcs-browser\">{xml_escape(repo_url)}</url>",
+            f'  <launchable type="desktop-id">{APP_ID}</launchable>',
+            f'  <url type="homepage">{xml_escape(repo_url)}</url>',
+            f'  <url type="bugtracker">{xml_escape(repo_url + "/issues")}</url>',
+            f'  <url type="vcs-browser">{xml_escape(repo_url)}</url>',
             "  <releases>",
             f'    <release version="{xml_escape(version)}" date="{xml_escape(release_date)}">',
             f"      <url>{xml_escape(release_url)}</url>",
@@ -391,9 +404,146 @@ def render_flatpak_metainfo(version: str, tag: str, repo: str, release_date: str
     )
 
 
+def validate_flatpak_manifest(
+    manifest: str,
+    tag: str,
+    repo: str,
+    linux_filename: str,
+    linux_sha256: str,
+    linux_kind: str,
+) -> None:
+    if "\t" in manifest:
+        raise ManifestError("generated flatpak manifest contains a tab")
+    required_lines = [
+        f"id: {APP_ID}",
+        "runtime: org.freedesktop.Platform",
+        f"runtime-version: '{FLATPAK_RUNTIME_VERSION}'",
+        "sdk: org.freedesktop.Sdk",
+        "command: rompilot",
+        "  - --device=all",
+        "  - --share=network",
+        f"        url: {download_url(repo, tag, linux_filename)}",
+        f"        sha256: {linux_sha256.lower()}",
+        f"        path: {APP_ID}.metainfo.xml",
+        f"      - install -Dm644 {APP_ID}.metainfo.xml /app/share/metainfo/{APP_ID}.metainfo.xml",
+    ]
+    manifest_lines = manifest.splitlines()
+    for line in required_lines:
+        if line not in manifest_lines:
+            raise ManifestError(f"generated flatpak manifest is missing {line!r}")
+    if linux_kind == "deb":
+        for fragment in ("ar x ", "tar -xf data.tar.*"):
+            if fragment not in manifest:
+                raise ManifestError(f"flatpak deb extraction missing {fragment!r}")
+    else:
+        if "--appimage-extract" not in manifest:
+            raise ManifestError("flatpak AppImage extraction missing --appimage-extract")
+
+
+def validate_flatpak_metainfo(
+    metainfo: str,
+    version: str,
+    tag: str,
+    repo: str,
+    release_date: str,
+) -> None:
+    try:
+        root = ET.fromstring(metainfo)
+    except ET.ParseError as exc:
+        raise ManifestError(f"generated flatpak metainfo is not valid XML: {exc}") from exc
+    if root.tag != "component" or root.attrib.get("type") != "desktop-application":
+        raise ManifestError("metainfo root must be <component type=\"desktop-application\">")
+
+    def expect_text(tag: str, expected: str) -> None:
+        actual = root.findtext(tag)
+        if actual != expected:
+            raise ManifestError(f"metainfo <{tag}> expected {expected!r}, got {actual!r}")
+
+    expect_text("id", APP_ID)
+    expect_text("metadata_license", "CC0-1.0")
+    expect_text("project_license", LICENSE_SPDX)
+    expect_text("name", APP_NAME)
+    expect_text("summary", SHORT_DESCRIPTION)
+    expect_text("launchable", APP_ID)
+    launchable = root.find("launchable")
+    if launchable is None or launchable.attrib.get("type") != "desktop-id":
+        raise ManifestError("metainfo <launchable> must have type=\"desktop-id\"")
+    developer = root.find("developer")
+    if (
+        developer is None
+        or developer.attrib.get("id") != DEVELOPER_ID
+        or developer.findtext("name") != DEVELOPER_NAME
+    ):
+        raise ManifestError("metainfo <developer> id/name is missing or incorrect")
+    description = root.findtext("description/p")
+    if not description or "RomPilot" not in description:
+        raise ManifestError("metainfo <description> must contain a non-empty paragraph")
+    repo_url = f"https://github.com/{repo}"
+    urls = {node.attrib.get("type"): (node.text or "") for node in root.findall("url")}
+    expected_urls = {
+        "homepage": repo_url,
+        "bugtracker": f"{repo_url}/issues",
+        "vcs-browser": repo_url,
+    }
+    for url_type, expected_url in expected_urls.items():
+        if urls.get(url_type) != expected_url:
+            raise ManifestError(
+                f"metainfo <url type={url_type!r}> expected {expected_url!r}, got {urls.get(url_type)!r}"
+            )
+    releases = root.findall("releases/release")
+    if len(releases) != 1:
+        raise ManifestError("metainfo must contain exactly one current release entry")
+    release = releases[0]
+    if release.attrib.get("version") != version or release.attrib.get("date") != release_date:
+        raise ManifestError("metainfo release version/date mismatch")
+    expected_release_url = f"{repo_url}/releases/tag/{quote(tag, safe='')}"
+    if release.findtext("url") != expected_release_url:
+        raise ManifestError("metainfo release URL mismatch")
+    content_rating = root.find("content_rating")
+    if content_rating is None or content_rating.attrib.get("type") != "oars-1.1":
+        raise ManifestError("metainfo must declare content_rating type=\"oars-1.1\"")
+
+
 def arch_pkgver(version: str) -> str:
     # Arch PKGBUILD pkgver forbids '-' characters.
     return version.replace("-", "_")
+
+
+def aur_package_metadata(
+    version: str,
+    tag: str,
+    repo: str,
+    linux_filename: str,
+    linux_sha256: str,
+) -> dict[str, str | list[str]]:
+    return {
+        "pkgname": AUR_PACKAGE_NAME,
+        "pkgdesc": SHORT_DESCRIPTION,
+        "pkgver": arch_pkgver(version),
+        "pkgrel": "1",
+        "url": f"https://github.com/{repo}",
+        "arch": ["x86_64"],
+        "license": [LICENSE_SPDX],
+        "depends": list(AUR_RUNTIME_DEPENDS),
+        "provides": ["rompilot"],
+        "conflicts": ["rompilot"],
+        "options": ["!strip"],
+        "source_x86_64": [download_url(repo, tag, linux_filename)],
+        "sha256sums_x86_64": [linux_sha256.lower()],
+    }
+
+
+def _pkgbuild_scalar(value: str) -> str:
+    if any(ch in value for ch in ('"', "\n", "\r")):
+        raise ManifestError(f"unsafe PKGBUILD scalar value {value!r}")
+    return f'"{value}"'
+
+
+def _pkgbuild_array(values: list[str]) -> str:
+    for value in values:
+        if any(ch in value for ch in ("'", "\n", "\r")):
+            raise ManifestError(f"unsafe PKGBUILD array value {value!r}")
+    return "(" + " ".join(f"'{value}'" for value in values) + ")"
 
 
 def render_aur_pkgbuild(
@@ -404,14 +554,13 @@ def render_aur_pkgbuild(
     linux_sha256: str,
     linux_kind: str,
 ) -> str:
-    pkgver = arch_pkgver(version)
-    asset_url = download_url(repo, tag, linux_filename)
+    meta = aur_package_metadata(version, tag, repo, linux_filename, linux_sha256)
     if linux_kind == "deb":
         package_body = [
             "package() {",
             f'  bsdtar -xf "${{srcdir}}/{linux_filename}" -C "${{srcdir}}"',
             '  bsdtar -xf "${srcdir}/data.tar."* -C "${pkgdir}"',
-            "  chmod 755 \"${pkgdir}/usr/bin/\"* 2>/dev/null || true",
+            '  chmod 755 "${pkgdir}/usr/bin/"* 2>/dev/null || true',
             "}",
         ]
     else:
@@ -425,26 +574,41 @@ def render_aur_pkgbuild(
 
     return "\n".join(
         [
-            "# Maintainer: RomPilot Contributors <https://github.com/virtual-atharvv/RomPilot>",
-            "pkgname=rompilot-bin",
-            f"pkgver={pkgver}",
-            f"_tagver={tag}",
-            "pkgrel=1",
-            f'pkgdesc="{SHORT_DESCRIPTION}"',
-            "arch=('x86_64')",
-            f'url="https://github.com/{repo}"',
-            f"license=('{LICENSE_SPDX}')",
-            "depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'openssl' 'android-udev')",
-            "provides=('rompilot')",
-            "conflicts=('rompilot')",
-            "options=('!strip')",
-            f'source_x86_64=("{asset_url}")',
-            f"sha256sums_x86_64=('{linux_sha256.lower()}')",
+            f"# Maintainer: RomPilot Contributors <https://github.com/{repo}>",
+            f"pkgname={meta['pkgname']}",
+            f"pkgver={meta['pkgver']}",
+            f"pkgrel={meta['pkgrel']}",
+            f"pkgdesc={_pkgbuild_scalar(str(meta['pkgdesc']))}",
+            f"arch={_pkgbuild_array(meta['arch'])}",
+            f"url={_pkgbuild_scalar(str(meta['url']))}",
+            f"license={_pkgbuild_array(meta['license'])}",
+            f"depends={_pkgbuild_array(meta['depends'])}",
+            f"provides={_pkgbuild_array(meta['provides'])}",
+            f"conflicts={_pkgbuild_array(meta['conflicts'])}",
+            f"options={_pkgbuild_array(meta['options'])}",
+            f"source_x86_64={_pkgbuild_array(meta['source_x86_64'])}",
+            f"sha256sums_x86_64={_pkgbuild_array(meta['sha256sums_x86_64'])}",
             "",
             *package_body,
             "",
         ]
     )
+
+
+AUR_SRCINFO_KEYS = (
+    "pkgdesc",
+    "pkgver",
+    "pkgrel",
+    "url",
+    "arch",
+    "license",
+    "depends",
+    "provides",
+    "conflicts",
+    "options",
+    "source_x86_64",
+    "sha256sums_x86_64",
+)
 
 
 def render_aur_srcinfo(
@@ -454,32 +618,169 @@ def render_aur_srcinfo(
     linux_filename: str,
     linux_sha256: str,
 ) -> str:
-    pkgver = arch_pkgver(version)
-    asset_url = download_url(repo, tag, linux_filename)
-    return "\n".join(
-        [
-            "pkgbase = rompilot-bin",
-            f"\tpkgdesc = {SHORT_DESCRIPTION}",
-            f"\tpkgver = {pkgver}",
-            "\tpkgrel = 1",
-            f"\turl = https://github.com/{repo}",
-            "\tarch = x86_64",
-            f"\tlicense = {LICENSE_SPDX}",
-            "\tdepends = webkit2gtk-4.1",
-            "\tdepends = gtk3",
-            "\tdepends = libayatana-appindicator",
-            "\tdepends = openssl",
-            "\tdepends = android-udev",
-            "\tprovides = rompilot",
-            "\tconflicts = rompilot",
-            "\toptions = !strip",
-            f"\tsource_x86_64 = {asset_url}",
-            f"\tsha256sums_x86_64 = {linux_sha256.lower()}",
-            "",
-            "pkgname = rompilot-bin",
-            "",
-        ]
+    meta = aur_package_metadata(version, tag, repo, linux_filename, linux_sha256)
+    lines = [f"pkgbase = {meta['pkgname']}"]
+    for key in AUR_SRCINFO_KEYS:
+        value = meta[key]
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            lines.append(f"\t{key} = {item}")
+    lines.extend(["", f"pkgname = {meta['pkgname']}", ""])
+    return "\n".join(lines)
+
+
+def parse_pkgbuild_assignments(pkgbuild: str) -> dict[str, list[str]]:
+    fields: dict[str, list[str]] = {}
+    for line_no, raw in enumerate(pkgbuild.splitlines(), start=1):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if raw.startswith("package()"):
+            break
+        if raw[0].isspace():
+            raise ManifestError(f"unexpected indented PKGBUILD line {line_no}")
+        match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)", raw)
+        if not match:
+            raise ManifestError(f"malformed PKGBUILD assignment on line {line_no}")
+        key, value_text = match.group(1), match.group(2).strip()
+        if key in fields:
+            raise ManifestError(f"duplicate PKGBUILD assignment {key!r}")
+        if value_text.startswith("(") and value_text.endswith(")"):
+            values = shlex.split(value_text[1:-1])
+        else:
+            values = shlex.split(value_text)
+        if not values:
+            raise ManifestError(f"empty PKGBUILD assignment {key!r}")
+        fields[key] = values
+    return fields
+
+
+def parse_srcinfo(srcinfo: str) -> tuple[str, str, dict[str, list[str]]]:
+    pkgbase: str | None = None
+    pkgname: str | None = None
+    fields: dict[str, list[str]] = {}
+    in_pkgbase = False
+    for line_no, raw in enumerate(srcinfo.splitlines(), start=1):
+        if not raw.strip():
+            continue
+        if raw.startswith("\t"):
+            if not in_pkgbase or " = " not in raw[1:]:
+                raise ManifestError(f"malformed .SRCINFO field on line {line_no}")
+            key, value = raw[1:].split(" = ", 1)
+            fields.setdefault(key, []).append(value)
+        elif raw.startswith("pkgbase = "):
+            if pkgbase is not None or fields:
+                raise ManifestError("duplicate or misplaced pkgbase section in .SRCINFO")
+            pkgbase = raw[len("pkgbase = ") :]
+            in_pkgbase = True
+        elif raw.startswith("pkgname = "):
+            if pkgname is not None:
+                raise ManifestError("duplicate pkgname section in .SRCINFO")
+            pkgname = raw[len("pkgname = ") :]
+            in_pkgbase = False
+        else:
+            raise ManifestError(f"unexpected .SRCINFO line {line_no}")
+    if pkgbase is None or pkgname is None:
+        raise ManifestError(".SRCINFO must contain pkgbase and pkgname sections")
+    return pkgbase, pkgname, fields
+
+
+def validate_aur_sync(
+    pkgbuild: str,
+    srcinfo: str,
+    expected_version: str | None = None,
+) -> None:
+    pkg_fields = parse_pkgbuild_assignments(pkgbuild)
+    pkgbase, pkgname, src_fields = parse_srcinfo(srcinfo)
+    expected_pkg_fields = {"pkgname", *AUR_SRCINFO_KEYS}
+    if set(pkg_fields) != expected_pkg_fields:
+        missing = sorted(expected_pkg_fields - set(pkg_fields))
+        extra = sorted(set(pkg_fields) - expected_pkg_fields)
+        raise ManifestError(f"PKGBUILD field mismatch (missing={missing}, extra={extra})")
+    if pkg_fields["pkgname"] != [AUR_PACKAGE_NAME]:
+        raise ManifestError(f"unexpected PKGBUILD pkgname {pkg_fields['pkgname']!r}")
+    if pkgbase != AUR_PACKAGE_NAME or pkgname != AUR_PACKAGE_NAME:
+        raise ManifestError("PKGBUILD and .SRCINFO package names are not synchronized")
+    if set(src_fields) != set(AUR_SRCINFO_KEYS):
+        missing = sorted(set(AUR_SRCINFO_KEYS) - set(src_fields))
+        extra = sorted(set(src_fields) - set(AUR_SRCINFO_KEYS))
+        raise ManifestError(f".SRCINFO field mismatch (missing={missing}, extra={extra})")
+    for key in AUR_SRCINFO_KEYS:
+        if pkg_fields[key] != src_fields[key]:
+            raise ManifestError(
+                f"PKGBUILD/.SRCINFO mismatch for {key}: {pkg_fields[key]!r} != {src_fields[key]!r}"
+            )
+    for scalar_key in ("pkgname", "pkgdesc", "pkgver", "pkgrel", "url"):
+        if len(pkg_fields[scalar_key]) != 1:
+            raise ManifestError(f"PKGBUILD {scalar_key} must be a scalar")
+    if "-" in pkg_fields["pkgver"][0]:
+        raise ManifestError("Arch pkgver must not contain '-'")
+    if expected_version is not None and pkg_fields["pkgver"] != [arch_pkgver(expected_version)]:
+        raise ManifestError(
+            f"PKGBUILD pkgver {pkg_fields['pkgver']!r} != expected {[arch_pkgver(expected_version)]!r}"
+        )
+    deps = set(pkg_fields["depends"])
+    for required_dep in ("webkit2gtk-4.1", "android-udev"):
+        if required_dep not in deps:
+            raise ManifestError(f"AUR runtime dependencies missing {required_dep!r}")
+
+
+def validate_homebrew_cask(
+    cask: str,
+    version: str,
+    tag: str,
+    repo: str,
+    dmg_filename: str,
+    dmg_sha256: str,
+) -> None:
+    if "\t" in cask:
+        raise ManifestError("generated Homebrew Cask contains a tab")
+    tag_template = tag.replace(version, "#{version}") if version in tag else tag
+    file_template = (
+        dmg_filename.replace(version, "#{version}")
+        if version in dmg_filename
+        else dmg_filename
     )
+    expected_url = (
+        f"https://github.com/{repo}/releases/download/{tag_template}/{file_template}"
+    )
+    repo_url = f"https://github.com/{repo}"
+    required_lines = [
+        'cask "rompilot" do',
+        f'  version "{version}"',
+        f'  sha256 "{dmg_sha256.lower()}"',
+        "",
+        f'  url "{expected_url}"',
+        f'  name "{APP_NAME}"',
+        f'  desc "{SHORT_DESCRIPTION}"',
+        f'  homepage "{repo_url}"',
+        "",
+        "  livecheck do",
+        "    url :url",
+        "    strategy :github_latest",
+        "  end",
+        "",
+        '  depends_on macos: ">= :big_sur"',
+        "",
+        '  app "RomPilot.app"',
+    ]
+    cask_lines = cask.splitlines()
+    if cask_lines[: len(required_lines)] != required_lines:
+        raise ManifestError("generated Homebrew Cask header/stanza order is incorrect")
+    for zap_path in (
+        f"~/Library/Application Support/{APP_ID}",
+        f"~/Library/Caches/{APP_ID}",
+        f"~/Library/Logs/{APP_ID}",
+        f"~/Library/Saved Application State/{APP_ID}.savedState",
+    ):
+        if f'    "{zap_path}",' not in cask_lines:
+            raise ManifestError(f"Homebrew Cask zap stanza missing {zap_path!r}")
+    if not cask.endswith("end\n"):
+        raise ManifestError("Homebrew Cask must end with 'end' plus newline")
+    if sum(1 for line in cask_lines if line.strip() == "end") != 2:
+        raise ManifestError("Homebrew Cask do/end blocks are unbalanced")
+    if any(line.rstrip() != line for line in cask_lines):
+        raise ManifestError("Homebrew Cask contains trailing whitespace")
 
 
 def generate_manifests(
@@ -543,6 +844,38 @@ def generate_manifests(
             raise ManifestError(
                 f"generated winget manifest {manifest_path.name} failed {schema_name}: {exc}"
             ) from exc
+
+    try:
+        validate_homebrew_cask(
+            files_to_write[homebrew_dir / "rompilot.rb"],
+            clean_ver,
+            clean_tag,
+            clean_repo,
+            dmg_file,
+            dmg_sha,
+        )
+        validate_flatpak_manifest(
+            files_to_write[flatpak_dir / f"{APP_ID}.yml"],
+            clean_tag,
+            clean_repo,
+            linux_file,
+            linux_sha,
+            linux_kind,
+        )
+        validate_flatpak_metainfo(
+            files_to_write[flatpak_dir / f"{APP_ID}.metainfo.xml"],
+            clean_ver,
+            clean_tag,
+            clean_repo,
+            clean_date,
+        )
+        validate_aur_sync(
+            files_to_write[aur_dir / "PKGBUILD"],
+            files_to_write[aur_dir / ".SRCINFO"],
+            expected_version=clean_ver,
+        )
+    except ManifestError as exc:
+        raise ManifestError(f"generated package manifest failed validation: {exc}") from exc
 
     written: list[Path] = []
     for path, content in files_to_write.items():
@@ -662,25 +995,124 @@ def run_self_test() -> int:
         assert sample_msi_sha.upper() in msi_inst
         assert "RomPilot_0.9.0_x64_en-US.msi" in msi_inst
         validate_winget_manifest(msi_inst, WINGET_INSTALLER_SCHEMA)
+        msi_flatpak = (
+            msi_out / "flatpak/io.rompilot.desktop.yml"
+        ).read_text(encoding="utf-8")
+        assert "chmod +x RomPilot_0.9.0_amd64.AppImage" in msi_flatpak
+        assert "--appimage-extract" in msi_flatpak
+        assert f"sha256: {sample_appimage_sha}" in msi_flatpak
+        validate_flatpak_manifest(
+            msi_flatpak,
+            "v0.9.0",
+            DEFAULT_REPO,
+            "RomPilot_0.9.0_amd64.AppImage",
+            sample_appimage_sha,
+            "appimage",
+        )
+        msi_meta = (
+            msi_out / "flatpak/io.rompilot.desktop.metainfo.xml"
+        ).read_text(encoding="utf-8")
+        validate_flatpak_metainfo(msi_meta, "0.9.0", "v0.9.0", DEFAULT_REPO, "2026-12-18")
+        msi_pkgbuild = (msi_out / "aur/PKGBUILD").read_text(encoding="utf-8")
+        msi_srcinfo = (msi_out / "aur/.SRCINFO").read_text(encoding="utf-8")
+        assert "ln -sf \"/opt/rompilot/RomPilot_0.9.0_amd64.AppImage\"" in msi_pkgbuild
+        assert sample_appimage_sha in msi_pkgbuild
+        validate_aur_sync(msi_pkgbuild, msi_srcinfo, expected_version="0.9.0")
 
         cask_rb = (out_dir / "homebrew/Casks/rompilot.rb").read_text(encoding="utf-8")
         assert f'sha256 "{sample_dmg_sha}"' in cask_rb
         assert 'version "0.9.0"' in cask_rb
         assert "RomPilot_#{version}_universal.dmg" in cask_rb
+        validate_homebrew_cask(
+            cask_rb,
+            "0.9.0",
+            "v0.9.0",
+            DEFAULT_REPO,
+            "RomPilot_0.9.0_universal.dmg",
+            sample_dmg_sha,
+        )
 
         fp_yml = (out_dir / "flatpak/io.rompilot.desktop.yml").read_text(encoding="utf-8")
         assert f"sha256: {sample_deb_sha}" in fp_yml
         assert "RomPilot_0.9.0_amd64.deb" in fp_yml
+        validate_flatpak_manifest(
+            fp_yml,
+            "v0.9.0",
+            DEFAULT_REPO,
+            "RomPilot_0.9.0_amd64.deb",
+            sample_deb_sha,
+            "deb",
+        )
 
         metainfo = (out_dir / "flatpak/io.rompilot.desktop.metainfo.xml").read_text(encoding="utf-8")
         root = ET.fromstring(metainfo)
         assert root.findtext("id") == APP_ID
         assert root.findtext("project_license") == LICENSE_SPDX
+        assert root.findtext("launchable") == APP_ID
+        validate_flatpak_metainfo(metainfo, "0.9.0", "v0.9.0", DEFAULT_REPO, "2026-12-18")
 
         pkgbuild = (out_dir / "aur/PKGBUILD").read_text(encoding="utf-8")
         srcinfo = (out_dir / "aur/.SRCINFO").read_text(encoding="utf-8")
         assert f"sha256sums_x86_64=('{sample_deb_sha}')" in pkgbuild
         assert f"sha256sums_x86_64 = {sample_deb_sha}" in srcinfo
+        assert "depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'openssl' 'android-udev')" in pkgbuild
+        validate_aur_sync(pkgbuild, srcinfo, expected_version="0.9.0")
+
+        # Static validators reject tampered manifests and desynchronized .SRCINFO.
+        for bad_call, label in [
+            (
+                lambda: validate_flatpak_metainfo(
+                    metainfo.replace(f"<launchable type=\"desktop-id\">{APP_ID}</launchable>", f"<launchable type=\"desktop-id\">{APP_ID}.desktop</launchable>"),
+                    "0.9.0",
+                    "v0.9.0",
+                    DEFAULT_REPO,
+                    "2026-12-18",
+                ),
+                "metainfo launchable suffix",
+            ),
+            (
+                lambda: validate_flatpak_metainfo(
+                    metainfo.replace(LICENSE_SPDX, "MIT"),
+                    "0.9.0",
+                    "v0.9.0",
+                    DEFAULT_REPO,
+                    "2026-12-18",
+                ),
+                "metainfo project license",
+            ),
+            (
+                lambda: validate_aur_sync(
+                    pkgbuild,
+                    srcinfo.replace("\tdepends = android-udev\n", ""),
+                    expected_version="0.9.0",
+                ),
+                "aur missing dependency in .SRCINFO",
+            ),
+            (
+                lambda: validate_aur_sync(
+                    pkgbuild,
+                    srcinfo.replace("pkgver = 0.9.0", "pkgver = 0.9.1"),
+                    expected_version="0.9.0",
+                ),
+                "aur pkgver mismatch",
+            ),
+            (
+                lambda: validate_homebrew_cask(
+                    cask_rb.replace(sample_dmg_sha, "0" * 64),
+                    "0.9.0",
+                    "v0.9.0",
+                    DEFAULT_REPO,
+                    "RomPilot_0.9.0_universal.dmg",
+                    sample_dmg_sha,
+                ),
+                "cask sha mismatch",
+            ),
+        ]:
+            try:
+                bad_call()
+            except ManifestError:
+                continue
+            raise AssertionError(f"Expected ManifestError for {label}")
 
         # Pre-release tag handling (-beta.1 -> Arch pkgver _beta.1 while tag URL keeps -beta.1)
         pre_sums = "\n".join(
@@ -698,8 +1130,39 @@ def run_self_test() -> int:
             release_date="2026-12-18",
         )
         pre_pkgbuild = (pre_out / "aur/PKGBUILD").read_text(encoding="utf-8")
+        pre_srcinfo = (pre_out / "aur/.SRCINFO").read_text(encoding="utf-8")
         assert "pkgver=0.9.0_beta.1" in pre_pkgbuild
+        assert "pkgver = 0.9.0_beta.1" in pre_srcinfo
         assert "/releases/download/v0.9.0-beta.1/RomPilot_0.9.0-beta.1_amd64.AppImage" in pre_pkgbuild
+        assert "/releases/download/v0.9.0-beta.1/RomPilot_0.9.0-beta.1_amd64.AppImage" in pre_srcinfo
+        validate_aur_sync(pre_pkgbuild, pre_srcinfo, expected_version="0.9.0-beta.1")
+        pre_cask = (pre_out / "homebrew/Casks/rompilot.rb").read_text(encoding="utf-8")
+        assert 'url "https://github.com/virtual-atharvv/RomPilot/releases/download/v#{version}/RomPilot_#{version}_universal.dmg"' in pre_cask
+        validate_homebrew_cask(
+            pre_cask,
+            "0.9.0-beta.1",
+            "v0.9.0-beta.1",
+            DEFAULT_REPO,
+            "RomPilot_0.9.0-beta.1_universal.dmg",
+            sample_dmg_sha,
+        )
+        pre_metainfo = (
+            pre_out / "flatpak/io.rompilot.desktop.metainfo.xml"
+        ).read_text(encoding="utf-8")
+        validate_flatpak_metainfo(
+            pre_metainfo, "0.9.0-beta.1", "v0.9.0-beta.1", DEFAULT_REPO, "2026-12-18"
+        )
+        pre_flatpak = (
+            pre_out / "flatpak/io.rompilot.desktop.yml"
+        ).read_text(encoding="utf-8")
+        validate_flatpak_manifest(
+            pre_flatpak,
+            "v0.9.0-beta.1",
+            DEFAULT_REPO,
+            "RomPilot_0.9.0-beta.1_amd64.AppImage",
+            sample_appimage_sha,
+            "appimage",
+        )
 
         # Negative fail-closed checks
         for bad_sums, label in [
