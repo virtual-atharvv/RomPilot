@@ -1,6 +1,6 @@
 # Offline Production Key Ceremony Runbook
 
-This runbook satisfies **Step 1 (`01_STABILIZE.md` Tasks 2 & 3)** in **one offline sitting**. Production builds reject all signed registries and update manifests until both `PRODUCTION_REGISTRY_PINNED_KEYS` and `PRODUCTION_UPDATE_PINNED_KEYS` in [`crates/registry/src/pinned_keys.rs`](../../crates/registry/src/pinned_keys.rs) contain valid, distinct 32-byte Ed25519 public keys, and tagged release workflows fail automatically while either table is empty.
+This runbook satisfies **Step 1 ([`01_STABILIZE.md`](../archive/next/01_STABILIZE.md) Tasks 2 & 3)** in **one offline sitting**. Production builds reject all signed registries and update manifests until both `PRODUCTION_REGISTRY_PINNED_KEYS` and `PRODUCTION_UPDATE_PINNED_KEYS` in [`crates/registry/src/pinned_keys.rs`](../../crates/registry/src/pinned_keys.rs) contain valid, distinct 32-byte Ed25519 public keys, and tagged release workflows fail automatically while either table is empty.
 
 > [!CAUTION]
 > **Hard boundary rules:**

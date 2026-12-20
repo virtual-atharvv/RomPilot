@@ -11,12 +11,12 @@ pub mod key_loader;
 pub use key_loader::{LoadedSigningKey, MAX_PRIVATE_KEY_FILE_BYTES};
 
 use registry::{
-    check_recipe_safety_invariants, lint_brand_policy_value, lint_recipe_value,
-    parse_rfc3339_utc_components, validate_bundle_metadata, validate_recipe_collection,
-    validate_recipe_lint, validate_signing_metadata, BootloaderUnlockMethod, BrandUnlockPolicy,
-    DeviceFamily, DeviceRecipe, PinnedVerifyingKey, RecipeLintViolation, Registry, RegistryError,
-    RegistryTrustPolicy, SignedRegistryBundle, TrustTier, UnlockPolicy, VerifyingKey,
-    REGISTRY_BUNDLE_SCHEMA_VERSION,
+    check_recipe_safety_invariants, lint_attestation_value, lint_brand_policy_value,
+    lint_recipe_value, parse_rfc3339_utc_components, validate_bundle_metadata,
+    validate_recipe_collection, validate_recipe_lint, validate_signing_metadata,
+    BootloaderUnlockMethod, BrandUnlockPolicy, CommunityAttestation, DeviceFamily, DeviceRecipe,
+    PinnedVerifyingKey, RecipeLintViolation, Registry, RegistryError, RegistryTrustPolicy,
+    SignedRegistryBundle, TrustTier, UnlockPolicy, VerifyingKey, REGISTRY_BUNDLE_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use sources::{
@@ -278,6 +278,7 @@ pub fn sign_publisher_manifest(
             key_id: key_id.to_string(),
             verifying_key_hex: pub_hex,
         }],
+        publisher_bindings: Vec::new(),
         revoked_key_ids: Default::default(),
         current_utc: Some(issued_at.to_string()),
         allow_unpinned_custom_key: false,
@@ -420,6 +421,7 @@ pub fn verify_signed_artifact(
                     key_id: parsed.key_id.clone(),
                     verifying_key_hex: pub_hex,
                 }],
+                publisher_bindings: Vec::new(),
                 revoked_key_ids: Default::default(),
                 current_utc: Some(now_utc.to_string()),
                 allow_unpinned_custom_key: false,
@@ -456,6 +458,8 @@ pub struct LintFileViolation {
 pub struct LintRegistryReport {
     pub recipes_checked: usize,
     pub brand_policies_checked: usize,
+    #[serde(default)]
+    pub attestations_checked: usize,
     pub violations: Vec<LintFileViolation>,
 }
 
@@ -561,6 +565,13 @@ pub fn write_non_symlink_file(path: &Path, content: &str) -> Result<(), SignerEr
 }
 
 fn collect_sorted_json_files(dir: &Path) -> Result<Vec<PathBuf>, SignerError> {
+    collect_sorted_json_files_inner(dir, false)
+}
+
+fn collect_sorted_json_files_inner(
+    dir: &Path,
+    allow_empty: bool,
+) -> Result<Vec<PathBuf>, SignerError> {
     let dir_meta = fs::symlink_metadata(dir).map_err(|err| {
         SignerError::Io(format!(
             "cannot inspect directory '{}': {err}",
@@ -603,7 +614,7 @@ fn collect_sorted_json_files(dir: &Path) -> Result<Vec<PathBuf>, SignerError> {
         paths.push(path);
     }
     paths.sort();
-    if paths.is_empty() {
+    if paths.is_empty() && !allow_empty {
         return Err(SignerError::Usage(format!(
             "directory '{}' contains no .json files",
             dir.display()
@@ -612,21 +623,23 @@ fn collect_sorted_json_files(dir: &Path) -> Result<Vec<PathBuf>, SignerError> {
     Ok(paths)
 }
 
-/// Inspects a recipe file/array/directory and optional brand-policy directory, returning all
-/// structured lint findings without failing on individual rule violations.
+/// Inspects a recipe file/array/directory and optional brand-policy and community-attestation
+/// directories, returning all structured lint findings without failing on individual violations.
 pub fn inspect_registry_lint(
     recipe_target: Option<&Path>,
     brands_dir: Option<&Path>,
+    attestations_dir: Option<&Path>,
 ) -> Result<LintRegistryReport, SignerError> {
-    if recipe_target.is_none() && brands_dir.is_none() {
+    if recipe_target.is_none() && brands_dir.is_none() && attestations_dir.is_none() {
         return Err(SignerError::Usage(
-            "lint-registry requires a recipe input (--input/--recipes/--recipes-dir) or --brands-dir"
+            "lint-registry requires a recipe input (--input/--recipes/--recipes-dir), --brands-dir, or --attestations-dir"
                 .to_string(),
         ));
     }
 
     let mut recipes_checked = 0usize;
     let mut brand_policies_checked = 0usize;
+    let mut attestations_checked = 0usize;
     let mut violations = Vec::new();
 
     if let Some(target) = recipe_target {
@@ -760,9 +773,72 @@ pub fn inspect_registry_lint(
         }
     }
 
+    if let Some(adirs) = attestations_dir {
+        // Zero records is a valid state (ADR 0015 ships schema/validators first).
+        let files = collect_sorted_json_files_inner(adirs, true)?;
+        let mut seen_attestations = BTreeSet::new();
+        for file_path in files {
+            let file_label = file_path.display().to_string();
+            let raw = read_bounded_non_symlink_text(&file_path, MAX_INPUT_JSON_BYTES)?;
+            let parsed: serde_json::Value = serde_json::from_str(&raw)?;
+            let items: Vec<&serde_json::Value> = match &parsed {
+                serde_json::Value::Array(arr) => {
+                    if arr.is_empty() {
+                        violations.push(LintFileViolation {
+                            file: file_label.clone(),
+                            violation: RecipeLintViolation {
+                                code: "EMPTY_ARRAY".to_string(),
+                                field: "$".to_string(),
+                                message: "community attestation array must not be empty"
+                                    .to_string(),
+                            },
+                        });
+                        continue;
+                    }
+                    arr.iter().collect()
+                }
+                other => vec![other],
+            };
+
+            for (idx, item) in items.iter().enumerate() {
+                attestations_checked += 1;
+                let item_label = if parsed.is_array() {
+                    format!("{file_label}[{idx}]")
+                } else {
+                    file_label.clone()
+                };
+                for v in lint_attestation_value(item) {
+                    violations.push(LintFileViolation {
+                        file: item_label.clone(),
+                        violation: v,
+                    });
+                }
+                if let Ok(attestation) =
+                    serde_json::from_value::<CommunityAttestation>((*item).clone())
+                {
+                    let norm = attestation.attestation_id.trim().to_ascii_lowercase();
+                    if !seen_attestations.insert(norm) {
+                        violations.push(LintFileViolation {
+                            file: item_label,
+                            violation: RecipeLintViolation {
+                                code: "DUPLICATE_ATTESTATION".to_string(),
+                                field: "attestation_id".to_string(),
+                                message: format!(
+                                    "duplicate community attestation '{}'",
+                                    attestation.attestation_id
+                                ),
+                            },
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     Ok(LintRegistryReport {
         recipes_checked,
         brand_policies_checked,
+        attestations_checked,
         violations,
     })
 }
@@ -771,8 +847,9 @@ pub fn inspect_registry_lint(
 pub fn lint_registry(
     recipe_target: Option<&Path>,
     brands_dir: Option<&Path>,
+    attestations_dir: Option<&Path>,
 ) -> Result<LintRegistryReport, SignerError> {
-    let report = inspect_registry_lint(recipe_target, brands_dir)?;
+    let report = inspect_registry_lint(recipe_target, brands_dir, attestations_dir)?;
     if !report.violations.is_empty() {
         let joined = report
             .violations
@@ -1335,10 +1412,44 @@ mod tests {
         )
         .expect("write brand");
 
-        let report =
-            lint_registry(Some(&recipes_dir), Some(&brands_dir)).expect("valid lint passes");
+        let attestations_dir = dir.join("attestations");
+        fs::create_dir_all(&attestations_dir).expect("attestations dir");
+        let attestation = serde_json::json!({
+            "format_version": "1.0.0",
+            "attestation_id": "signer-test-bluejay-install-2026-12-20",
+            "attester": "signer-test",
+            "codename": "bluejay",
+            "model": "Pixel 6a",
+            "rom_project": "LineageOS",
+            "rom_version": "24.0",
+            "rom_sha256": "a".repeat(64),
+            "outcome": "install_succeeded",
+            "tested_units": 1,
+            "attested_at": "2026-12-20",
+            "notes": "Synthetic signer test fixture, not a real attestation.",
+            "provenance": [
+                {
+                    "fact": "Synthetic fixture provenance",
+                    "source_url": "https://wiki.lineageos.org/devices/bluejay/install",
+                    "retrieved_at": "2026-12-20"
+                }
+            ]
+        });
+        fs::write(
+            attestations_dir.join("signer-test-bluejay-install-2026-12-20.json"),
+            serde_json::to_string_pretty(&attestation).expect("attestation json"),
+        )
+        .expect("write attestation");
+
+        let report = lint_registry(
+            Some(&recipes_dir),
+            Some(&brands_dir),
+            Some(&attestations_dir),
+        )
+        .expect("valid lint passes");
         assert_eq!(report.recipes_checked, 2);
         assert_eq!(report.brand_policies_checked, 1);
+        assert_eq!(report.attestations_checked, 1);
         assert!(report.violations.is_empty());
 
         let bundled = bundle_registry_dir(&recipes_dir).expect("bundles cleanly");
@@ -1354,7 +1465,7 @@ mod tests {
             serde_json::to_string_pretty(&bad).expect("bad json"),
         )
         .expect("write evil");
-        assert!(lint_registry(Some(&recipes_dir), None).is_err());
+        assert!(lint_registry(Some(&recipes_dir), None, None).is_err());
         assert!(bundle_registry_dir(&recipes_dir).is_err());
 
         let _ = fs::remove_dir_all(&dir);

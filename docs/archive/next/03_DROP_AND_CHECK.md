@@ -4,7 +4,7 @@ The user drags ROM files into the app. RomPilot says whether they fit this phone
 
 A file check can show that a file **says** it is for your phone and matches a published hash. It cannot prove an unknown ROM is free of malware.
 
-## Trust levels (Implemented on `main` — ADR [`0011`](../adr/0011-drop-and-check-trust-levels-and-expert-lane.md), S3 amended)
+## Trust levels (Implemented on `main` — ADR [`0011`](../../adr/0011-drop-and-check-trust-levels-and-expert-lane.md), S3 amended)
 | Level | Meaning | May flash? |
 |---|---|---|
 | L3 Verified | Matches the signed registry, or a project signature checked against a pinned key | Guided |

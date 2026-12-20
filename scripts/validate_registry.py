@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Validate all registry JSON files under registry/recipes/ and registry/brands/.
+"""Validate all registry JSON files under registry/recipes/, registry/brands/ and registry/attestations/.
 
 Enforces:
-- Strict Draft-07 subset schema compliance against registry/recipe.schema.json
-  and registry/brand-policy.schema.json (including additionalProperties: false)
+- Strict Draft-07 subset schema compliance against registry/recipe.schema.json,
+  registry/brand-policy.schema.json and registry/attestation.schema.json (including additionalProperties: false)
 - S8 critical partition opt-in flag (`allow_critical_partition == true`)
 - S11 zero shell command strings / vendor flash scripts across all fields
 - Unattested recipes kept `experimental: true` (`tested_units == 0`)
@@ -364,6 +364,57 @@ def validate_brand_policy_lints(policy: dict[str, Any], file_label: str, errors:
             errors.append(f"{entry_label}.retrieved_at: must be a valid calendar YYYY-MM-DD date, got {ret_at!r}")
 
 
+ATTESTATION_OUTCOMES: frozenset[str] = frozenset(
+    {"install_succeeded", "restore_succeeded", "boot_failed", "install_failed_recovered"}
+)
+
+
+def validate_attestation_lints(record: dict[str, Any], file_label: str, errors: list[str]) -> None:
+    """Lint a community attestation record (ADR 0015). Records are unverified review-queue
+    data: these checks mirror brand lints and never grant trust."""
+    validate_no_shell_tokens(record, file_label, errors)
+
+    for key in ("attestation_id", "attester", "codename", "model", "rom_project", "rom_version"):
+        value = record.get(key)
+        if not isinstance(value, str) or not value.strip():
+            errors.append(f"{file_label}.{key}: must not be empty or whitespace-only")
+
+    sha = record.get("rom_sha256", "")
+    if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{64}", sha):
+        errors.append(f"{file_label}.rom_sha256: must be 64 lowercase hex chars, got {sha!r}")
+
+    outcome = record.get("outcome", "")
+    if outcome not in ATTESTATION_OUTCOMES:
+        errors.append(f"{file_label}.outcome: must be one of {sorted(ATTESTATION_OUTCOMES)}, got {outcome!r}")
+
+    units = record.get("tested_units")
+    if isinstance(units, bool) or not isinstance(units, int) or units < 1:
+        errors.append(f"{file_label}.tested_units: must be >= 1 for a community attestation, got {units!r}")
+
+    attested_at = record.get("attested_at", "")
+    if not isinstance(attested_at, str) or not is_valid_iso_date(attested_at):
+        errors.append(f"{file_label}.attested_at: must be a valid calendar YYYY-MM-DD date, got {attested_at!r}")
+
+    prov = record.get("provenance")
+    if not isinstance(prov, list) or not prov:
+        errors.append(f"{file_label}: provenance must be a non-empty list")
+        return
+
+    for idx, entry in enumerate(prov):
+        entry_label = f"{file_label}.provenance[{idx}]"
+        if not isinstance(entry, dict):
+            continue
+        fact = entry.get("fact", "")
+        if not isinstance(fact, str) or not fact.strip():
+            errors.append(f"{entry_label}.fact: must not be empty or whitespace-only")
+        src_url = entry.get("source_url", "")
+        if not isinstance(src_url, str) or not is_valid_https_url(src_url):
+            errors.append(f"{entry_label}.source_url: must be a valid https:// URL with host, got {src_url!r}")
+        ret_at = entry.get("retrieved_at", "")
+        if not isinstance(ret_at, str) or not is_valid_iso_date(ret_at):
+            errors.append(f"{entry_label}.retrieved_at: must be a valid calendar YYYY-MM-DD date, got {ret_at!r}")
+
+
 def _load_strict_schema(schema_path: Path, label: str, errors: list[str]) -> dict[str, Any] | None:
     if not schema_path.is_file():
         errors.append(f"Missing schema file: {schema_path}")
@@ -374,22 +425,29 @@ def _load_strict_schema(schema_path: Path, label: str, errors: list[str]) -> dic
     return schema
 
 
-def validate_registry_tree(repo_root: Path) -> tuple[list[str], int, int]:
-    """Validate all recipes/*.json and brands/*.json under repo_root/registry/."""
+def validate_registry_tree(repo_root: Path) -> tuple[list[str], int, int, int]:
+    """Validate all recipes/*.json, brands/*.json and attestations/*.json under repo_root/registry/."""
     errors: list[str] = []
     registry_dir = repo_root / "registry"
     recipe_schema_path = registry_dir / "recipe.schema.json"
     brand_schema_path = registry_dir / "brand-policy.schema.json"
+    attestation_schema_path = registry_dir / "attestation.schema.json"
 
     recipe_schema = _load_strict_schema(recipe_schema_path, "registry/recipe.schema.json", errors)
     brand_schema = _load_strict_schema(brand_schema_path, "registry/brand-policy.schema.json", errors)
-    if recipe_schema is None or brand_schema is None:
-        return errors, 0, 0
+    attestation_schema = _load_strict_schema(attestation_schema_path, "registry/attestation.schema.json", errors)
+    if recipe_schema is None or brand_schema is None or attestation_schema is None:
+        return errors, 0, 0, 0
 
-    schema_paths = {recipe_schema_path.resolve(), brand_schema_path.resolve()}
+    schema_paths = {
+        recipe_schema_path.resolve(),
+        brand_schema_path.resolve(),
+        attestation_schema_path.resolve(),
+    }
     json_files = sorted(registry_dir.rglob("*.json"))
     recipe_count = 0
     brand_count = 0
+    attestation_count = 0
 
     for jf in json_files:
         if jf.resolve() in schema_paths:
@@ -413,6 +471,18 @@ def validate_registry_tree(repo_root: Path) -> tuple[list[str], int, int]:
                 errors.append(f"{rel}: filename `{jf.name}` should match brand `{expected_name}`")
             continue
 
+        if jf.parent.name == "attestations":
+            if not isinstance(payload, dict):
+                errors.append(f"{rel}: community attestation file must be a JSON object")
+                continue
+            attestation_count += 1
+            validate_node(payload, attestation_schema, rel, errors)
+            validate_attestation_lints(payload, rel, errors)
+            expected_name = f"{payload.get('attestation_id')}.json"
+            if jf.name != expected_name:
+                errors.append(f"{rel}: filename `{jf.name}` should match attestation_id `{expected_name}`")
+            continue
+
         # Accept either single DeviceRecipe objects or a JSON array of DeviceRecipe items.
         items = payload if isinstance(payload, list) else [payload]
         if not items:
@@ -432,7 +502,7 @@ def validate_registry_tree(repo_root: Path) -> tuple[list[str], int, int]:
         errors.append("registry/recipes/: expected at least one draft recipe JSON file")
     if brand_count == 0:
         errors.append("registry/brands/: expected at least one brand unlock-policy JSON file")
-    return errors, recipe_count, brand_count
+    return errors, recipe_count, brand_count, attestation_count
 
 
 def _expect_fails(fn_errs: list[str], label: str, expected_substr: str = "") -> str | None:
@@ -444,7 +514,7 @@ def _expect_fails(fn_errs: list[str], label: str, expected_substr: str = "") -> 
 
 
 def run_self_test(repo_root: Path) -> int:
-    real_errs, recipe_count, brand_count = validate_registry_tree(repo_root)
+    real_errs, recipe_count, brand_count, attestation_count = validate_registry_tree(repo_root)
     if real_errs:
         print("SELF-TEST FAIL: repository registry validation failed:", file=sys.stderr)
         for err in real_errs:
@@ -644,11 +714,64 @@ def run_self_test(repo_root: Path) -> int:
         print(msg, file=sys.stderr)
         return 1
 
-    # 8. Temp-tree filename mismatch check for both recipes/ and brands/
+    # 8. Community attestation schema + lint checks (synthetic records only; none ship in-repo)
+    attestation_schema = json.loads((repo_root / "registry/attestation.schema.json").read_text(encoding="utf-8"))
+    good_attestation = {
+        "format_version": "1.0.0",
+        "attestation_id": "selftest-bluejay-install-2026-12-20",
+        "attester": "selftest",
+        "codename": "bluejay",
+        "model": "Pixel 6a",
+        "rom_project": "LineageOS",
+        "rom_version": "24.0",
+        "rom_sha256": "a" * 64,
+        "outcome": "install_succeeded",
+        "tested_units": 1,
+        "attested_at": "2026-12-20",
+        "notes": "Synthetic self-test fixture, not a real attestation.",
+        "provenance": [
+            {
+                "fact": "Synthetic fixture provenance",
+                "source_url": "https://wiki.lineageos.org/devices/bluejay/install",
+                "retrieved_at": "2026-12-20",
+            }
+        ],
+    }
+    errs = []
+    validate_node(good_attestation, attestation_schema, "good_attestation", errs)
+    validate_attestation_lints(good_attestation, "good_attestation", errs)
+    if errs:
+        print(f"SELF-TEST FAIL [good_attestation]: unexpected errors {errs}", file=sys.stderr)
+        return 1
+
+    bad_att = copy.deepcopy(good_attestation)
+    bad_att["rom_sha256"] = "not-hex"
+    bad_att["tested_units"] = 0
+    errs = []
+    validate_node(bad_att, attestation_schema, "bad_attestation", errs)
+    validate_attestation_lints(bad_att, "bad_attestation", errs)
+    if msg := _expect_fails(errs, "attestation_bad_sha", "rom_sha256"):
+        print(msg, file=sys.stderr)
+        return 1
+    if msg := _expect_fails(errs, "attestation_zero_units", "tested_units"):
+        print(msg, file=sys.stderr)
+        return 1
+
+    bad_att_prov = copy.deepcopy(good_attestation)
+    bad_att_prov["provenance"] = []
+    errs = []
+    validate_node(bad_att_prov, attestation_schema, "bad_attestation_prov", errs)
+    validate_attestation_lints(bad_att_prov, "bad_attestation_prov", errs)
+    if msg := _expect_fails(errs, "attestation_empty_prov", "provenance"):
+        print(msg, file=sys.stderr)
+        return 1
+
+    # 9. Temp-tree filename mismatch check for recipes/, brands/ and attestations/
     with tempfile.TemporaryDirectory() as tmp:
         tmp_root = Path(tmp)
         (tmp_root / "registry/recipes").mkdir(parents=True)
         (tmp_root / "registry/brands").mkdir(parents=True)
+        (tmp_root / "registry/attestations").mkdir(parents=True)
         (tmp_root / "registry/recipe.schema.json").write_text(
             (repo_root / "registry/recipe.schema.json").read_text(encoding="utf-8"),
             encoding="utf-8",
@@ -657,22 +780,32 @@ def run_self_test(repo_root: Path) -> int:
             (repo_root / "registry/brand-policy.schema.json").read_text(encoding="utf-8"),
             encoding="utf-8",
         )
+        (tmp_root / "registry/attestation.schema.json").write_text(
+            (repo_root / "registry/attestation.schema.json").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
         (tmp_root / "registry/recipes/wrong_recipe.json").write_text(
             json.dumps(sample_recipe), encoding="utf-8"
         )
         (tmp_root / "registry/brands/wrong_brand.json").write_text(
             json.dumps(sample_brand), encoding="utf-8"
         )
-        tmp_errs, _, _ = validate_registry_tree(tmp_root)
+        (tmp_root / "registry/attestations/wrong_attestation.json").write_text(
+            json.dumps(good_attestation), encoding="utf-8"
+        )
+        tmp_errs, _, _, _ = validate_registry_tree(tmp_root)
         if not any("should match codename" in e for e in tmp_errs):
             print(f"SELF-TEST FAIL [recipe_filename_mismatch]: {tmp_errs}", file=sys.stderr)
             return 1
         if not any("should match brand" in e for e in tmp_errs):
             print(f"SELF-TEST FAIL [brand_filename_mismatch]: {tmp_errs}", file=sys.stderr)
             return 1
+        if not any("should match attestation_id" in e for e in tmp_errs):
+            print(f"SELF-TEST FAIL [attestation_filename_mismatch]: {tmp_errs}", file=sys.stderr)
+            return 1
 
     print(
-        f"SELF-TEST PASS: {recipe_count} recipe(s) + {brand_count} brand policy record(s) + all schema/S8/S11/provenance negative checks verified."
+        f"SELF-TEST PASS: {recipe_count} recipe(s) + {brand_count} brand policy record(s) + {attestation_count} community attestation record(s) + all schema/S8/S11/provenance negative checks verified."
     )
     return 0
 
@@ -685,7 +818,7 @@ def main() -> int:
         print("Usage: validate_registry.py [--self-test]", file=sys.stderr)
         return 2
 
-    errors, recipe_count, brand_count = validate_registry_tree(repo_root)
+    errors, recipe_count, brand_count, attestation_count = validate_registry_tree(repo_root)
     if errors:
         print("FAIL: registry validation errors found:", file=sys.stderr)
         for err in errors:
@@ -693,7 +826,7 @@ def main() -> int:
         return 1
 
     print(
-        f"PASS: validated {recipe_count} recipe draft(s) and {brand_count} brand policy record(s) strictly against registry schemas."
+        f"PASS: validated {recipe_count} recipe draft(s), {brand_count} brand policy record(s) and {attestation_count} community attestation record(s) strictly against registry schemas."
     )
     return 0
 

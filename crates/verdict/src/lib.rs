@@ -133,7 +133,7 @@ pub fn assess_with_brands(
         None
     };
 
-    let (headline, prerequisites, next_steps) = match &verdict {
+    let (headline, prerequisites, mut next_steps) = match &verdict {
         Verdict::Supported { .. } => (
             format!(
                 "Supported: {} ({}) is eligible for verified ROM installation",
@@ -202,6 +202,13 @@ pub fn assess_with_brands(
         ),
     };
 
+    if matches!(verdict, Verdict::UnknownDevice { .. }) && profile_treble_enabled(profile) {
+        next_steps.push(
+            "Treble-capable device (ro.treble.enabled=true): an experimental generic system image (GSI) may be possible in Drop & Check / Expert lane only — never guided — and only with a verified stock restore image on disk. No verified ROM means RomPilot still refuses a guided install."
+                .to_string(),
+        );
+    }
+
     let safety_notes = vec![
         "Invariants S1/S2: Exact codename, model, and SKU must match a verified recipe in both Android and fastboot.".to_string(),
         "Invariant S3/S11: Only SHA-256 verified ROMs and typed recipe actions are permitted; no shell commands from registry data.".to_string(),
@@ -244,6 +251,27 @@ pub fn assess_with_brands(
     }
 }
 
+/// True when the scanned profile self-reports Treble support (`ro.treble.enabled=true`).
+fn profile_treble_enabled(profile: &DeviceProfile) -> bool {
+    profile
+        .properties
+        .get("ro.treble.enabled")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+}
+
+/// Records Treble capability as evidence on no-recipe refusals (Phase H): a Treble device
+/// *may* boot an experimental GSI, but the verdict stays `UnknownDevice` — GSIs are
+/// Expert-lane-only and never guided (rule R4). No-op unless Treble is reported.
+fn push_treble_gsi_evidence(profile: &DeviceProfile, evidence: &mut Vec<EvidenceItem>) {
+    if profile_treble_enabled(profile) {
+        evidence.push(EvidenceItem {
+            source: "probe".to_string(),
+            key: "ro.treble.enabled".to_string(),
+            value: "true".to_string(),
+        });
+    }
+}
+
 /// Evaluates whether `profile` is supported by `registry`, failing closed on any gap.
 pub fn evaluate(profile: &DeviceProfile, registry: &Registry) -> Verdict {
     evaluate_with_brands(profile, registry, &[])
@@ -279,6 +307,7 @@ pub fn evaluate_with_brands(
                 return brand_verdict;
             }
         }
+        push_treble_gsi_evidence(profile, &mut evidence);
         return Verdict::UnknownDevice {
             reason: "Device registry signature is unverified; failing closed.".to_string(),
             evidence,
@@ -335,6 +364,7 @@ pub fn evaluate_with_brands(
                 return brand_verdict;
             }
         }
+        push_treble_gsi_evidence(profile, &mut evidence);
         return Verdict::UnknownDevice { reason, evidence };
     };
 

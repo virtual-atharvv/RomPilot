@@ -1075,11 +1075,13 @@ def classify_artifact(filename: str) -> tuple[int, str, str]:
         return (4, "Linux", "Debian Package (`.deb`)")
     if lower.endswith(".rpm"):
         return (5, "Linux", "RPM Package (`.rpm`)")
+    if lower.endswith(".apk"):
+        return (6, "Android", "CanIFlash Scout (`.apk`)")
     if lower == "sha256sums.sig":
-        return (6, "Security", "Detached Signature (`.sig`)")
+        return (7, "Security", "Detached Signature (`.sig`)")
     if lower.endswith(".pem"):
-        return (7, "Security", "Release Public Key (`.pem`)")
-    return (8, "Other", "Release Asset")
+        return (8, "Security", "Release Public Key (`.pem`)")
+    return (9, "Other", "Release Asset")
 
 
 def escape_markdown_table_cell(value: str) -> str:
@@ -1146,7 +1148,7 @@ def format_checksums_section(
 
         owner = gh_repo.split("/", 1)[0] if "/" in gh_repo else "virtual-atharvv"
         sample_asset = next(
-            (r[1] for r in rows if r[2] in {"Linux", "Windows", "macOS"}),
+            (r[1] for r in rows if r[2] in {"Linux", "Windows", "macOS", "Android"}),
             "RomPilot-*",
         )
         signing_bits: list[str] = []
@@ -1227,34 +1229,43 @@ def read_repo_context(repo_root: Path) -> dict[str, object]:
         except (OSError, json.JSONDecodeError):
             pass
 
+    recipes_dir = registry_dir / "recipes"
     recipe_files: list[Path] = []
     attested_recipes = 0
     tested_units = 0
-    if registry_dir.is_dir():
-        for path in sorted(registry_dir.rglob("*")):
-            if not path.is_file():
+    if recipes_dir.is_dir():
+        for path in sorted(recipes_dir.glob("*.json")):
+            if not path.is_file() or path.name.endswith(".schema.json"):
                 continue
-            if path.name in {"recipe.schema.json", "README.md"}:
-                continue
-            if path.suffix.lower() in {".json", ".yaml", ".yml"}:
-                recipe_files.append(path)
-                if path.suffix.lower() == ".json":
-                    try:
-                        recipe_data = json.loads(path.read_text(encoding="utf-8"))
-                        att = recipe_data.get("hardware_attestation")
-                        if isinstance(att, dict):
-                            if att.get("hardware_attested") is True:
-                                attested_recipes += 1
-                            units = att.get("tested_units")
-                            if isinstance(units, int) and units > 0:
-                                tested_units += units
-                    except (OSError, json.JSONDecodeError):
-                        pass
+            recipe_files.append(path)
+            try:
+                recipe_data = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(recipe_data, dict):
+                    continue
+                att = recipe_data.get("hardware_attestation")
+                if isinstance(att, dict):
+                    if att.get("hardware_attested") is True:
+                        attested_recipes += 1
+                    units = att.get("tested_units")
+                    if isinstance(units, int) and not isinstance(units, bool) and units > 0:
+                        tested_units += units
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    brands_dir = registry_dir / "brands"
+    brand_policy_count = 0
+    if brands_dir.is_dir():
+        brand_policy_count = sum(
+            1
+            for path in sorted(brands_dir.glob("*.json"))
+            if path.is_file() and not path.name.endswith(".schema.json")
+        )
 
     return {
         "app_name": app_name,
         "app_version": app_version,
         "recipe_count": len(recipe_files),
+        "brand_policy_count": brand_policy_count,
         "attested_recipes": attested_recipes,
         "tested_units": tested_units,
         "schema_families": schema_families,
@@ -1324,14 +1335,20 @@ def format_safety_attestation_section(
     recipe_count = int(ctx["recipe_count"])
     attested_recipes = int(ctx["attested_recipes"])
     tested_units = int(ctx["tested_units"])
+    brand_policy_count = int(ctx.get("brand_policy_count", 0))
     schema_families = list(ctx["schema_families"])  # type: ignore[arg-type]
     families_text = ", ".join(f"`{fam}`" for fam in schema_families) if schema_families else "none declared"
     _ = (target_tag, git_target_ref, target_sha, previous_tag, release_name, is_prerelease)
 
+    brand_clause = (
+        f", `{brand_policy_count}` brand unlock policy record(s)"
+        if brand_policy_count > 0
+        else ""
+    )
     lines = [
         "### Safety & Hardware Attestation Status",
         "",
-        f"- **Curated Registry (`registry/`):** `{recipe_count}` curated device recipe file(s) (`{attested_recipes}` hardware-attested, `{tested_units}` tested unit(s); schema families: {families_text}).",
+        f"- **Curated Registry (`registry/`):** `{recipe_count}` curated device recipe file(s){brand_clause} (`{attested_recipes}` hardware-attested, `{tested_units}` tested unit(s); schema families: {families_text}).",
         "- **Fail-Closed Execution (S1–S12):** Unsigned or unmatched recipes refuse (`UnknownDevice`). Never flash without SHA-256 verification (S3), a verified stock image on disk (S4), and explicit consent (S12); never auto-relock the bootloader (S7).",
     ]
     return "\n".join(lines)

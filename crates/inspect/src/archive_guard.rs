@@ -49,6 +49,10 @@ pub struct ArchiveInspection {
     pub has_metadata_pb: bool,
     pub has_flash_all_script: bool,
     pub has_whole_file_cert: bool,
+    /// A `system.img` payload entry is present (generic system image candidate, Phase H).
+    pub has_system_image: bool,
+    /// A Treble-named `.img` entry (`treble*.img`) is present (GSI candidate, Phase H).
+    pub has_treble_named_image: bool,
     pub metadata_files: BTreeMap<String, String>,
 }
 
@@ -178,6 +182,15 @@ pub fn inspect_zip_file(
         }
         if !is_dir && is_flash_all_name(&norm_lower) {
             result.has_flash_all_script = true;
+        }
+        if !is_dir {
+            let base = norm_lower.rsplit('/').next().unwrap_or(norm_lower.as_str());
+            if base == "system.img" {
+                result.has_system_image = true;
+            }
+            if base.contains("treble") && base.ends_with(".img") {
+                result.has_treble_named_image = true;
+            }
         }
         if norm_lower == "meta-inf/cert.rsa"
             || norm_lower == "meta-inf/cert.dsa"

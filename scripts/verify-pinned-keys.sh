@@ -219,6 +219,28 @@ def parse_pinned_table(clean_src: str, const_name: str) -> list[tuple[str, str]]
         raise ValueError(f"Unexpected trailing token `{tail}` inside `{const_name}` (non-literal expressions forbidden)")
     return entries
 
+def parse_publisher_bindings(clean_src: str) -> list[tuple[str, str, str, list[str]]]:
+    """Parse PRODUCTION_PUBLISHER_BINDINGS (&[(&str,&str,&str,&[&str])]); absent const = no bindings."""
+    head = re.search(r"pub\s+const\s+PRODUCTION_PUBLISHER_BINDINGS[^=]*=\s*&\s*\[", clean_src)
+    if not head:
+        return []
+    rest = clean_src[head.end():]
+    end = rest.find("];")
+    if end < 0:
+        raise ValueError("Could not find closing `];` of `PRODUCTION_PUBLISHER_BINDINGS`")
+    body = rest[:end].strip()
+    if not body:
+        return []
+    entry_re = re.compile(r'\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*&\s*\[([^\]]*)\]\s*\)')
+    entries: list[tuple[str, str, str, list[str]]] = []
+    remainder = entry_re.sub("", body).replace(",", " ").strip()
+    if remainder:
+        raise ValueError(f"Unexpected token `{remainder[:60]}` inside `PRODUCTION_PUBLISHER_BINDINGS` (non-literal expressions forbidden)")
+    for m in entry_re.finditer(body):
+        hosts = re.findall(r'"([^"]*)"', m.group(4))
+        entries.append((m.group(1), m.group(2), m.group(3), hosts))
+    return entries
+
 def validate_pinned_file(path: Path, forbidden_pubkeys: dict[str, str]) -> list[str]:
     errors: list[str] = []
     src = path.read_text(encoding="utf-8")
@@ -279,6 +301,43 @@ def validate_pinned_file(path: Path, forbidden_pubkeys: dict[str, str]) -> list[
             if point_err is not None:
                 errors.append(f"{table_name} ({key_id}): {point_err}")
 
+    # Publisher identity bindings (Phase H): every binding must reference a pinned publisher
+    # key, and once bindings are provisioned every pinned publisher key needs one.
+    try:
+        bindings = parse_publisher_bindings(clean)
+    except ValueError as exc:
+        errors.append(str(exc))
+        bindings = []
+    publisher_key_ids = {key_id for key_id, _ in pub_keys}
+    bound_key_ids: set[str] = set()
+    for key_id, publisher_id, channel_handle, hosts in bindings:
+        if key_id not in publisher_key_ids:
+            errors.append(
+                f"PRODUCTION_PUBLISHER_BINDINGS: binding for unpinned publisher key `{key_id}`"
+            )
+        if key_id in bound_key_ids:
+            errors.append(f"PRODUCTION_PUBLISHER_BINDINGS: duplicate binding for key_id `{key_id}`")
+        bound_key_ids.add(key_id)
+        if not publisher_id or any(c.isspace() for c in publisher_id):
+            errors.append(f"PRODUCTION_PUBLISHER_BINDINGS ({key_id}): invalid publisher_id `{publisher_id}`")
+        lower_channel = channel_handle.lower()
+        if (
+            not channel_handle.startswith("@")
+            or "t.me/s/" in lower_channel
+            or "telegram.me/s/" in lower_channel
+            or any(c.isspace() for c in channel_handle)
+        ):
+            errors.append(f"PRODUCTION_PUBLISHER_BINDINGS ({key_id}): invalid channel_handle `{channel_handle}` (expected @handle, no scraping URLs)")
+        for host in hosts:
+            if not re.fullmatch(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?", host) or "://" in host or "/" in host:
+                errors.append(f"PRODUCTION_PUBLISHER_BINDINGS ({key_id}): invalid allowed host `{host}` (bare lowercase hostname only)")
+    if bindings:
+        for key_id, _ in pub_keys:
+            if key_id not in bound_key_ids:
+                errors.append(
+                    f"PRODUCTION_PUBLISHER_PINNED_KEYS ({key_id}): no binding in PRODUCTION_PUBLISHER_BINDINGS (required once bindings are provisioned)"
+                )
+
     return errors
 
 def run_self_test(repo_root: Path, forbidden: dict[str, str]) -> int:
@@ -292,6 +351,7 @@ def run_self_test(repo_root: Path, forbidden: dict[str, str]) -> int:
     good_reg = pubkey_hex_from_seed(hashlib.sha256(b"self-test-registry-key-material-alpha").digest())
     good_upd = pubkey_hex_from_seed(hashlib.sha256(b"self-test-update-key-material-beta").digest())
     good_pub = pubkey_hex_from_seed(hashlib.sha256(b"self-test-publisher-key-material-gamma").digest())
+    good_pub_bob = pubkey_hex_from_seed(hashlib.sha256(b"self-test-publisher-key-material-delta").digest())
 
     test_5a = pubkey_hex_from_seed(bytes([0x5A] * 32))
     test_6a = pubkey_hex_from_seed(bytes([0x6A] * 32))
@@ -387,6 +447,50 @@ pub const PRODUCTION_PUBLISHER_PINNED_KEYS: &[(&str, &str)] = &[{pub}];
             ),
             False,
             "weak/small-order",
+        ),
+        (
+            "valid_with_publisher_binding",
+            template.format(
+                reg=f'("prod-registry-2026-01", "{good_reg}")',
+                upd=f'("prod-update-2026-01", "{good_upd}")',
+                pub=f'("maint-alice-01", "{good_pub}")',
+            )
+            + 'pub const PRODUCTION_PUBLISHER_BINDINGS: &[(&str, &str, &str, &[&str])] = &[("maint-alice-01", "maintainer-alice", "@rompilot_maintainer", &["sourceforge.net"])];\n',
+            True,
+            "",
+        ),
+        (
+            "reject_binding_unpinned_key",
+            template.format(
+                reg=f'("prod-registry-2026-01", "{good_reg}")',
+                upd=f'("prod-update-2026-01", "{good_upd}")',
+                pub=f'("maint-alice-01", "{good_pub}")',
+            )
+            + 'pub const PRODUCTION_PUBLISHER_BINDINGS: &[(&str, &str, &str, &[&str])] = &[("maint-ghost-01", "maintainer-ghost", "@ghost_builds", &[])];\n',
+            False,
+            "binding for unpinned publisher key",
+        ),
+        (
+            "reject_binding_bad_channel",
+            template.format(
+                reg=f'("prod-registry-2026-01", "{good_reg}")',
+                upd=f'("prod-update-2026-01", "{good_upd}")',
+                pub=f'("maint-alice-01", "{good_pub}")',
+            )
+            + 'pub const PRODUCTION_PUBLISHER_BINDINGS: &[(&str, &str, &str, &[&str])] = &[("maint-alice-01", "maintainer-alice", "rompilot_maintainer", &[])];\n',
+            False,
+            "invalid channel_handle",
+        ),
+        (
+            "reject_pinned_publisher_without_binding",
+            template.format(
+                reg=f'("prod-registry-2026-01", "{good_reg}")',
+                upd=f'("prod-update-2026-01", "{good_upd}")',
+                pub=f'("maint-alice-01", "{good_pub}"), ("maint-bob-01", "{good_pub_bob}")',
+            )
+            + 'pub const PRODUCTION_PUBLISHER_BINDINGS: &[(&str, &str, &str, &[&str])] = &[("maint-alice-01", "maintainer-alice", "@rompilot_maintainer", &[])];\n',
+            False,
+            "no binding in PRODUCTION_PUBLISHER_BINDINGS",
         ),
     ]
 
