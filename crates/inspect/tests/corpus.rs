@@ -982,10 +982,11 @@ fn fuzz_seed_corpora_offline_regression_never_panic_and_enforce_fail_closed() {
 
     // 2. inspect_ota seeds
     for (name, bytes) in list_seeds("inspect_ota") {
-        let text = String::from_utf8_lossy(&bytes);
+        // Normalize CRLF so Windows checkouts exercise the same seed content.
+        let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
         let (meta, props) = match text.split_once("\n---\n") {
             Some((m, p)) => (m, Some(p)),
-            None => (text.as_ref(), None),
+            None => (text.as_str(), None),
         };
         let eval = evaluate_ota_metadata(&dev, meta, props, true, false);
         if name.starts_with("valid_") {

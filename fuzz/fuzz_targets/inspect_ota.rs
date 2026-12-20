@@ -25,10 +25,11 @@ fuzz_target!(|data: &[u8]| {
     if data.len() > 256 * 1024 {
         return;
     }
-    let text = String::from_utf8_lossy(data);
+    // Normalize CRLF so fuzz seeds behave identically across host platforms.
+    let text = String::from_utf8_lossy(data).replace("\r\n", "\n");
     let (meta_text, props_text) = match text.split_once("\n---\n") {
         Some((m, p)) => (m, Some(p)),
-        None => (text.as_ref(), None),
+        None => (text.as_str(), None),
     };
     let profile = bluejay_profile();
     let _ = evaluate_ota_metadata(&profile, meta_text, props_text, true, false);
