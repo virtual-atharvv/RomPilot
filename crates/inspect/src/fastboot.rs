@@ -23,13 +23,24 @@ pub fn evaluate_android_info(profile: &DeviceProfile, text: &str) -> FastbootEva
         if line.is_empty() {
             continue;
         }
-        let Some(rest) = line.strip_prefix("require").map(str::trim_start) else {
+        let Some(after_require) = line.strip_prefix("require") else {
             // Unrecognized non-empty directive cannot silently pass if malformed.
             failures.push(format!(
                 "Unrecognized directive in android-info.txt: '{line}'"
             ));
             continue;
         };
+        if after_require
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_whitespace())
+        {
+            failures.push(format!(
+                "Malformed require directive in android-info.txt (missing separator): '{line}'"
+            ));
+            continue;
+        }
+        let rest = after_require.trim_start();
         let Some((key_raw, val_raw)) = rest.split_once('=') else {
             failures.push(format!("Malformed require line: '{line}'"));
             continue;
