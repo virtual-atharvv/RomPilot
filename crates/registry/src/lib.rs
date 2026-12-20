@@ -2432,16 +2432,15 @@ mod tests {
         RegistryTrustPolicy, RomEntry, SignatureStatus, SignedRegistryBundle, StockPartitionImage,
         StockRestoreSpec, TrustTier, UnlockPolicy, VariantConstraints,
     };
-    use std::time::{SystemTime, UNIX_EPOCH};
-
     fn ephemeral_test_signer(offset: u8) -> EphemeralSigningKey {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or(1);
+        // Deterministic per-offset seed (no wall clock): 17 is invertible mod 256, so
+        // distinct offsets always yield distinct seeds. The previous time-derived seed
+        // collided signer/other pairs with ~1/256 probability per run (flaky on CI).
         let mut buf = [0u8; 32];
         for (idx, byte) in buf.iter_mut().enumerate() {
-            *byte = ((nanos as usize + idx * 13 + usize::from(offset)) & 0xff) as u8;
+            *byte = offset
+                .wrapping_mul(17)
+                .wrapping_add((idx as u8).wrapping_mul(13));
         }
         EphemeralSigningKey::from_seed(buf)
     }
