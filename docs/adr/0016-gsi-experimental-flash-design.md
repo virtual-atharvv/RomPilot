@@ -36,3 +36,7 @@ Existing primitives this design builds on (all verified in tree):
 
 - Until M5 hardware gates pass, GSIs remain detect-and-warn only — no user-facing flash path, no schema change, default/nightly builds unchanged.
 - When implemented, GSIs stay Expert-lane-only forever under this ADR; promoting any GSI to guided would require a new ADR plus Tier A attestation per roadmap §7.
+
+## Interim defense-in-depth (implemented 2026-12-20, pre-M5)
+
+Independent of inspection-time trust caps, both executor gates now refuse `ArtifactKind::GsiZip` explicitly: `validate_guided_inspection_gate` and `validate_expert_lane_prerequisites` in `crates/executor/src/first_flight.rs` (the single choke point used by both Step 5 expert paths). Unit-tested: a GSI `L1` report is refused by both lanes even with every other expert prerequisite satisfied. Flash execution itself remains unimplemented; the planner gate in Proposal §2 lands with the M5 implementation. A `valid_gsi_system.zip` fuzz seed was also added to `fuzz/corpus/inspect_zip/` (offline seed regression must stay fail-closed).
