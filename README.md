@@ -121,7 +121,7 @@ The full set (S1 to S12) is in [`roadmap.md`](roadmap.md#2-safety-invariants-nev
 
 ## Roadmap
 
-**Current focus (Phases A–G Software & CI Build-Complete on `main`; Phase H Software Tracks Built on `pvt`; Hardware Testing Parked):** All buildable software, trilingual (EN/HI/ES) end-user/developer flows, security hardening (`fuzz/`, `deny.toml`, SBOMs, SHA-pinned workflows, tightened Tauri capabilities/CSP), custom active-flash-locked updater, package manifest generators, `8` unsigned primary-source recipe drafts (`bluejay`, `dubai`, `kebab`, `cupid`, `panther` (crDroid), `shiba` (/e/OS), `lynx`, `lemonade`), community-attestation records (ADR 0015), publisher identity bindings, GSI detection capped at Expert-only, and a metadata-only Telegram publisher tool from [`docs/BUILD_README.md`](docs/BUILD_README.md) (`default` and `Nightly` builds keep device writes disabled with `real_flash_enabled: false`). All physical hardware, live-network, Windows clean-PC, external audit (`V1`–`V18`), and owner items (`O1`–`O10`) remain open and parked (`2/10` real devices scanned: `RMX5030` & `SM-T225`/`gta7lite` on Linux; `0` real phones flashed).
+**Current focus (Phases A–G Software & CI Build-Complete on `main`; Phase H Software Tracks Built on `pvt`; Hardware Testing Parked):** All buildable software, trilingual (EN/HI/ES) end-user/developer flows, security hardening (`fuzz/`, `deny.toml`, SBOMs, SHA-pinned workflows, tightened Tauri capabilities/CSP), custom active-flash-locked updater, package manifest generators, `8` unsigned primary-source recipe drafts (`bluejay`, `dubai`, `kebab`, `cupid`, `panther` (crDroid), `shiba` (/e/OS), `lynx`, `lemonade`), community-attestation records (ADR 0015), publisher identity bindings, GSI detection capped at Expert-only, and a metadata-only Telegram publisher tool from [`docs/BUILD_README.md`](docs/BUILD_README.md) (`default` and `Nightly` builds keep device writes disabled with `real_flash_enabled: false`). All physical hardware, live-network, Windows clean-PC, external audit (`V1`–`V18`), and remaining owner items (`O1`–`O9`) remain open and parked; landing-page truth sign-off (`O10`) completed 2026-12-21 after live production verification (`2/10` real devices scanned: `RMX5030` & `SM-T225`/`gta7lite` on Linux; `0` real phones flashed).
 
 | Version / Step | Name | Delivers | Actual Verified State (`0` Real Phones Flashed) |
 |---|---|---|---|
@@ -162,7 +162,7 @@ Code, device testing, documentation and Hindi translation all help. Start with [
 
 | File | Purpose |
 |---|---|
-| [`docs/BUILD_README.md`](docs/BUILD_README.md) | Single source of truth: Phase status (`A`–`G`), parked testing (`V1`–`V18`), & owner gates (`O1`–`O10`) |
+| [`docs/BUILD_README.md`](docs/BUILD_README.md) | Single source of truth: Phase status (`A`–`G`), parked testing (`V1`–`V18`), & owner gates (`O1`–`O9`; `O10` signed off 2026-12-21) |
 | [`roadmap.md`](roadmap.md) | Scope, architecture, safety rules, exit gates |
 | [`mind.md`](mind.md) | Current progress and decision log |
 | [`prompt.md`](prompt.md) | Starting prompt for an AI coding agent |

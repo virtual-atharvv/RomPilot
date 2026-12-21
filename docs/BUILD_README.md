@@ -22,7 +22,7 @@ Single source of truth, synced to `main` post-PR #66 (`8da3e2e`; Phases A–G so
 | Registry | `8` unsigned `experimental: true` recipe drafts ([`registry/recipes/`](../registry/recipes/README.md): `bluejay`, `dubai`, `kebab`, `cupid`, `panther` (crDroid), `shiba` (/e/OS), `lynx`, `lemonade`) + `5` primary-source brand unlock policies ([`registry/brands/`](../registry/brands/xiaomi.json)) + `0` community attestation records (schema/validators shipped, ADR [`0015`](./adr/0015-community-attestation-records.md)) + publisher identity bindings table (`PRODUCTION_PUBLISHER_BINDINGS`, empty until a maintainer is pinned) + [`crates/signer`](../crates/signer/Cargo.toml) (`lint` incl. `--attestations-dir`, `bundle`, `sign`, `verify`, `export-pages`); `0` signed or hardware-attested recipes |
 | Updates | Custom audited [`crates/vault::updater`](../crates/vault/src/updater.rs) + `ActiveFlashLockGuard` + HTTPS manifest check + `VerifiedFlashStage` download/staging + consented `transport::launch_verified_update_installer` per [ADR `0013`](./adr/0013-custom-updater-flow-and-flash-lock.md) (fail-closed while `PRODUCTION_UPDATE_PINNED_KEYS` is empty `&[]`) |
 | Packaging | [`scripts/generate_package_manifests.py`](../scripts/generate_package_manifests.py) generating winget, Homebrew Cask, Flatpak, and AUR manifests wired into [`.github/workflows/release.yml`](../.github/workflows/release.yml) (with CycloneDX/SPDX SBOMs, `SHA256SUMS`, and SLSA provenance), awaiting first tagged `v*.*.*` release |
-| Landing page | `rompilot.vercel.app`; its source is not in this repository (Phase F truth spec at [`docs/guides/landing-page-audit.md`](./guides/landing-page-audit.md); `O10` open) |
+| Landing page | `rompilot.vercel.app`; its source is not in this repository (Phase F truth spec at [`docs/guides/landing-page-audit.md`](./guides/landing-page-audit.md); `O10` signed off 2026-12-21, live production verified) |
 | Community | First outside pull request (#45) merged; 15 ready-to-file Section 9 issues documented in [`docs/contributors/good-first-issues.md`](./contributors/good-first-issues.md) (`0` live GitHub issues filed yet) |
 
 Verified locally (2026-12-20, Phase H on `pvt`): `168` Rust workspace tests (`2` `#[ignore]`: 1 physical-USB desktop test + 1 live-network sources test), `26` `rompilot-desktop --features test-flash` tests (`1` `#[ignore]`), `17` Vitest desktop UI tests, `809` Android Scout device rows (`./apps/android-scout/test.sh`), `279` EN/HI/ES i18n keys (`scripts/check_i18n_parity.py`), `10` Telegram channel-bot tests (`scripts/test_telegram_channel_bot.py`), `539` verified Markdown links (`scripts/check_markdown_links.py`), and all registry/package-manifest/pinned-key/release-script self-tests; `0` hardware writes executed.
@@ -116,12 +116,12 @@ Without recipes every phone is `UnknownDevice`. This phase makes the verdict use
 - [x] English and Hindi key parity check in CI — **Built:** [`scripts/check_i18n_parity.py`](../scripts/check_i18n_parity.py) (`278` EN/HI keys verified) wired into `build_pull_request.yml`
 - [x] User guide in both languages: cable and driver troubleshooting, what erases data, what to back up — **Built:** [`docs/guides/user-guide-en.md`](./guides/user-guide-en.md) & [`docs/guides/user-guide-hi.md`](./guides/user-guide-hi.md)
 - [x] Android Scout release: scripted build in CI, APK attached to releases, privacy statement — **Built:** [`apps/android-scout/PRIVACY.md`](../apps/android-scout/PRIVACY.md), keystore-isolated [`apps/android-scout/build.sh`](../apps/android-scout/build.sh), `fastlane/metadata/android/en-US/`, & APK builds attached in `nightly.yml` + `release.yml` (`test.sh` 809 devices passes)
-- [x] Landing page claims audited against the README; links to nightly and releases; device pages from Phase B — **Built:** [`docs/guides/landing-page-audit.md`](./guides/landing-page-audit.md) & `rompilot-signer export-pages` JSON
+- [x] Landing page claims audited against the README; links to nightly and releases; device pages from Phase B — **Built:** [`docs/guides/landing-page-audit.md`](./guides/landing-page-audit.md) & `rompilot-signer export-pages` JSON (owner `O10` signed off 2026-12-21 after live production verification)
 - [x] "Report a problem" flow that produces a redacted bundle for the Flash failure template — **Built:** `crates/probe::beta_ledger`, `get_latest_step5_incident_context` in `src-tauri`, & Flash Failure prefill in [`DiagnosticsIncidentScreen.tsx`](../apps/desktop/src/screens/DiagnosticsIncidentScreen.tsx)
 - [x] At least 15 labelled contributor issues from section 9 — **Built (in-repo ready-to-file issue specs, avoiding GitHub spam):** [`docs/contributors/good-first-issues.md`](./contributors/good-first-issues.md) (15 issues across all 8 Section 9 categories)
 
-**Owner:** Android signing key (O9); landing page deploys (`O10`).
-**Build exit:** built and verified across desktop UI (`17/17` Vitest), i18n parity (`278` keys), Android Scout (`809` devices), and end-user guides (`O9`/`O10` remain open).
+**Owner:** Android signing key (O9); landing page deploys (`O10` signed off 2026-12-21).
+**Build exit:** built and verified across desktop UI (`17/17` Vitest), i18n parity (`278` keys), Android Scout (`809` devices), and end-user guides (`O9` remains open; `O10` signed off 2026-12-21).
 
 ### Phase G: GA build (v1.0)
 **Build tasks**
@@ -133,7 +133,7 @@ Without recipes every phone is `UnknownDevice`. This phase makes the verdict use
 - [x] Release checklist and rollback policy: never move or delete a published tag; mark a bad release pre-release and fix forward — **Built:** [`docs/guides/release-checklist-and-rollback.md`](./guides/release-checklist-and-rollback.md)
 
 **Owner:** certificates (O6), Apple developer account (O7), Flathub submission (`O4` Environment setup).
-**Build exit:** software, package generator, and release workflows built and dry-run/self-test verified; live tagged release secrets, physical `V1`–`V18`, and `O1`–`O10` remain open before `v1.0.0`.
+**Build exit:** software, package generator, and release workflows built and dry-run/self-test verified; live tagged release secrets, physical `V1`–`V18`, and `O1`–`O9` remain open (`O10` signed off 2026-12-21) before `v1.0.0`.
 
 ### Phase H: expansion (v1.x) — software tracks built; enrolment/hosting/flash remain open
 - [x] More ROM projects — **Built:** `panther.json` (crDroid 13.1, Android 17, official OTA JSON SHA-256/size), `shiba.json` (/e/OS 4.5.2 official, SHA-256 sidecar), `lynx.json` (Pixel 7a, LineageOS 24.0), and `lemonade.json` (OnePlus 9 global, LineageOS 24.0) bring the unsigned experimental drafts to `8`; every fact carries a primary-source URL + retrieval date (`2026-12-20`)
@@ -180,7 +180,7 @@ When you un-park: V17, V1 to V5 and V18, buy the reference phone, then V7, V9, V
 | O7 | Apple developer account for notarisation |
 | O8 | Telegram secrets for build notices |
 | O9 | Android Scout signing key |
-| O10 | Confirm the landing page says nothing the README does not |
+| O10 | Confirm the landing page says nothing the README does not — **complete:** owner signed off 2026-12-21 ([evidence](./guides/landing-page-audit.md)) |
 
 ## 8. Repository and release workflow
 - Branches: `pvt` for work, `dev` for integration, `main` for releases.
@@ -211,7 +211,7 @@ None of these needs a phone.
 6. **Name and trademark check for "RomPilot" (`[OWNER]`):** Open pre-`v1.0.0` gate before tagging GA.
 
 ## 11. Definition of done
-- **Build-complete (Phases A–G software & CI on `main`; Phase H software tracks built on `pvt`):** every Phase A to G build task is `[x]` built on `main`, and the Phase H software tracks (attestation records, publisher bindings, GSI detection, Telegram metadata publisher, 2 new ROM drafts, ES locale) are built on `pvt` (with this file living at [`docs/BUILD_README.md`](./BUILD_README.md)), local checks + PR CI checks verify cleanly, default/Nightly builds keep writes disabled (`real_flash_enabled: false`), and the Section 6 parked ledger (`V1`–`V18`), Section 7 owner ledger (`O1`–`O10`), and Section 10 Decisions 5 & 6 stay accurately open.
-- **Release-ready:** build-complete merged through `dev` -> `main`, plus the `V` items (`V1`–`V18`) for the targeted version, the owner items (`O1`–`O10`), and an independent external review (`V16`).
+- **Build-complete (Phases A–G software & CI on `main`; Phase H software tracks built on `pvt`):** every Phase A to G build task is `[x]` built on `main`, and the Phase H software tracks (attestation records, publisher bindings, GSI detection, Telegram metadata publisher, 2 new ROM drafts, ES locale) are built on `pvt` (with this file living at [`docs/BUILD_README.md`](./BUILD_README.md)), local checks + PR CI checks verify cleanly, default/Nightly builds keep writes disabled (`real_flash_enabled: false`), and the Section 6 parked ledger (`V1`–`V18`), Section 7 owner ledger (`O1`–`O9`; `O10` signed off 2026-12-21), and Section 10 Decisions 5 & 6 stay accurately open.
+- **Release-ready:** build-complete merged through `dev` -> `main`, plus the `V` items (`V1`–`V18`) for the targeted version, the remaining owner items (`O1`–`O9`; `O10` signed off 2026-12-21), and an independent external review (`V16`).
 
 Do not tag `v1.0.0` before release-ready.
