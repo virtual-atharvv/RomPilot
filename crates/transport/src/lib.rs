@@ -1745,8 +1745,18 @@ mod tests {
     use std::time::Duration;
 
     #[cfg(unix)]
+    static FAKE_ADB_EXEC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[cfg(unix)]
     fn assert_fake_adb_times_out(name: &str, script: &str) {
         use std::os::unix::fs::PermissionsExt;
+
+        // Serialize fake-script creation and exec across test threads. Otherwise one test
+        // can fork while another holds its script open for writing, leaving the inherited
+        // write descriptor alive briefly and causing ETXTBSY ("Text file busy") on exec.
+        let _guard = FAKE_ADB_EXEC_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
 
         let dir = std::env::temp_dir().join(format!("rompilot-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
