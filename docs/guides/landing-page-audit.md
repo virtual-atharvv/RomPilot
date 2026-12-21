@@ -55,14 +55,16 @@ Per [`docs/BUILD_README.md`](../BUILD_README.md) Phase B (*"Device pages generat
 
 ## 4. Pre-Deploy `O10` Sign-Off Checklist
 
+> **Owner `O10` sign-off (2026-12-21):** Confirmed by the repository owner after live production verification (§7); all six items are checked below.
+
 Before announcing `rompilot.vercel.app` publicly or updating its copy after any release:
 
-- [ ] Every numeric metric matches `README.md` (`2/10` Linux USB scans, `0` real flashes, `8` unsigned drafts, `0` signed production recipes).
-- [ ] Download buttons link directly to `/releases` and `/releases/tag/nightly`, paired with instructions to verify `SHA256SUMS`.
-- [ ] Nightly and default builds are explicitly labelled **Read-Only Scout & Drop-and-Check (`Writes Disabled`)**.
-- [ ] Bootloader-unlock data erasure and media-only backup limits (`/sdcard/DCIM`, `Pictures`, `Documents`, `Download`) are shown before any install CTA.
-- [ ] Any device page rendered from Phase B `devices.json` accurately displays `experimental: true` / `hardware_attested: false` / `tested_units: 0` until real hardware attestation passes.
-- [ ] Brand unlock summary cites primary/survey sources and dates accurately (e.g. Samsung One UI 8+, Xiaomi approval wait, carrier exclusions) without promising unlock bypasses (**S10**).
+- [x] Every numeric metric matches `README.md` (`2/10` Linux USB scans, `0` real flashes, `8` unsigned drafts, `0` signed production recipes).
+- [x] Download buttons link directly to `/releases` and `/releases/tag/nightly`, paired with instructions to verify `SHA256SUMS`.
+- [x] Nightly and default builds are explicitly labelled **Read-Only Scout & Drop-and-Check (`Writes Disabled`)**.
+- [x] Bootloader-unlock data erasure and media-only backup limits (`/sdcard/DCIM`, `Pictures`, `Documents`, `Download`) are shown before any install CTA.
+- [x] Any device page rendered from Phase B `devices.json` accurately displays `experimental: true` / `hardware_attested: false` / `tested_units: 0` until real hardware attestation passes.
+- [x] Brand unlock summary cites primary/survey sources and dates accurately (e.g. Samsung One UI 8+, Xiaomi approval wait, carrier exclusions) without promising unlock bypasses (**S10**).
 
 ---
 
@@ -80,15 +82,15 @@ Method: fetched `https://rompilot.vercel.app` HTML (SPA shell; claims live in th
 **Nits for owner `O10` (P2, copy only):**
 
 1. HTML meta/OG taglines ("Flash with confidence", "safer installation") imply flashing capability that does not exist in default builds — soften to verdict/scan language until Prompt 2 M5 exits.
-2. No `SHA256SUMS` verification guidance found in the bundle strings — add a one-line checksum-verify instruction next to the Nightly CTA (matches §2 above). *Addressed in external PR `#1` preview (see §6); owner verification pending.*
-3. Device previews must keep the §3 illustrative labelling until a signed bundle + `devices.json` exist (today: correct). *External PR `#1` keeps `devices.json` empty and renders `unsigned-drafts.json` with `Unsigned Draft — Experimental (0 units tested)`; owner verification pending (§6).*
+2. No `SHA256SUMS` verification guidance found in the bundle strings — add a one-line checksum-verify instruction next to the Nightly CTA (matches §2 above). *Addressed in external PR `#1`, deployed via owner merge; live verified and signed off by Owner `O10` on 2026-12-21 (see §6–§7).*
+3. Device previews must keep the §3 illustrative labelling until a signed bundle + `devices.json` exist (today: correct). *External PR `#1` keeps `devices.json` empty and renders `unsigned-drafts.json` with `Unsigned Draft — Experimental (0 units tested)` and `Experimental / Unsigned Draft` badges; live verified and signed off by Owner `O10` on 2026-12-21 (see §6–§7).*
 
 ---
 
 ## 6. Issue `#90` implementation evidence — external `RomPilot-web` PR `#1` (2026-12-21)
 
 > [!NOTE]
-> **Status: merged and deployed by the owner on 2026-12-21; live verification recorded in §7 — Owner `O10` sign-off remains open.** The web changes live in the separate [`virtual-atharvv/RomPilot-web`](https://github.com/virtual-atharvv/RomPilot-web) repository; merging PR `#1` into its `main` branch triggered the production Vercel deployment.
+> **Status: merged and deployed by the owner on 2026-12-21; live verification recorded in §7; Owner `O10` signed off 2026-12-21.** The web changes live in the separate [`virtual-atharvv/RomPilot-web`](https://github.com/virtual-atharvv/RomPilot-web) repository; merging PR `#1` into its `main` branch triggered the production Vercel deployment.
 
 - **Pull request:** [`virtual-atharvv/RomPilot-web#1`](https://github.com/virtual-atharvv/RomPilot-web/pull/1) (`feat/devices-json-claims` → `main`, head commit `6b2f6ac3e1d32a46a34114aba59a4f9768fe997c`), observed `OPEN` / `MERGEABLE` / `mergeStateStatus: CLEAN`, `0` reviews pre-merge; Vercel preview checks reported `SUCCESS`. Owner merged it at `2026-12-21T03:27:31Z` as `4c740f3a318dd0f54fdcada1dca303c668f2571a` (live check in §7).
 - **Device pages and generated data:** `DevicePages` is wired into `App.tsx` and renders generated static `src/data/devices.json` (`[]` — **no signed production recipes exist**) plus `src/data/unsigned-drafts.json` (**`8`** unsigned experimental drafts: `bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade`) with verbatim `experimental: true`, `hardware_attested: false`, `tested_units: 0` labels and the **`Unsigned Draft — Experimental (0 units tested)`** / **`Experimental / Unsigned Draft`** badges. Nothing renders as `Supported`.
@@ -96,18 +98,18 @@ Method: fetched `https://rompilot.vercel.app` HTML (SPA shell; claims live in th
 - **Fail-closed checks added:** `scripts/check-devices.mjs` rejects missing/mismatched device data and expects the `8` specific unsigned drafts; `scripts/check-claims.mjs` runs after `vite build` and enforces `18` required truth strings while blocking `23` stale/forbidden phrases; `scripts/sync-devices-export.mjs` refuses `custom_key_unpinned`; `scripts/sync-unsigned-drafts.mjs` is deterministic.
 - **Checks observed after the last web edit:** `npm run lint` (`tsc --noEmit`) PASS; `npm run build` PASS (`check-devices`: `signed=0, unsignedDrafts=8`; renderer assertions PASS; Vite build succeeded — `557.49 kB` JS, chunk-size warning only; `check-claims` PASS).
 
-### Map to §4 `O10` checklist (all boxes remain unchecked)
+### Map to §4 `O10` checklist (all six boxes checked after Owner `O10` sign-off, 2026-12-21)
 
 | §4 item | Implementation evidence in PR `#1` | Owner `O10` verification |
 |---|---|---|
-| Numeric metrics match `README.md` (`2/10`, `0` flashes, `8` drafts, `0` signed) | Copy and `check-claims.mjs` assertions cover `2/10`, `0 real phones flashed`, `809` devices, `signed production recipes`, and `8` unsigned drafts | [ ] Verify preview/production copy |
-| Download buttons → `/releases` + `/releases/tag/nightly` + `SHA256SUMS` guidance | Navbar/Hero/FinalCTA/Docs modal links and checksum/provenance instructions updated | [ ] Verify rendered links |
-| Nightly/default labelled **Read-Only Scout & Drop-and-Check (`Writes Disabled`)** | `Writes Disabled (Nightly Safe)` and `real_flash_enabled: false` required by `check-claims.mjs` | [ ] Verify rendered labels |
-| Erasure + media-only backup limits before any install CTA | Erasure and `/sdcard/DCIM` / `Pictures` / `Documents` / `Download` limits added to Hero/Docs/device pages | [ ] Verify placement |
-| Device page shows `experimental: true` / `hardware_attested: false` / `tested_units: 0` until attestation | `DevicePages` renders static `unsigned-drafts.json` verbatim with `Unsigned Draft — Experimental (0 units tested)`; `devices.json` is empty `[]` | [ ] Verify with owner preview |
-| Brand unlock summary cites primary/survey sources and dates (S10) | Brand-survey source/date added; no unlock-bypass claims (blocked by `check-claims.mjs`) | [ ] Verify sources |
+| Numeric metrics match `README.md` (`2/10`, `0` flashes, `8` drafts, `0` signed) | Copy and `check-claims.mjs` assertions cover `2/10`, `0 real phones flashed`, `809` devices, `signed production recipes`, and `8` unsigned drafts | [x] Verified live (§7) |
+| Download buttons → `/releases` + `/releases/tag/nightly` + `SHA256SUMS` guidance | Navbar/Hero/FinalCTA/Docs modal links and checksum/provenance instructions updated | [x] Verified rendered links (§7) |
+| Nightly/default labelled **Read-Only Scout & Drop-and-Check (`Writes Disabled`)** | `Writes Disabled (Nightly Safe)` and `real_flash_enabled: false` required by `check-claims.mjs` | [x] Verified rendered labels (§7) |
+| Erasure + media-only backup limits before any install CTA | Erasure and `/sdcard/DCIM` / `Pictures` / `Documents` / `Download` limits added to Hero/Docs/device pages | [x] Verified placement (§7) |
+| Device page shows `experimental: true` / `hardware_attested: false` / `tested_units: 0` until attestation | `DevicePages` renders static `unsigned-drafts.json` verbatim with `Unsigned Draft — Experimental (0 units tested)`; `devices.json` is empty `[]` | [x] Verified with live DOM (§7) |
+| Brand unlock summary cites primary/survey sources and dates (S10) | Brand-survey source/date added; no unlock-bypass claims (blocked by `check-claims.mjs`) | [x] Verified sources (§7) |
 
-**Remaining owner actions (not completed by the agent):** tick the §4 `O10` boxes after reviewing the live site (all six items were verified live by the agent in §7 on 2026-12-21, but the owner sign-off checkboxes were not checked by the agent), then close issue `#90`. The production deployment target is no longer ambiguous: both `https://rompilot.vercel.app` and `https://rom-pilot-web.vercel.app` serve the merged production bundle (`/assets/index-5rEoESFK.js`). The external repo still has no lockfile or CI; the local web checks above plus the live §7 verification are the observed validation. Owner `O10` remains open pending owner sign-off.
+**Owner `O10` outcome (2026-12-21):** The owner confirmed `O10` sign-off on 2026-12-21 after the live production verification in §7; at the owner's explicit instruction the six §4 checkboxes and this mapping were checked by the agent, and issue `#90` was closed. Production deployment is verified on both `https://rompilot.vercel.app` and `https://rom-pilot-web.vercel.app` serving the merged bundle (`/assets/index-5rEoESFK.js`). The external repo still has no lockfile or CI; the local web checks above plus the live §7 verification are the observed validation. `O10` is complete; owner gates `O1`–`O9` remain open.
 
 ---
 
@@ -121,4 +123,4 @@ Method: fetched `https://rompilot.vercel.app` HTML (SPA shell; claims live in th
   - Forbidden/stale phrases absent: `0/23` from `scripts/check-claims.mjs` (including old `Flash with confidence`/`safer installation` meta copy, `Writes Off`, `808 devices`, `6 unsigned`, `6 drafts`, `Experimental · Unsigned`).
   - Rendered DOM shows `v0.0.1 PRE-ALPHA · READ-ONLY · WRITES DISABLED`, `Writes Disabled (Nightly Safe)`, `0 real phones flashed`, `0 signed production recipes · 8 unsigned drafts`, and eight draft cards (`bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade`) labelled `Experimental / Unsigned Draft` with `Unsigned Draft — Not Signed · experimental: true · hardware_attested: false · tested_units: 0`; no device card renders `Supported`.
   - Links: `https://github.com/virtual-atharvv/RomPilot/releases` and `https://github.com/virtual-atharvv/RomPilot/releases/tag/nightly` are present, paired with `SHA256SUMS` and `gh attestation verify` guidance; erasure and media-only backup limits (`/sdcard/DCIM`, `Pictures`, `Documents`, `Download`) appear before install CTAs; brand unlock summary cites `Droid-Developers' brand survey (November 2026)` with the `Primary survey` link (`https://droid-developers.com/bootloader-unlock-brands-2026/`); device cards show primary-source URLs and retrieved dates (`2026-12-18`/`2026-12-20`).
-- **§4 `O10` status:** all six checklist items were verified against the live production site by the agent on 2026-12-21; the §4 checkboxes remain unchecked for Owner `O10` sign-off. Issue `#90` remains open pending that owner sign-off.
+- **§4 `O10` status:** all six checklist items were verified live against the production site on 2026-12-21 (bundle string checks + headless-Chrome DOM), and the §4 checkboxes were checked after the owner confirmed `O10` sign-off on 2026-12-21; issue `#90` was closed. A fresh live re-check on closure confirmed the same bundle `/assets/index-5rEoESFK.js`, all `18/18` required truth strings present, `0/23` forbidden/stale phrases, erasure and media-only backup limits rendered before install-related CTAs, eight unsigned draft cards with `Experimental / Unsigned Draft` and `experimental: true · hardware_attested: false · tested_units: 0` (none rendered as `Supported`), brand survey source/date/link, and primary-source URLs/dates.
