@@ -1,6 +1,6 @@
 # RomPilot: complete build plan
 
-Single source of truth, synced to `main` post-PR #66 (`8da3e2e`; Phases A–G software & CI built on `main`). Historical step plans and Prompt 1 are archived in [`docs/archive/next/`](./archive/next/00_START_HERE.md).
+Single source of truth, synced to `main` post-PR `#133` (`3cf8b6a`; Phases A–H software & CI merged on `main`). Historical step plans and Prompt 1 are archived in [`docs/archive/next/`](./archive/next/00_START_HERE.md).
 
 **Contents:** [How to use](#1-how-to-use-this-file) | [Where we are](#2-where-the-project-stands) | [Rules](#3-rules-that-never-change) | [Phases](#5-phases) | [Parked testing](#6-parked-testing-ledger) | [Owner actions](#7-owner-actions) | [Workflow](#8-repository-and-release-workflow) | [Contributor tasks](#9-tasks-for-outside-contributors) | [Decisions](#10-decisions-to-record) | [Done](#11-definition-of-done)
 
@@ -12,9 +12,9 @@ Single source of truth, synced to `main` post-PR #66 (`8da3e2e`; Phases A–G so
 - Update [`mind.md`](../mind.md) after every phase.
 
 ## 2. Where the project stands
-| Area | State (checked against `main` post-PR #66) |
+| Area | State (checked against `main` post-PR `#133`, `3cf8b6a`) |
 |---|---|
-| Branches | `pvt` is the active development branch, integrated via `dev` and merged into `main` with merge commits (Phases A–G built on `main`; docs archive & truth-sync finishing on `pvt`) |
+| Branches | `pvt` is the active development branch, integrated via `dev` and merged into `main` with merge commits (Phases A–H software & CI merged onto `main` via PR `#133`; Section 6 hardware testing parked) |
 | Code | 11 Rust crates (~41.4k lines across `crates/*` plus standalone `fuzz/` package), desktop app (~19.0k lines across `apps/desktop/src` & `src-tauri`), Android Scout app (`CanIFlash`, Java, no Gradle, `809` devices) |
 | Real devices | `2` of `10` scanned, read-only over USB on Linux: Realme `RMX5030`, Samsung `SM-T225` (per [`mind.md`](../mind.md)); `0` real phones flashed |
 | Write path | Built behind `--features test-flash`. Default and nightly builds keep writes off (`real_flash_enabled: false`) |
@@ -23,16 +23,16 @@ Single source of truth, synced to `main` post-PR #66 (`8da3e2e`; Phases A–G so
 | Updates | Custom audited [`crates/vault::updater`](../crates/vault/src/updater.rs) + `ActiveFlashLockGuard` + HTTPS manifest check + `VerifiedFlashStage` download/staging + consented `transport::launch_verified_update_installer` per [ADR `0013`](./adr/0013-custom-updater-flow-and-flash-lock.md) (fail-closed while `PRODUCTION_UPDATE_PINNED_KEYS` is empty `&[]`) |
 | Packaging | [`scripts/generate_package_manifests.py`](../scripts/generate_package_manifests.py) generating winget, Homebrew Cask, Flatpak, and AUR manifests wired into [`.github/workflows/release.yml`](../.github/workflows/release.yml) (with CycloneDX/SPDX SBOMs, `SHA256SUMS`, and SLSA provenance), awaiting first tagged `v*.*.*` release |
 | Landing page | `rompilot.vercel.app`; its source is not in this repository (Phase F truth spec at [`docs/guides/landing-page-audit.md`](./guides/landing-page-audit.md); `O10` signed off 2026-12-21, live production verified) |
-| Community | First outside pull request (#45) merged; 15 ready-to-file Section 9 issues documented in [`docs/contributors/good-first-issues.md`](./contributors/good-first-issues.md) (`0` live GitHub issues filed yet) |
+| Community | First outside pull request (#45) merged; all 15 Section 9 Good First Issues ([#78](https://github.com/virtual-atharvv/RomPilot/issues/78)–[#92](https://github.com/virtual-atharvv/RomPilot/issues/92)) filed on 2026-12-20 and completed/closed (`0` open issues) |
 
-Verified locally (2026-12-20, Phase H on `pvt`): `168` Rust workspace tests (`2` `#[ignore]`: 1 physical-USB desktop test + 1 live-network sources test), `26` `rompilot-desktop --features test-flash` tests (`1` `#[ignore]`), `17` Vitest desktop UI tests, `809` Android Scout device rows (`./apps/android-scout/test.sh`), `279` EN/HI/ES i18n keys (`scripts/check_i18n_parity.py`), `10` Telegram channel-bot tests (`scripts/test_telegram_channel_bot.py`), `539` verified Markdown links (`scripts/check_markdown_links.py`), and all registry/package-manifest/pinned-key/release-script self-tests; `0` hardware writes executed.
+Verified locally (2026-12-22, on `pvt`): `175` Rust workspace tests (`2` `#[ignore]`: 1 physical-USB desktop test + 1 live-network sources test), `26` `rompilot-desktop --features test-flash` tests (`1` `#[ignore]`), `17` Vitest desktop UI tests, `809` Android Scout device rows (`./apps/android-scout/test.sh`), `279` EN/HI/ES i18n keys (`scripts/check_i18n_parity.py`), `15` release-script tests, `10` Telegram channel-bot tests (`scripts/test_telegram_channel_bot.py`), `0` npm audit advisories, verified Markdown links & `65` pinned workflow actions (`scripts/check_markdown_links.py`), and all registry/package-manifest/pinned-key self-tests; `0` hardware writes executed.
 
 **Where old steps went** *(archived in [`docs/archive/next/`](./archive/next/00_START_HERE.md))*
 | Old step | Now |
 |---|---|
 | [`01 Stabilize`](./archive/next/01_STABILIZE.md) | Prompt 1 complete, then `O1` and `O2`; `V1`, `V17` and `V18` remain open |
 | [`02A Wired debugging`](./archive/next/02A_WIRED_DEBUGGING.md) | `V2` to `V4` |
-| [`02 First real phone`](./archive/next/02_FIRST_REAL_PHONE.md) | `V5`; Phase B (`4` unsigned drafts built; attestation & signing open) |
+| [`02 First real phone`](./archive/next/02_FIRST_REAL_PHONE.md) | `V5`; Phase B (`8` unsigned drafts & `5` brand policies built; attestation & signing open) |
 | [`03 Drop and Check`](./archive/next/03_DROP_AND_CHECK.md) | `V6` |
 | [`04 ROM sources`](./archive/next/04_ROM_SOURCES.md) | `V7`; Phase H |
 | [`05 Real flash`](./archive/next/05_REAL_FLASH.md) | Phase C; `V9` to `V11` |
@@ -118,7 +118,7 @@ Without recipes every phone is `UnknownDevice`. This phase makes the verdict use
 - [x] Android Scout release: scripted build in CI, APK attached to releases, privacy statement — **Built:** [`apps/android-scout/PRIVACY.md`](../apps/android-scout/PRIVACY.md), keystore-isolated [`apps/android-scout/build.sh`](../apps/android-scout/build.sh), `fastlane/metadata/android/en-US/`, & APK builds attached in `nightly.yml` + `release.yml` (`test.sh` 809 devices passes)
 - [x] Landing page claims audited against the README; links to nightly and releases; device pages from Phase B — **Built:** [`docs/guides/landing-page-audit.md`](./guides/landing-page-audit.md) & `rompilot-signer export-pages` JSON (owner `O10` signed off 2026-12-21 after live production verification)
 - [x] "Report a problem" flow that produces a redacted bundle for the Flash failure template — **Built:** `crates/probe::beta_ledger`, `get_latest_step5_incident_context` in `src-tauri`, & Flash Failure prefill in [`DiagnosticsIncidentScreen.tsx`](../apps/desktop/src/screens/DiagnosticsIncidentScreen.tsx)
-- [x] At least 15 labelled contributor issues from section 9 — **Built (in-repo ready-to-file issue specs, avoiding GitHub spam):** [`docs/contributors/good-first-issues.md`](./contributors/good-first-issues.md) (15 issues across all 8 Section 9 categories)
+- [x] At least 15 labelled contributor issues from section 9 — **Built, Filed & Closed ([#78](https://github.com/virtual-atharvv/RomPilot/issues/78)–[#92](https://github.com/virtual-atharvv/RomPilot/issues/92)):** [`docs/contributors/good-first-issues.md`](./contributors/good-first-issues.md) (15 issues across all 8 Section 9 categories filed 2026-12-20 and all completed/closed)
 
 **Owner:** Android signing key (O9); landing page deploys (`O10` signed off 2026-12-21).
 **Build exit:** built and verified across desktop UI (`17/17` Vitest), i18n parity (`278` keys), Android Scout (`809` devices), and end-user guides (`O9` remains open; `O10` signed off 2026-12-21).
@@ -211,7 +211,7 @@ None of these needs a phone.
 6. **Name and trademark check for "RomPilot" (`[OWNER]`):** Open pre-`v1.0.0` gate before tagging GA.
 
 ## 11. Definition of done
-- **Build-complete (Phases A–G software & CI on `main`; Phase H software tracks built on `pvt`):** every Phase A to G build task is `[x]` built on `main`, and the Phase H software tracks (attestation records, publisher bindings, GSI detection, Telegram metadata publisher, 2 new ROM drafts, ES locale) are built on `pvt` (with this file living at [`docs/BUILD_README.md`](./BUILD_README.md)), local checks + PR CI checks verify cleanly, default/Nightly builds keep writes disabled (`real_flash_enabled: false`), and the Section 6 parked ledger (`V1`–`V18`), Section 7 owner ledger (`O1`–`O9`; `O10` signed off 2026-12-21), and Section 10 Decisions 5 & 6 stay accurately open.
+- **Build-complete (Phases A–G software & CI on `main`; Phase H software tracks merged onto `main`):** every Phase A to G build task is `[x]` built on `main`, and the Phase H software tracks (attestation records, publisher bindings, GSI detection, Telegram metadata publisher, new ROM drafts, ES locale) are merged onto `main` (with this file living at [`docs/BUILD_README.md`](./BUILD_README.md)), local checks + PR CI checks verify cleanly, default/Nightly builds keep writes disabled (`real_flash_enabled: false`), and the Section 6 parked ledger (`V1`–`V18`), Section 7 owner ledger (`O1`–`O9`; `O10` signed off 2026-12-21), and Section 10 Decisions 5 & 6 stay accurately open.
 - **Release-ready:** build-complete merged through `dev` -> `main`, plus the `V` items (`V1`–`V18`) for the targeted version, the remaining owner items (`O1`–`O9`; `O10` signed off 2026-12-21), and an independent external review (`V16`).
 
 Do not tag `v1.0.0` before release-ready.

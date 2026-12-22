@@ -234,12 +234,15 @@ export function ConnectScanScreen({
   useEffect(() => {
     let cancelled = false;
     const isCancelled = () => cancelled;
-    void pollDiscoveryOnce(isCancelled);
+    const initialTimerId = window.setTimeout(() => {
+      void pollDiscoveryOnce(isCancelled);
+    }, 0);
     const intervalId = window.setInterval(() => {
       void pollDiscoveryOnce(isCancelled);
     }, CONNECT_POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
+      window.clearTimeout(initialTimerId);
       window.clearInterval(intervalId);
     };
   }, [pollDiscoveryOnce]);
