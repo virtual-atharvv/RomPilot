@@ -53,7 +53,7 @@ jobs:
         include:
           - { platform: linux, os: ubuntu-22.04 }
           - { platform: windows, os: windows-latest }
-          - { platform: macos, os: macos-15 }
+          - { platform: macos, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
