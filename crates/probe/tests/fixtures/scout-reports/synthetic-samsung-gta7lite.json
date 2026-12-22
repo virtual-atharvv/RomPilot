@@ -1,0 +1,52 @@
+{
+  "schema_version": "rompilot.scout.v1",
+  "generated_by": "RomPilot Fixture Seed (synthetic — not a verbatim hardware capture)",
+  "hardware_verified": false,
+  "read_only_verified": true,
+  "commands_executed": 20,
+  "pairing_method": "usb_adb",
+  "target_display": "[REDACTED]",
+  "profile": {
+    "codename": "gta7lite",
+    "model": "SM-T225",
+    "sku": null,
+    "android_version": "14",
+    "security_patch": "2025-05-01",
+    "bootloader_unlocked": true,
+    "battery_percent": 95,
+    "ab_slots": null,
+    "anti_rollback_index": null,
+    "transport_mode": "UsbAdb",
+    "properties": {
+      "ro.boot.serialno": "[REDACTED]",
+      "ro.boot.verifiedbootstate": "orange",
+      "ro.build.fingerprint": "samsung/gta7litexx/gta7lite:14/UP1A.231005.007/T225XXSBEYE4:user/release-keys",
+      "ro.product.brand": "samsung",
+      "ro.product.device": "gta7lite",
+      "ro.product.manufacturer": "samsung",
+      "ro.product.model": "SM-T225",
+      "ro.serialno": "[REDACTED]",
+      "sys.oem_unlock_allowed": "1"
+    }
+  },
+  "warnings": [
+    "Bootloader: unlocked (verifiedbootstate=orange, flash.locked=0)",
+    "A/B partition layout unknown: getprop ro.build.ab_update was empty; confirm slot support before flashing.",
+    "Synthetic regression fixture derived from unit-test shape — not a verbatim hardware export (R6)."
+  ],
+  "redacted": true,
+  "verdict_kind": "UnknownDevice",
+  "verdict_reason": "Synthetic fixture for OS-scope / redaction regression tests only; not a real device export (R6).",
+  "evidence": [
+    {
+      "source": "synthetic-fixture",
+      "key": "codename",
+      "value": "gta7lite"
+    },
+    {
+      "source": "synthetic-fixture",
+      "key": "model",
+      "value": "SM-T225"
+    }
+  ]
+}

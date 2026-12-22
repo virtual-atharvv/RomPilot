@@ -111,7 +111,7 @@ An internal adversarial security review identified the following findings across
 ## 7. Phase E Fuzzing, Supply-Chain Armor & Release Gates
 
 1. **Continuous & Offline Fuzzing (`fuzz/` & `crates/inspect/tests/corpus.rs`):**
-   - Standalone excluded package `rompilot-fuzz` (`exclude = ["fuzz"]` in [`Cargo.toml`](../../Cargo.toml)) defines 7 `libfuzzer-sys` targets (`inspect_zip`, `inspect_ota`, `inspect_payload_props`, `inspect_android_info`, `vault_archive`, `sources_json`, `registry_bundle`) with seeded valid/hostile corpora under `fuzz/corpus/<target>/`, scheduled weekly in [`.github/workflows/fuzz.yml`](../../.github/workflows/fuzz.yml).
+   - Standalone excluded package `rompilot-fuzz` (`exclude = ["fuzz"]` in [`Cargo.toml`](../../Cargo.toml)) defines 8 `libfuzzer-sys` targets (`inspect_zip`, `inspect_ota`, `inspect_payload_props`, `inspect_android_info`, `vault_archive`, `sources_json`, `registry_bundle`, `vault_updater`) with seeded valid/hostile corpora under `fuzz/corpus/<target>/`, scheduled weekly in [`.github/workflows/fuzz.yml`](../../.github/workflows/fuzz.yml).
    - Offline non-nightly regression tests in [`crates/inspect/tests/corpus.rs`](../../crates/inspect/tests/corpus.rs) exercise the `inspect` seed domains directly under `cargo test`.
 2. **Dependency, License & Advisory Policy ([`deny.toml`](../../deny.toml)):**
    - Enforces `GPL-3.0-only` + permissive SPDX allowlist, bans wildcard dependencies (`wildcards = "deny"`) and unknown Git/registry sources (`unknown-registry = "deny"`, `unknown-git = "deny"`), checks RustSec vulnerabilities/unsoundness/workspace unmaintained crates, and pairs with `actions/dependency-review-action` + `rustsec/audit-check` in PR CI.

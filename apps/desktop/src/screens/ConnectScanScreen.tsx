@@ -102,22 +102,17 @@ export interface ConnectScanScreenProps {
   onNavigateTab?: (tab: WorkspaceTab) => void;
 }
 
-function renderSourceNotice(source: ScanSource, simulatorText: string, liveText: string) {
+function renderSourceNotice(
+  locale: UiLocale,
+  source: ScanSource,
+  simulatorText: string,
+  liveText: string,
+) {
   if (source === 'browser-preview') {
-    return (
-      <p className="notice notice-preview">
-        Offline Preview (outside Tauri): Tauri IPC is unavailable in a standalone browser; no real
-        phone was scanned.
-      </p>
-    );
+    return <p className="notice notice-preview">{t(locale, 'connectPreviewNotice')}</p>;
   }
   if (source === 'imported-report') {
-    return (
-      <p className="notice notice-preview">
-        Imported On-Device Report (rompilot.scout.v1): self-reported Android fields re-scrubbed and
-        evaluated fail-closed (hardware_verified is false; never enables flashing).
-      </p>
-    );
+    return <p className="notice notice-preview">{t(locale, 'connectImportedReportNotice')}</p>;
   }
   if (source === 'tauri-sim') {
     return <p className="notice notice-tauri">{simulatorText}</p>;
@@ -217,9 +212,7 @@ export function ConnectScanScreen({
         setDiscovery(null);
         if (msg.includes('executable not found')) {
           setDiscoveryError(null);
-          setDiscoveryNote(
-            'Waiting for Google platform-tools above to start automatic 2-second USB & Wi-Fi polling.',
-          );
+          setDiscoveryNote(t(locale, 'connectWaitingToolsNote'));
         } else {
           setDiscoveryNote(null);
           setDiscoveryError(`Device polling failed: ${msg}`);
@@ -228,7 +221,7 @@ export function ConnectScanScreen({
         pollInFlightRef.current = false;
       }
     },
-    [useSimulator],
+    [useSimulator, locale],
   );
 
   useEffect(() => {
@@ -580,10 +573,7 @@ export function ConnectScanScreen({
             <span>{t(locale, 'connectAutoPollPill')}</span>
           </span>
         </div>
-        <p className="panel-hint">
-          Automatically polling <code>adb devices -l</code> every 2 seconds while active. Dual USB
-          + Wi-Fi phones merge automatically by serial (hidden), preferring USB cable.
-        </p>
+        <p className="panel-hint">{t(locale, 'connectDiscoveryHint')}</p>
 
         <div className="actions-row">
           <button
@@ -636,9 +626,10 @@ export function ConnectScanScreen({
           {discovery && (
             <>
               {renderSourceNotice(
+                locale,
                 discovery.source,
-                'Tauri Simulator Polling (crates/sim): querying SimTransport::default() every 2s with zero real hardware.',
-                'Live ADB Polling (Every 2s): queried local adb devices -l (USB + Wi-Fi) and adb mdns services.',
+                t(locale, 'connectSimPollingNotice'),
+                t(locale, 'connectLivePollingNotice'),
               )}
               {discovery.data.m_dns_error_or_note && (
                 <p className="panel-hint">{discovery.data.m_dns_error_or_note}</p>
@@ -653,7 +644,7 @@ export function ConnectScanScreen({
                   }
                   style={{ marginTop: '0.6rem' }}
                 >
-                  <strong>Selected Device Status:</strong>{' '}
+                  <strong>{t(locale, 'connectSelectedStatusLabel')}</strong>{' '}
                   <span>{connectionStateGuidance(selectedDevice.state)}</span>
                 </p>
               )}
@@ -666,10 +657,7 @@ export function ConnectScanScreen({
                     })}
                   </h3>
                   {discovery.data.devices.length === 0 ? (
-                    <p className="panel-hint">
-                      Nothing detected yet. Plug in a USB data cable and tap Allow, or pair over
-                      Wi-Fi below. On Windows, install the phone maker&rsquo;s USB driver if needed.
-                    </p>
+                    <p className="panel-hint">{t(locale, 'connectNoDevicesHint')}</p>
                   ) : (
                     <ul className="device-list">
                       {discovery.data.devices.map((device) => {
@@ -694,8 +682,10 @@ export function ConnectScanScreen({
                                 <span className="pill">{device.transport_mode}</span>
                               </div>
                               <div className="panel-hint" style={{ marginBottom: 0 }}>
-                                Model: {device.model ?? 'unknown'} · Product:{' '}
-                                {device.product ?? 'unknown'}
+                                {formatI18n(locale, 'connectDeviceMeta', {
+                                  model: device.model ?? 'unknown',
+                                  product: device.product ?? 'unknown',
+                                })}
                               </div>
                             </div>
                             <button
@@ -703,7 +693,9 @@ export function ConnectScanScreen({
                               className={isSelected ? 'primary-button button-sm' : 'secondary-button button-sm'}
                               onClick={() => setSelectedTarget(device.target)}
                             >
-                              {isSelected ? 'Selected' : 'Select'}
+                              {isSelected
+                                ? t(locale, 'connectSelectedButton')
+                                : t(locale, 'connectSelectButton')}
                             </button>
                           </li>
                         );
@@ -719,7 +711,7 @@ export function ConnectScanScreen({
                     })}
                   </h3>
                   {discovery.data.mdns_services.length === 0 ? (
-                    <p className="panel-hint">No mDNS services listed.</p>
+                    <p className="panel-hint">{t(locale, 'connectNoMdnsHint')}</p>
                   ) : (
                     <ul className="device-list">
                       {discovery.data.mdns_services.map((svc) => (
@@ -755,23 +747,27 @@ export function ConnectScanScreen({
               {usbFastbootSnapshot.probe && (
                 <dl className="scan-grid">
                   <div className="scan-field">
-                    <dt>Fastboot Product (S2)</dt>
+                    <dt>{t(locale, 'connectFastbootProductLabel')}</dt>
                     <dd>{usbFastbootSnapshot.probe.codename}</dd>
                   </div>
                   <div className="scan-field">
-                    <dt>Unlocked</dt>
-                    <dd>{usbFastbootSnapshot.probe.unlocked ? 'Yes' : 'No'}</dd>
+                    <dt>{t(locale, 'connectFastbootUnlockedLabel')}</dt>
+                    <dd>
+                      {usbFastbootSnapshot.probe.unlocked ? t(locale, 'yesLabel') : t(locale, 'noLabel')}
+                    </dd>
                   </div>
                   <div className="scan-field">
-                    <dt>Current Slot</dt>
-                    <dd>{usbFastbootSnapshot.probe.current_slot ?? 'N/A'}</dd>
+                    <dt>{t(locale, 'connectFastbootSlotLabel')}</dt>
+                    <dd>{usbFastbootSnapshot.probe.current_slot ?? t(locale, 'naLabel')}</dd>
                   </div>
                   <div className="scan-field">
-                    <dt>Anti-Rollback (S6)</dt>
-                    <dd>{usbFastbootSnapshot.probe.anti_rollback_index ?? 'Unavailable'}</dd>
+                    <dt>{t(locale, 'connectFastbootArbLabel')}</dt>
+                    <dd>
+                      {usbFastbootSnapshot.probe.anti_rollback_index ?? t(locale, 'unavailableLabel')}
+                    </dd>
                   </div>
                   <div className="scan-field">
-                    <dt>Redacted USB Serial</dt>
+                    <dt>{t(locale, 'connectFastbootSerialLabel')}</dt>
                     <dd>{usbFastbootSnapshot.devices[0]?.display_target ?? '[REDACTED]'}</dd>
                   </div>
                 </dl>
@@ -782,7 +778,7 @@ export function ConnectScanScreen({
           {hasLinuxNoPermissions && (
             <div className="notice notice-error" role="alert" style={{ marginTop: '0.75rem' }}>
               <div className="section-header-row" style={{ marginBottom: '0.35rem' }}>
-                <strong>Linux USB permission required (no permissions)</strong>
+                <strong>{t(locale, 'connectLinuxUdevTitle')}</strong>
                 <button
                   type="button"
                   className="secondary-button button-sm"
@@ -798,9 +794,7 @@ export function ConnectScanScreen({
                   <span>{t(locale, 'copyLabel')}</span>
                 </button>
               </div>
-              <span>
-                Add udev rules &amp; <code>plugdev</code> membership, log out/in, then restart ADB:
-              </span>
+              <span>{t(locale, 'connectLinuxUdevSubtitle')}</span>
               <pre className="export-preview" style={{ marginTop: '0.5rem' }}>
                 {LINUX_UDEV_COMMANDS}
               </pre>
@@ -808,29 +802,28 @@ export function ConnectScanScreen({
           )}
 
           <details className="disclosure-card" style={{ marginTop: '0.85rem' }}>
-            <summary className="disclosure-summary">USB &amp; Connection Status Guide</summary>
+            <summary className="disclosure-summary">{t(locale, 'connectGuideSummary')}</summary>
             <div className="disclosure-body">
               <ul className="constraints-list">
                 <li>
-                  <strong>Nothing detected:</strong> try a data cable and another port; on Windows,
-                  install the phone maker&rsquo;s USB driver (never installed silently).
+                  <strong>{t(locale, 'connectGuideNothingLabel')}</strong>{' '}
+                  {t(locale, 'connectGuideNothingBody')}
                 </li>
                 <li>
-                  <strong>unauthorized / authorizing:</strong> unlock the phone and tap Allow on the
-                  USB debugging prompt.
+                  <strong>{t(locale, 'connectGuideUnauthorizedLabel')}</strong>{' '}
+                  {t(locale, 'connectGuideUnauthorizedBody')}
                 </li>
                 <li>
-                  <strong>no permissions (Linux):</strong> run{' '}
-                  <code>sudo apt install -y android-sdk-platform-tools-common</code>,{' '}
-                  <code>sudo usermod -aG plugdev &quot;$USER&quot;</code>, then re-login and run{' '}
-                  <code>adb kill-server &amp;&amp; adb devices</code>.
+                  <strong>{t(locale, 'connectGuideNoPermsLabel')}</strong>{' '}
+                  {t(locale, 'connectGuideNoPermsBody')}
                 </li>
                 <li>
-                  <strong>offline:</strong> replug the USB cable or toggle USB debugging off and on.
+                  <strong>{t(locale, 'connectGuideOfflineLabel')}</strong>{' '}
+                  {t(locale, 'connectGuideOfflineBody')}
                 </li>
                 <li>
-                  <strong>recovery / sideload:</strong> mode is shown for status only and never scanned
-                  as booted Android.
+                  <strong>{t(locale, 'connectGuideRecoveryLabel')}</strong>{' '}
+                  {t(locale, 'connectGuideRecoveryBody')}
                 </li>
               </ul>
             </div>
@@ -852,91 +845,116 @@ export function ConnectScanScreen({
 
           {!scanResult && !scanError && (
             <p className="panel-hint" style={{ marginBottom: 0 }}>
-              Select a connected device above and click <strong>Scan Selected Device</strong> to
-              inspect the redacted compatibility summary and JSON / Markdown exports.
+              {t(locale, 'connectReportEmptyPrompt')}
             </p>
           )}
 
           {scanResult && (
             <>
               {renderSourceNotice(
+                locale,
                 scanResult.source,
-                'Tauri Simulator Scan (crates/sim): simulated device only — hardware_verified is false.',
-                'Live Hardware ADB Scan: strictly read-only commands executed and serials redacted.',
+                t(locale, 'connectSimScanNotice'),
+                t(locale, 'connectLiveScanNotice'),
               )}
 
               <div className="pills-row">
                 <span className="pill">
-                  Hardware Verified: {scanResult.data.report.hardware_verified ? 'Yes' : 'No'}
+                  {formatI18n(locale, 'connectHardwareVerifiedPill', {
+                    value: scanResult.data.report.hardware_verified
+                      ? t(locale, 'yesLabel')
+                      : t(locale, 'noLabel'),
+                  })}
                 </span>
                 <span className="pill pill-safe">
-                  Read-Only Verified: {scanResult.data.report.read_only_verified ? 'Yes' : 'No'}
+                  {formatI18n(locale, 'connectReadOnlyVerifiedPill', {
+                    value: scanResult.data.report.read_only_verified
+                      ? t(locale, 'yesLabel')
+                      : t(locale, 'noLabel'),
+                  })}
                 </span>
                 <span className="pill">
-                  Commands Executed: {scanResult.data.report.commands_executed}
+                  {formatI18n(locale, 'connectCommandsExecutedPill', {
+                    count: scanResult.data.report.commands_executed,
+                  })}
                 </span>
                 <span className="pill">
-                  Redacted: {scanResult.data.report.redacted ? 'Yes' : 'No'}
+                  {formatI18n(locale, 'connectRedactedPill', {
+                    value: scanResult.data.report.redacted
+                      ? t(locale, 'yesLabel')
+                      : t(locale, 'noLabel'),
+                  })}
                 </span>
               </div>
 
               <dl className="scan-grid">
                 <div className="scan-field">
-                  <dt>Verdict</dt>
+                  <dt>{t(locale, 'connectVerdictLabel')}</dt>
                   <dd>{scanResult.data.report.verdict_kind}</dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Verdict Reason</dt>
+                  <dt>{t(locale, 'connectVerdictReasonLabel')}</dt>
                   <dd>{scanResult.data.report.verdict_reason}</dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Codename</dt>
+                  <dt>{t(locale, 'connectCodenameLabel')}</dt>
                   <dd>{scanResult.data.report.profile.codename}</dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Model</dt>
+                  <dt>{t(locale, 'connectModelLabel')}</dt>
                   <dd>{scanResult.data.report.profile.model}</dd>
                 </div>
                 <div className="scan-field">
-                  <dt>SKU</dt>
-                  <dd>{scanResult.data.report.profile.sku ?? 'Unavailable'}</dd>
+                  <dt>{t(locale, 'connectSkuLabel')}</dt>
+                  <dd>{scanResult.data.report.profile.sku ?? t(locale, 'unavailableLabel')}</dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Android / Security Patch</dt>
+                  <dt>{t(locale, 'connectAndroidPatchLabel')}</dt>
                   <dd>
-                    {scanResult.data.report.profile.android_version ?? 'Unavailable'} /{' '}
-                    {scanResult.data.report.profile.security_patch ?? 'Unavailable'}
+                    {scanResult.data.report.profile.android_version ?? t(locale, 'unavailableLabel')}{' '}
+                    / {scanResult.data.report.profile.security_patch ?? t(locale, 'unavailableLabel')}
                   </dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Bootloader Unlocked</dt>
-                  <dd>{formatBoolOption(scanResult.data.report.profile.bootloader_unlocked)}</dd>
+                  <dt>{t(locale, 'connectBootloaderUnlockedLabel')}</dt>
+                  <dd>
+                    {formatBoolOption(
+                      scanResult.data.report.profile.bootloader_unlocked,
+                      t(locale, 'yesLabel'),
+                      t(locale, 'noLabel'),
+                    )}
+                  </dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Battery / A/B Slots</dt>
+                  <dt>{t(locale, 'connectBatterySlotsLabel')}</dt>
                   <dd>
                     {scanResult.data.report.profile.battery_percent !== null
                       ? `${scanResult.data.report.profile.battery_percent}%`
-                      : 'Unavailable'}{' '}
-                    / {formatBoolOption(scanResult.data.report.profile.ab_slots)}
+                      : t(locale, 'unavailableLabel')}{' '}
+                    /{' '}
+                    {formatBoolOption(
+                      scanResult.data.report.profile.ab_slots,
+                      t(locale, 'yesLabel'),
+                      t(locale, 'noLabel'),
+                    )}
                   </dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Target (Redacted)</dt>
+                  <dt>{t(locale, 'connectTargetRedactedLabel')}</dt>
                   <dd>{scanResult.data.report.target_display}</dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Pairing Method</dt>
-                  <dd>{scanResult.data.report.pairing_method ?? 'None'}</dd>
+                  <dt>{t(locale, 'connectPairingMethodLabel')}</dt>
+                  <dd>{scanResult.data.report.pairing_method ?? t(locale, 'noneLabel')}</dd>
                 </div>
               </dl>
 
               {onNavigateTab && (
                 <div className="cta-strip">
                   <span className="panel-hint" style={{ margin: 0, color: '#e2e8f0' }}>
-                    Next: fetch official builds for{' '}
-                    <code>{scanResult.data.report.profile.codename}</code> or verify a local ROM
-                    file offline.
+                    {t(locale, 'connectNextCtaPrefix')}{' '}
+                    <code>{scanResult.data.report.profile.codename}</code>{' '}
+                    {t(locale, 'connectNextCtaSuffix')}
                   </span>
                   <div className="actions-row" style={{ marginTop: 0 }}>
                     <button
@@ -1009,7 +1027,7 @@ export function ConnectScanScreen({
                       )
                     }
                   >
-                    Download JSON
+                    {t(locale, 'connectDownloadJsonButton')}
                   </button>
                   <button
                     type="button"
@@ -1023,7 +1041,7 @@ export function ConnectScanScreen({
                       )
                     }
                   >
-                    Download Markdown
+                    {t(locale, 'connectDownloadMarkdownButton')}
                   </button>
                   <button
                     type="button"
@@ -1037,7 +1055,7 @@ export function ConnectScanScreen({
                     }
                   >
                     <CopyIcon size={12} />
-                    <span>Copy Markdown</span>
+                    <span>{t(locale, 'connectCopyMarkdownButton')}</span>
                   </button>
                   <button
                     type="button"
@@ -1057,9 +1075,9 @@ export function ConnectScanScreen({
                     <h3>{t(locale, 'shareRedactedPreviewHeading')}</h3>
                     <p className="notice notice-live">{t(locale, 'shareRedactedNotice')}</p>
                     <div className="pills-row">
-                      <span className="pill">Serials &amp; IMEIs: Redacted</span>
-                      <span className="pill">LAN IPs &amp; Home Paths: Scrubbed</span>
-                      <span className="pill">Private Keys: None</span>
+                      <span className="pill">{t(locale, 'connectShareSerialsPill')}</span>
+                      <span className="pill">{t(locale, 'connectShareNetworkPill')}</span>
+                      <span className="pill">{t(locale, 'connectShareKeysPill')}</span>
                     </div>
                     <pre className="export-preview" aria-label={t(locale, 'shareRedactedPreviewHeading')}>
                       {resolveShareableMarkdown(scanResult.data)}
@@ -1107,7 +1125,7 @@ export function ConnectScanScreen({
                     }
                     onClick={() => setActiveExportTab('markdown')}
                   >
-                    Markdown Preview
+                    {t(locale, 'connectMarkdownPreviewTab')}
                   </button>
                   <button
                     type="button"
@@ -1118,7 +1136,7 @@ export function ConnectScanScreen({
                     }
                     onClick={() => setActiveExportTab('json')}
                   >
-                    JSON Preview
+                    {t(locale, 'connectJsonPreviewTab')}
                   </button>
                 </div>
 
@@ -1140,19 +1158,9 @@ export function ConnectScanScreen({
             <span>{t(locale, 'usbConnectHeading')}</span>
           </h2>
           <ol className="constraints-list">
-            <li>
-              Open phone <strong>Settings &rarr; About phone</strong> (tap Build number 7 times), then
-              enable <strong>Developer options &rarr; USB debugging</strong>.
-            </li>
-            <li>
-              Plug the phone in with a <strong>USB data cable</strong> (charging-only cables do not
-              expose ADB).
-            </li>
-            <li>
-              Unlock your phone and tap <strong>Allow</strong> on the{' '}
-              <em>Allow USB debugging?</em> prompt. If connected over both USB and Wi-Fi, Scout
-              merges duplicate entries automatically and prefers USB.
-            </li>
+            <li>{t(locale, 'connectUsbStep1')}</li>
+            <li>{t(locale, 'connectUsbStep2')}</li>
+            <li>{t(locale, 'connectUsbStep3')}</li>
           </ol>
           <p className="notice notice-live" style={{ marginTop: '0.85rem' }}>
             {t(locale, 'usbDebuggingOffReminder')}
@@ -1166,21 +1174,16 @@ export function ConnectScanScreen({
           </h2>
           <ul className="constraints-list">
             <li>
-              <strong>Read-only USB cable &amp; Wi-Fi discovery work today; flashing does not:</strong>{' '}
-              ADB scans over USB cable or Wi-Fi and read-only USB fastboot probes work today. Unlock,
-              restore, and flashing are <strong>NOT implemented yet</strong> (flashing later requires
-              USB only per ADR D-010).
+              <strong>{t(locale, 'connectScoutLimitFlashTitle')}</strong>{' '}
+              {t(locale, 'connectScoutLimitFlashBody')}
             </li>
             <li>
-              <strong>Zero write commands, no adb tcpip, &amp; redacted serials:</strong> Scout runs
-              only allowlisted read-only <code>-s</code> queries, never switches devices to{' '}
-              <code>adb tcpip</code>, and scrubs serials, IMEIs, accounts, and MACs.
+              <strong>{t(locale, 'connectScoutLimitReadOnlyTitle')}</strong>{' '}
+              {t(locale, 'connectScoutLimitReadOnlyBody')}
             </li>
           </ul>
           <p className="notice notice-preview" style={{ marginTop: '0.75rem' }}>
-            {useSimulator
-              ? 'Developer Mode: Simulator transport (crates/sim) is active.'
-              : t(locale, 'liveModeNoticePrefix')}
+            {useSimulator ? t(locale, 'connectSimulatorActiveNotice') : t(locale, 'liveModeNoticePrefix')}
           </p>
         </section>
       </div>
@@ -1194,10 +1197,7 @@ export function ConnectScanScreen({
         <div className="pairing-layout">
           <div className="pairing-panel">
             <h3>{t(locale, 'connectPairQrHeading')}</h3>
-            <p className="panel-hint">
-              On Android: Developer options &rarr; Wireless debugging &rarr; Pair device with QR
-              code.
-            </p>
+            <p className="panel-hint">{t(locale, 'connectPairQrHelp')}</p>
             <div className="actions-row">
               <button
                 type="button"
@@ -1220,9 +1220,7 @@ export function ConnectScanScreen({
             {qrSession && (
               <div className="qr-box">
                 {qrSession.source === 'browser-preview' && (
-                  <p className="notice notice-preview">
-                    Offline Preview (outside Tauri): preview QR shown without Tauri IPC.
-                  </p>
+                  <p className="notice notice-preview">{t(locale, 'connectPreviewQrNotice')}</p>
                 )}
                 <img
                   src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSession.qr_svg)}`}
@@ -1232,10 +1230,10 @@ export function ConnectScanScreen({
                   height={184}
                 />
                 <p className="qr-meta">
-                  Service: <code>{qrSession.service_name}</code>
+                  {t(locale, 'connectQrServiceLabel')} <code>{qrSession.service_name}</code>
                 </p>
                 <p className="qr-meta">
-                  URI: <code>{qrSession.qr_uri}</code>
+                  {t(locale, 'connectQrUriLabel')} <code>{qrSession.qr_uri}</code>
                 </p>
               </div>
             )}
@@ -1244,13 +1242,16 @@ export function ConnectScanScreen({
           <div className="pairing-panel">
             <h3>{t(locale, 'connectPairCodeHeading')}</h3>
             <p className="panel-hint">
-              Developer options &rarr; Wireless debugging &rarr; Pair device with pairing code.
+              {t(locale, 'connectPairCodeHelp')}
               {useSimulator &&
-                ` Simulator fixture uses ${SIM_DEFAULT_PAIR_ENDPOINT} and code ${SIM_DEFAULT_PAIR_CODE}.`}
+                ` ${formatI18n(locale, 'connectPairCodeSimSuffix', {
+                  endpoint: SIM_DEFAULT_PAIR_ENDPOINT,
+                  code: SIM_DEFAULT_PAIR_CODE,
+                })}`}
             </p>
             <form className="pairing-form" onSubmit={(e) => void handlePairWithCode(e)}>
               <label className="field-label" htmlFor="pairing-endpoint">
-                Pairing IP:port
+                {t(locale, 'connectPairingEndpointLabel')}
                 <input
                   id="pairing-endpoint"
                   type="text"
@@ -1262,7 +1263,7 @@ export function ConnectScanScreen({
               </label>
 
               <label className="field-label" htmlFor="pairing-code">
-                6-Digit Pairing Code
+                {t(locale, 'connectPairingCodeInputLabel')}
                 <input
                   id="pairing-code"
                   type="text"
@@ -1274,14 +1275,14 @@ export function ConnectScanScreen({
               </label>
 
               <label className="field-label" htmlFor="connect-endpoint">
-                Connect IP:port (optional)
+                {t(locale, 'connectConnectEndpointLabel')}
                 <input
                   id="connect-endpoint"
                   type="text"
                   className="text-input"
                   value={connectEndpoint}
                   onChange={(e) => setConnectEndpoint(e.target.value)}
-                  placeholder="auto via mDNS"
+                  placeholder={t(locale, 'connectAutoMdnsPlaceholder')}
                 />
               </label>
 
@@ -1316,25 +1317,28 @@ export function ConnectScanScreen({
           {pairingResult && (
             <>
               {renderSourceNotice(
+                locale,
                 pairingResult.source,
-                'Tauri Simulator Pairing (crates/sim): paired against SimulatedPhone only.',
-                'Live Wireless ADB Pairing: paired and connected over read-only Scout transport.',
+                t(locale, 'connectSimPairingNotice'),
+                t(locale, 'connectLivePairingNotice'),
               )}
               <dl className="scan-grid">
                 <div className="scan-field">
-                  <dt>Pairing Method</dt>
+                  <dt>{t(locale, 'connectPairingMethodLabel')}</dt>
                   <dd>{pairingResult.data.method}</dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Paired Endpoint</dt>
+                  <dt>{t(locale, 'connectPairedEndpointLabel')}</dt>
                   <dd>{pairingResult.data.paired_endpoint}</dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Connected Endpoint</dt>
-                  <dd>{pairingResult.data.connected_endpoint ?? 'Not connected yet'}</dd>
+                  <dt>{t(locale, 'connectConnectedEndpointLabel')}</dt>
+                  <dd>
+                    {pairingResult.data.connected_endpoint ?? t(locale, 'connectNotConnectedYet')}
+                  </dd>
                 </div>
                 <div className="scan-field">
-                  <dt>Redacted Target</dt>
+                  <dt>{t(locale, 'connectRedactedTargetLabel')}</dt>
                   <dd>{pairingResult.data.device_redacted}</dd>
                 </div>
               </dl>

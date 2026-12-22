@@ -1,0 +1,35 @@
+{
+  "format_version": "1.0.0",
+  "brand": "realme",
+  "display_name": "realme",
+  "aliases": [],
+  "status": "restricted_approval",
+  "unlock_method": "vendor_app_or_odin_restricted",
+  "summary": "realme bootloader unlocking requires an eligible model, region, and realme UI firmware supporting the official realme In-Depth Test / Deep Testing APK, server-side unlock approval wait, a full user-data wipe, and acceptance of potential Widevine L1-to-L3 DRM downgrade (no bypass under S10).",
+  "os_scope": "Model-, region-, and realme UI firmware-dependent official In-Depth Test / Deep Testing APK availability",
+  "carrier_restrictions": [],
+  "prerequisites": [
+    "Confirm official realme In-Depth Test / Deep Testing APK availability for your exact device model, region, and realme UI firmware version (not all models, regions, or builds are eligible).",
+    "Submit an unlock request inside the official In-Depth Test / Deep Testing app and wait for server-side approval (RomPilot never bypasses vendor approval gates under invariant S10).",
+    "Back up all personal data beforehand: bootloader unlocking performs a full user-data wipe (factory reset).",
+    "Note DRM and OTA impact: unlocking the bootloader may downgrade Widevine security from L1 to L3."
+  ],
+  "notes": "Applies to realme devices. Official unlocking relies on per-model/region/firmware In-Depth Test / Deep Testing server approval; under invariant S10, RomPilot never bypasses vendor approval gates.",
+  "provenance": [
+    {
+      "fact": "Collection: realme device bootloader unlock tutorial on official realme Community covering model-specific bootloader unlock workflows, In-Depth Test / Deep Testing APK prerequisites, and user data wipe.",
+      "source_url": "https://c.realme.com/in/post-details/1244618774787313664",
+      "retrieved_at": "2026-12-22"
+    },
+    {
+      "fact": "Unlock Bootloader Tutorial for realme 11x 5G documenting official In-Depth Test APK flow, server approval wait, full user data wipe, and Widevine L1-to-L3 caveat.",
+      "source_url": "https://c.realme.com/in/post-details/1715264350523293696",
+      "retrieved_at": "2026-12-22"
+    },
+    {
+      "fact": "AOSP bootloader locking and unlocking documentation confirming OEMs govern device-unlock capability and fastboot unlock policy.",
+      "source_url": "https://source.android.com/docs/core/architecture/bootloader/locking_unlocking",
+      "retrieved_at": "2026-12-22"
+    }
+  ]
+}

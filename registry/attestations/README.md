@@ -18,7 +18,7 @@ Never present an attestation (or a future signature on one) as "RomPilot says th
 4. Validate locally before opening a PR:
    ```bash
    python3 scripts/validate_registry.py
-   cargo run -q -p rompilot-signer -- lint-registry --attestations-dir registry/attestations
+   cargo run -q -p signer -- lint-registry --attestations-dir registry/attestations
    ```
 5. Open a PR titled `attestation(<codename>): <attestation_id>` describing the hardware, firmware, and outcome in your own words. A maintainer reviews; merging a record does **not** promote the recipe.
 

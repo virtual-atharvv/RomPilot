@@ -426,7 +426,7 @@ export function DeveloperSimScreen({
       setFleetSuite(report);
     } catch (error: unknown) {
       setFleetSuite(null);
-      setFleetError(`Fleet 3-family suite failed: ${toErrorMessage(error)}`);
+      setFleetError(`Fleet 4-family suite failed: ${toErrorMessage(error)}`);
     } finally {
       setIsFleetBusy(false);
     }

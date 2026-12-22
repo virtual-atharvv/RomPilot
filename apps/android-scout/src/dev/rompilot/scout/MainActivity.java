@@ -36,9 +36,16 @@ public final class MainActivity extends Activity {
     private TextView output;
     private Button guide;
     private String report = "";
-    private boolean hindi = Locale.getDefault().getLanguage().equals("hi");
+    private String locale = initialLocale();
     private final List<Button> buttons = new ArrayList<>();
     private String guideUrl;
+
+    private static String initialLocale() {
+        String lang = Locale.getDefault().getLanguage();
+        if ("hi".equals(lang)) return "hi";
+        if ("es".equals(lang)) return "es";
+        return "en";
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -57,7 +64,7 @@ public final class MainActivity extends Activity {
         button(column, v -> startActivity(Intent.createChooser(
                 new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report), null)));
         button(column, v -> {
-            hindi = !hindi;
+            locale = "en".equals(locale) ? "hi" : "hi".equals(locale) ? "es" : "en";
             label();
             scan();
         });
@@ -77,10 +84,16 @@ public final class MainActivity extends Activity {
     }
 
     private void label() {
-        String[] text = hindi
-                ? new String[] {"दोबारा स्कैन करें", "रिपोर्ट कॉपी करें", "निजी जानकारी हटाकर रिपोर्ट साझा करें", "English",
-                        "आधिकारिक गाइड खोलें"}
-                : new String[] {"Scan again", "Copy report", "Share redacted report", "हिन्दी", "Open official guide"};
+        String[] text;
+        if ("hi".equals(locale)) {
+            text = new String[] {"दोबारा स्कैन करें", "रिपोर्ट कॉपी करें", "निजी जानकारी हटाकर रिपोर्ट साझा करें", "Español",
+                    "आधिकारिक गाइड खोलें"};
+        } else if ("es".equals(locale)) {
+            text = new String[] {"Escanear de nuevo", "Copiar informe", "Compartir informe redactado", "English",
+                    "Abrir guía oficial"};
+        } else {
+            text = new String[] {"Scan again", "Copy report", "Share redacted report", "हिन्दी", "Open official guide"};
+        }
         for (int i = 0; i < text.length; i++) buttons.get(i).setText(text[i]);
     }
 
@@ -92,9 +105,14 @@ public final class MainActivity extends Activity {
         return b;
     }
 
+    private static void putIfPresent(Map<String, String> p, String key, String value) {
+        if (value != null && !value.isEmpty()) p.put(key, value);
+    }
+
     private void scan() {
-        boolean hi = hindi;
-        output.setText(hi ? "आपका फ़ोन स्कैन हो रहा है..." : "Scanning this phone...");
+        String activeLocale = locale;
+        output.setText("hi".equals(activeLocale) ? "आपका फ़ोन स्कैन हो रहा है..."
+                : "es".equals(activeLocale) ? "Escaneando este teléfono..." : "Scanning this phone...");
         guide.setVisibility(View.GONE);
         new Thread(() -> {
             String text;
@@ -103,13 +121,15 @@ public final class MainActivity extends Activity {
             try {
                 // Public APIs first; getprop only adds what they cannot say and may be restricted.
                 Map<String, String> p = new LinkedHashMap<>();
-                p.put("ro.product.device", Build.DEVICE);
-                p.put("ro.product.model", Build.MODEL);
-                p.put("ro.product.manufacturer", Build.MANUFACTURER);
-                p.put("ro.product.brand", Build.BRAND);
-                p.put("ro.build.version.release", Build.VERSION.RELEASE);
-                p.put("ro.build.version.security_patch", Build.VERSION.SECURITY_PATCH);
-                if (Build.SUPPORTED_ABIS.length > 0) p.put("ro.product.cpu.abi", Build.SUPPORTED_ABIS[0]);
+                putIfPresent(p, "ro.product.device", Build.DEVICE);
+                putIfPresent(p, "ro.product.model", Build.MODEL);
+                putIfPresent(p, "ro.product.manufacturer", Build.MANUFACTURER);
+                putIfPresent(p, "ro.product.brand", Build.BRAND);
+                putIfPresent(p, "ro.build.version.release", Build.VERSION.RELEASE);
+                putIfPresent(p, "ro.build.version.security_patch", Build.VERSION.SECURITY_PATCH);
+                if (Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0) {
+                    putIfPresent(p, "ro.product.cpu.abi", Build.SUPPORTED_ABIS[0]);
+                }
                 try {
                     Scan.parseGetprop(String.join("\n", lines(getprop()))).forEach(p::putIfAbsent);
                 } catch (Exception restricted) {
@@ -117,7 +137,9 @@ public final class MainActivity extends Activity {
                 }
                 List<String> tsv = lines(new InputStreamReader(getAssets().open("devices.tsv"), StandardCharsets.UTF_8));
                 Scan.Result r = Scan.assess(p, attestedUnlocked(), battery(), Build.VERSION.SDK_INT, tsv);
-                text = (hi ? hindiSummary(r.kind) + "\n\n" : "") + render(p, r);
+                String prefix = "hi".equals(activeLocale) ? hindiSummary(r.kind) + "\n\n"
+                        : "es".equals(activeLocale) ? spanishSummary(r.kind) + "\n\n" : "";
+                text = prefix + render(p, r);
                 shared = text + "\n\n```json\n" + Scan.reportJson(p, r) + "\n```\n";
                 if (r.match != null) url = "https://wiki.lineageos.org/devices/"
                         + r.match.slug.replace("_variant", "/variant") + "/";
@@ -137,11 +159,17 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
+    private static String propOrUnknown(Map<String, String> p, String key) {
+        String value = p.get(key);
+        return value == null || value.isEmpty() ? "unknown" : value;
+    }
+
     private static String render(Map<String, String> p, Scan.Result r) {
         StringBuilder s = new StringBuilder(r.headline).append("\n[").append(r.kind).append("]\n\n");
-        s.append(p.get("ro.product.manufacturer")).append(' ').append(p.get("ro.product.model"))
-                .append(" (").append(p.get("ro.product.device")).append("), Android ")
-                .append(p.get("ro.build.version.release")).append('\n');
+        s.append(propOrUnknown(p, "ro.product.manufacturer")).append(' ')
+                .append(propOrUnknown(p, "ro.product.model"))
+                .append(" (").append(propOrUnknown(p, "ro.product.device")).append("), Android ")
+                .append(propOrUnknown(p, "ro.build.version.release")).append('\n');
         for (String note : r.notes) s.append('\n').append(note);
         if (!r.todo.isEmpty()) {
             s.append("\n\nBefore you flash:");
@@ -157,6 +185,15 @@ public final class MainActivity extends Activity {
             case "UnlockBlocked": return "इस फ़ोन का बूटलोडर अनलॉक नहीं हो सकता। कुछ भी फ़्लैश न करें।";
             case "NoVerifiedRom": return "इस फ़ोन के लिए सूची में कोई सत्यापित ROM नहीं है। कुछ भी फ़्लैश न करें।";
             default: return "फ़ोन की पहचान निश्चित रूप से नहीं हो सकी। कुछ भी फ़्लैश न करें।";
+        }
+    }
+
+    private static String spanishSummary(String kind) {
+        switch (kind) {
+            case "NeedsPrerequisite": return "Hay LineageOS para este teléfono, pero requiere preparación previa.";
+            case "UnlockBlocked": return "El gestor de arranque de este teléfono no se puede desbloquear. No flashees nada.";
+            case "NoVerifiedRom": return "No hay ninguna ROM verificada en la lista para este teléfono. No flashees nada.";
+            default: return "No se pudo identificar el teléfono con certeza. No flashees nada.";
         }
     }
 

@@ -104,6 +104,63 @@ class ReleaseNotesScriptTests(unittest.TestCase):
         self.assertIn("Windows: unsigned build", md)
         self.assertIn("openssl pkeyutl -verify", md)
 
+    def test_format_checksums_and_main_surface_android_scout_signing_status(self) -> None:
+        signed_md = gen.format_checksums_section(
+            "e" * 64 + "  RomPilot-0.8.0-android-scout.apk\n",
+            gh_repo="virtual-atharvv/RomPilot",
+            target_tag="v0.8.0",
+            macos_signed="true",
+            windows_signed="true",
+            android_scout_signed="true",
+        )
+        self.assertIn("Android Scout: Signed", signed_md)
+        self.assertNotIn("Unsigned / Debug-Signed", signed_md)
+        self.assertIn("| **Android** | CanIFlash Scout (`.apk`) |", signed_md)
+
+        debug_sums = "f" * 64 + "  RomPilot-0.8.0-android-scout-debug.apk\n"
+        debug_md = gen.format_checksums_section(
+            debug_sums,
+            gh_repo="virtual-atharvv/RomPilot",
+            target_tag="v0.8.0",
+            macos_signed="false",
+            windows_signed="false",
+            android_scout_signed="false",
+        )
+        self.assertEqual(
+            gen.classify_artifact("RomPilot-0.8.0-android-scout-debug.apk"),
+            (6, "Android", "CanIFlash Scout (Debug-Signed `.apk`)"),
+        )
+        self.assertIn("| **Android** | CanIFlash Scout (Debug-Signed `.apk`) |", debug_md)
+        self.assertIn("Android Scout: Unsigned / Debug-Signed (O9 pending)", debug_md)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sums_path = Path(tmp) / "SHA256SUMS"
+            out_path = Path(tmp) / "NOTES.md"
+            sums_path.write_text(debug_sums, encoding="utf-8")
+            env = {
+                "MACOS_SIGNED": "false",
+                "WINDOWS_SIGNED": "false",
+                "ANDROID_SCOUT_SIGNED": "false",
+            }
+            stdout = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                contextlib.redirect_stdout(stdout),
+            ):
+                rc = gen.main(
+                    [
+                        "--dry-run",
+                        "--checksums-file",
+                        str(sums_path),
+                        "--output",
+                        str(out_path),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            rendered = out_path.read_text(encoding="utf-8")
+            self.assertIn("Android Scout: Unsigned / Debug-Signed (O9 pending)", rendered)
+            self.assertIn("RomPilot-0.8.0-android-scout-debug.apk", rendered)
+
     def test_read_repo_context_counts_only_recipe_json_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1,15 +1,11 @@
-# M0 Self-Audit — 2026-12-20 (Prompt 2, Phase M0)
+# M0 Self-Audit — 2026-12-20 (Prompt 2, Phase M0; Claim-Matrix Refresh 2026-12-22)
 
-> **NOT INDEPENDENT.** This is an agent self-audit of Phases B–G claims plus a fresh-context,
-> read-only subagent pass over the Prompt 2 §6 checklist (a session that did not write the
-> Phase H code, but the same toolchain/model family). It does **not** satisfy the M0 owner
-> item "independent audit from a fresh session or another reviewer" in the human sense, and
-> it is not `V16` (external security review). A genuinely independent audit remains open.
+> **Self-Audit (NOT INDEPENDENT — Phase B–H claim verification baseline; independent human/external audit still open before M0 external exit).**
+> This is an agent self-audit of Phases B–H claims plus a fresh-context, read-only subagent pass over the Prompt 2 §6 checklist (a session that did not write the Phase H code, but the same toolchain/model family). It does **not** satisfy the M0 owner item "independent audit from a fresh session or another reviewer" in the human sense, and it is not `V16` (external security review). A genuinely independent human/external audit remains open before M0 external exit.
 
-- **Baseline:** `pvt` @ `86e3964` (Phase H + Phase A promotion, PR #67 to `dev`), 2026-12-20.
-- **Method:** §6 checklist evidence gathered read-only (file:line + live GitHub API), then the
-  R1/R2 proof tests and full suites run by the agent on this tree (outputs quoted below).
-  Roadmap wins over Prompt 2 where they conflict (Prompt 2 §3).
+- **Initial Baseline:** `pvt` @ `86e3964` (Phase H + Phase A promotion, PR #67 to `dev`), 2026-12-20.
+- **Claim-Matrix & Count Refresh:** `pvt` working tree post-`b3177cd`, 2026-12-22 (all `file:line` citations, non-Cargo validator/count checks, `185`-test Cargo workspace suite, `27` desktop tests default/`test-flash`, `20/20` Vitest, `501` EN/HI/ES keys, and `./apps/android-scout/{test.sh,build.sh}` verified on 2026-12-22; only online `npm audit` remained sandbox-blocked `EAI_AGAIN`).
+- **Method:** §6 checklist evidence gathered read-only (`file:line` + live GitHub API on 2026-12-20), R1/R2 proof tests and full suites run on 2026-12-20, and every concrete software claim across `mind.md` Snapshot/Progress and `docs/BUILD_README.md` Phases B–H verified directly via `grep -n` / `read_file` and Python/Shell validators on 2026-12-22. Roadmap wins over Prompt 2 where they conflict (Prompt 2 §3).
 
 ## Drift reconciliation (Prompt 2 §2)
 
@@ -33,7 +29,7 @@
 | 5 | Registry lint rejects shell strings, S8 partitions, missing sources | **PROVED** | `lint_recipe_value` + S8/shell/provenance codes (`crates/registry/src/lib.rs`, `S8_CRITICAL_PARTITION`, `SHELL_SYNTAX`, `MISSING_PROVENANCE_URL/DATE`); Python mirror in `scripts/validate_registry.py`. Tests: `recipe_lint_enforces_s8_shell_experimental_and_provenance_and_accepts_repo_drafts`, signer lint test, Python self-test negative cases — PASS 2026-12-20. |
 | 6 | Drop & Check refuses traversal, bombs, symlinks, bundled scripts | **PARTIAL (P2, by design)** | Traversal/bomb/symlink refusals proved in `crates/inspect/src/archive_guard.rs` + corpus cases C23/C24 and staging-symlink test (PASS 2026-12-20 run via workspace suite). Bundled scripts are **warned, not refused** at inspect time: RomPilot never executes archive scripts (S11), official fastboot zips legitimately contain `flash-all` scripts, and execution uses typed actions only (planner rejects script-driven plans). Accepted design; wording in UI/report must stay explicit. → Finding F3. |
 | 7 | Updater enforces anti-rollback, refuses unsigned manifests | **PROVED** | `crates/vault/src/updater.rs` `verify_signed_update_manifest`: pinned/revoked gate, `manifest_version` + SemVer anti-downgrade, Stable prerelease gate, signature-before-parse. Tests `signed_update_refuses_tampering_downgrade_prerelease_revoked_and_bad_hosts`, `signed_update_verifies_pinned_key_resumes_and_stages_cleanly` — PASS in workspace run 2026-12-20. |
-| 8 | Status claims backed by code/evidence | **PARTIAL (P2, fixed in M0)** | Spot-checks true: 11 crates, 5 brand records, empty key tables, 13 SHA-pinned workflows (65 `uses:`), 7 fuzz targets, 279 i18n keys, 808 Scout devices. Stale current-state counts found and **fixed in M0**: "4 drafts" → 6 in README (×2) and mind snapshot; ADR range `0001`–`0014` → `0015`; link count 525 → 539. Historical dated log text intentionally unchanged. → Finding F4 (closed). |
+| 8 | Status claims backed by code/evidence | **PARTIAL (P2, refreshed 2026-12-22)** | **Verified 2026-12-22 on current tree:** `11` Rust crates (`crates/*`), `6` brand policy records (`asus`, `huawei`, `realme`, `samsung`, `vivo`, `xiaomi` in `registry/brands/`), `8` unsigned `experimental: true` recipe drafts (`bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade` in `registry/recipes/`), `0` community attestation records (`registry/attestations/`), empty compiled-in pinned key tables (`crates/registry/src/pinned_keys.rs:8,16,25,38`), `13` SHA-pinned workflows (`66` pinned `uses:` references), `8` libFuzzer targets (`fuzz/fuzz_targets/*.rs`, incl. `vault_updater`), `501` EN/HI/ES i18n keys (`scripts/check_i18n_parity.py`), `809` Android Scout devices (`./apps/android-scout/test.sh`), `ADR 0001`–`0016` (`docs/adr/`, `0016` Proposed), `20` Vitest desktop tests, and `610` local Markdown links across `77` files (`scripts/check_markdown_links.py`). `docs/BUILD_README.md`, `mind.md`, `README.md`, `docs/guides/landing-page-audit.md`, and this audit note are synced 2026-12-22. → Finding F4 (resolved). |
 | 9 | Required checks block a failing PR | **OWNER-BLOCKED (P1)** | Live ruleset `29472145`: 0 approvals, `required_status_checks: []` (same evidence as drift #5). A red `PR gate` today does not block merge to `main`. Owner `O2` import + `V17` deliberately-failing-PR proof. → Finding F2. |
 | 10 | Tests actually run; results quoted | **PROVED** | CI wiring verified in `build_pull_request.yml`/`build.yml`/`release.yml`/`test-flash-build.yml`/`fuzz.yml`. Agent-run 2026-12-20: workspace `cargo test` **168 passed / 0 failed (2 ignored)**, clippy `-D warnings` clean, fmt clean, Vitest **17/17**, Scout test PASS, all Python/Bash self-tests PASS. PR #67 CI (run `50600720927`): `check`, `windows-check`, `cargo-deny/RustSec`, `dependency-review`, `PR gate` all **pass**. |
 
@@ -45,11 +41,97 @@
   - F2: `Protect main` ruleset requires 0 approvals / 0 checks → failing PR not blocked. Owner `O2` (+ `V17` proof after import).
 - **P2:**
   - F3: bundled-script archives warn rather than refuse at inspect (accepted design; never executed). No code change in M0; keep UI wording explicit.
-  - F4: stale snapshot counts — **fixed in M0** (see checklist #8).
+  - F4: stale snapshot counts — initial M0 drift fixed 2026-12-20; 2026-12-22 refresh synced `docs/BUILD_README.md`, `mind.md`, `README.md`, `docs/guides/landing-page-audit.md`, and §6 #8 (`6` brands, `8` fuzz targets, `66` pinned actions, `809` Scout devices, `501` EN/HI/ES keys, `ADR 0001–0016`, `610` Markdown links).
+
+## Per-Claim Verification Matrix (`mind.md` Progress / Phases B–H)
+
+Verified directly on the `pvt` working tree (post-`b3177cd`, 2026-12-22) via `read_file`, `grep -n`, and non-Cargo validators (`check_markdown_links.py`, `validate_registry.py --self-test`, `check_i18n_parity.py`, `./apps/android-scout/test.sh`, `test_telegram_channel_bot.py`, `test_release_scripts.py`, `generate_package_manifests.py --self-test`, `check_version_alignment.py`, `verify-pinned-keys.sh --self-test`). Hardware/owner exits remain unverified (`0` phones flashed; `V1`–`V18` & `O1`–`O9` open; `O10` signed off 2026-12-21).
+
+### Phase B (`mind.md` Snapshot Phase B & `v0.2` Oracle)
+
+| Claim (`mind.md` / `BUILD_README.md`) | Verdict | Exact Codebase Evidence (`file:line`) | Notes / Open Gates |
+|---|---|---|---|
+| Brand-level unlock-policy schema + ADR 0012 (`D-012`) | **VERIFIED** | `docs/adr/0012-brand-unlock-policy-and-provenance-schema.md:1`, `registry/brand-policy.schema.json:1-124` | Strictly `additionalProperties: false` |
+| Primary-source brand unlock records (`6` current vs `5` at Phase B) | **VERIFIED** | `registry/brands/{asus,huawei,realme,samsung,vivo,xiaomi}.json` (`realme.json:1-35`), `scripts/validate_registry.py:808,829` | Current codebase holds `6` brands (`realme.json` added for `RMX5030`) |
+| `BrandUnlockPolicy` + `verdict::assess_with_brands` + `UnlockBlocked` + S2 checks + golden tests | **VERIFIED** | `crates/registry/src/lib.rs:248`, `crates/verdict/src/lib.rs:29,144,437-615,1424-1611`, `crates/verdict/tests/golden.rs:116-291` | Samsung One UI 8+ (`Android 16+`) vs `SM-T225` (`Android 14`) regression covered |
+| Audited `ed25519-dalek` (`verify_strict` + `is_weak()`) & `sha2` bundle checks | **VERIFIED** | `crates/registry/src/crypto.rs:3,54,71-75`, `crates/registry/src/lib.rs:371-396,947` | Production pinned tables empty `&[]` (`crates/registry/src/pinned_keys.rs:8,16,25`); fail-closed until `O1` |
+| `crates/signer` CLI (`lint-registry`, `bundle-registry`, `sign-registry`, `verify`, `export-pages`) | **VERIFIED** | `crates/signer/src/lib.rs:458,502,632,851,904`, `crates/signer/src/main.rs:234,255,296,441,484` | Isolated binary (`never linked into rompilot-desktop`) |
+| CI `registry-bundle` test-key validation & `validate_registry.py` on PRs | **VERIFIED** | `.github/workflows/build_pull_request.yml:94-95,143-187`, `scripts/validate_registry.py:808,829` | `--self-test` + full check pass (`8` recipes, `6` brands, `0` attestations) |
+| `8` unsigned `experimental: true` recipe drafts (`0` signed / attested) | **VERIFIED** | `registry/recipes/{bluejay,dubai,kebab,cupid,panther,shiba,lynx,lemonade}.json` (`bluejay.json:3,72`, `cupid.json:3,66`, `panther.json:3,38`, `shiba.json:3,38`, `lynx.json:3,78`, `lemonade.json:3,74`) | Owner offline signing (`O1`) & hardware attestation (`V13`) remain open |
+
+### Phase C (`mind.md` Snapshot Phase C & `v0.3`–`v0.6` Vault, Rehearsal, Lifeline, First Flight)
+
+| Claim (`mind.md` / `BUILD_README.md`) | Verdict | Exact Codebase Evidence (`file:line`) | Notes / Open Gates |
+|---|---|---|---|
+| Write-engine coverage documentation & interrupt-safety matrix | **VERIFIED** | `docs/guides/write-engine-coverage.md:1-139` | Guides `v0.5` & `v0.6` also present (`docs/guides/v0.5-lifeline-recovery.md`, `v0.6-first-flight.md`) |
+| Typed `test-flash` actions (`fastbootd`, `vbmeta`, logical partitions, flagless `oem unlock`) | **VERIFIED** | `crates/transport/src/lib.rs:465,482,608,653,2365-2546` | Behind `--features test-flash`; excluded from Scout & default builds |
+| `sys.boot_completed == "1"` boot verification & Lifeline/First Flight execution + slot order | **VERIFIED** | `crates/executor/src/lifeline.rs:82,498-527,1409-1567`, `crates/executor/src/first_flight.rs:505,1455-1491`, `crates/executor/src/step5.rs:1379-1411` | `0/5` physical stock restores & `0/20` physical installs (`V9`, `V10` parked) |
+| Planner invariants (`interrupt_safe`, no vendor scripts/shell, no bootloader relock, S8 partition guard) | **VERIFIED** | `crates/planner/src/lib.rs:150,233,337,386,408,472`, `crates/executor/src/first_flight.rs:41`, `crates/executor/src/step5.rs:287-308` | Also `validate_gsi_expert_plan` (`crates/planner/src/lib.rs:172`) |
+| Plain-English dry-run output (`Step5DryRunCommandPreview.reason`) | **VERIFIED** | `crates/executor/src/step5.rs:83-100,669,1046` | Zero writes executed during `preview_step5_commands` |
+| Default / Nightly builds compile out all write commands (`real_flash_enabled: false`) | **VERIFIED** | `apps/desktop/src-tauri/Cargo.toml:15-17`, `apps/desktop/src-tauri/src/lib.rs:159,407,4490,4508-4512`, `crates/transport/tests/no_write_commands_in_scout.rs:483` | `test-flash` strictly opt-in |
+| `crates/vault` SHA-256, archive traversal/symlink refusal, resumable `.part`, S4 check, `BackupManifest` | **VERIFIED** | `crates/vault/src/sha256.rs:13`, `crates/vault/src/archive.rs:4,36,86,149`, `crates/vault/src/lib.rs:90,313,490,570,604` | Live HTTPS & physical `/sdcard/` backup untested (`V8`) |
+| `ExecutionJournal` atomic persistence + `crates/sim` Vault/Rehearsal/Lifeline/First Flight parity | **VERIFIED** | `crates/executor/src/lib.rs:27,40,83,315,332`, `crates/sim/src/lib.rs:767,864,1036,1176,1768,1978,2396,2683` | Simulator only (`dev-sim` excluded from release builds) |
+
+### Phase D (`mind.md` Snapshot Phase D & `v0.7` Fleet)
+
+| Claim (`mind.md` / `BUILD_README.md`) | Verdict | Exact Codebase Evidence (`file:line`) | Notes / Open Gates |
+|---|---|---|---|
+| `DeviceFamily::Xiaomi` & `BootloaderUnlockMethod::{FastbootOemUnlock, XiaomiCommunityApproval}` | **VERIFIED** | `crates/registry/src/lib.rs:43-59,3252-3284` | Covers `Pixel`, `Motorola`, `OnePlusGlobal`, `Xiaomi` |
+| `FamilyInstallAdapter` + Motorola `get_unlock_data`/`oem unlock <KEY>` + OnePlus flagless + Xiaomi guidance | **VERIFIED** | `crates/executor/src/first_flight.rs:55,90-100,262,307`, `crates/transport/src/lib.rs:422,441,465` | Never bypasses vendor approval under S10 |
+| Carrier/CID/project/region refusal checks (`crates/verdict::assess` + golden fixtures) | **VERIFIED** | `crates/verdict/src/lib.rs:138,570,600,1201-1236`, `crates/verdict/tests/golden.rs:197-291` | Refuses carrier-locked/T-Mobile/Verizon variants |
+| 4-family simulator parity (`crates/sim/src/fleet.rs`) & guide | **VERIFIED** | `crates/sim/src/fleet.rs:89,997,1446,1489,1536`, `docs/guides/v0.7-fleet.md` | Marks physical attestation incomplete |
+| 4-family experimental draft recipes (`bluejay`, `dubai`, `kebab`, `cupid`) | **VERIFIED** | `registry/recipes/bluejay.json:3,15-16,72`, `dubai.json:3,8-9,62`, `kebab.json:3,11-12,71`, `cupid.json:3,9-10,66` | All `experimental: true`, `0` hardware attested (`V13` open) |
+
+### Phase E (`mind.md` Snapshot Phase E & `v0.8` Armor)
+
+| Claim (`mind.md` / `BUILD_README.md`) | Verdict | Exact Codebase Evidence (`file:line`) | Notes / Open Gates |
+|---|---|---|---|
+| `fuzz/` libFuzzer targets + corpora + offline seeds + weekly CI (`8` current incl. `vault_updater`) | **VERIFIED** | `fuzz/fuzz_targets/{inspect_zip,inspect_ota,inspect_payload_props,inspect_android_info,vault_archive,sources_json,registry_bundle,vault_updater}.rs`, `Cargo.toml:3`, `crates/inspect/tests/corpus.rs:100,934`, `.github/workflows/fuzz.yml:32` | `vault_updater.rs` wired in `fuzz/` and `.github/workflows/fuzz.yml` |
+| `deny.toml` + `dependency-review` + `cargo-deny`/`rustsec` PR checks | **VERIFIED** | `deny.toml:1-53`, `.github/workflows/build_pull_request.yml:194-245` | `dependency-review` notes `O3` Dependency Graph dependency |
+| CycloneDX & SPDX SBOM generation in `release.yml` | **VERIFIED** | `.github/workflows/release.yml:338-346` | `anchore/sbom-action` emits `.cdx.json` + `.spdx.json` |
+| 40-char commit SHA pinning across all 13 workflows (`66` current vs `65` in `mind.md`/old M0) | **VERIFIED (COUNT UPDATED)** | `.github/workflows/*.yml`, `scripts/check_markdown_links.py` (`PASS: verified 66 pinned third-party uses: reference(s) across 13 workflow file(s)`) | Observed 2026-12-22 |
+| Threat model refresh (`T1`–`T10`), ADR `0006`, opt-in scrubbed diagnostics, & `crates/sim::armor` | **VERIFIED** | `docs/security/threat-model.md:21-60`, `docs/adr/0006-armor-trust-and-opt-in-diagnostics.md`, `crates/probe/src/diagnostics.rs:11,69,86`, `crates/sim/src/armor.rs:117` | External review `V16` & `O3` remain open |
+| Minimum Tauri capabilities & strict CSP | **VERIFIED** | `apps/desktop/src-tauri/capabilities/default.json:1-9`, `apps/desktop/src-tauri/tauri.conf.json:21-24` | `core:event:allow-{listen,unlisten}` only; `frame-src/child-src/worker-src 'none'`, `freezePrototype: true` |
+| Compiled-in empty key tables + `scripts/verify-pinned-keys.sh` | **VERIFIED** | `crates/registry/src/pinned_keys.rs:8,16,25,38`, `scripts/verify-pinned-keys.sh:222` | `--self-test` (`13` cases) passes; bare run exits 1 fail-closed pending `O1` |
+
+### Phase F (`mind.md` Snapshot Phase F, `v0.1` Scout & `v0.9` Public Beta)
+
+| Claim (`mind.md` / `BUILD_README.md`) | Verdict | Exact Codebase Evidence (`file:line`) | Notes / Open Gates |
+|---|---|---|---|
+| `FirstRunWizard.tsx` wired into `App.tsx` + Vitest test | **VERIFIED** | `apps/desktop/src/components/FirstRunWizard.tsx:5,24`, `apps/desktop/src/App.tsx:3,324`, `apps/desktop/src/App.test.tsx:1916` | Wizard tracks progression & collapse/restore |
+| i18n parity check in CI (`501` current EN/HI/ES keys; `278` EN/HI at Phase F) | **VERIFIED** | `apps/desktop/src/i18n.ts`, `scripts/check_i18n_parity.py`, `.github/workflows/build_pull_request.yml:97-98` | `501` keys verified across `en`, `es`, `hi` on 2026-12-22 |
+| User guides (`user-guide-en.md`, `user-guide-hi.md`) + `v0.9` beta & incident guides | **VERIFIED** | `docs/guides/user-guide-en.md:1-251`, `docs/guides/user-guide-hi.md:1-251`, `docs/guides/v0.9-public-beta.md`, `docs/guides/v0.9-incident-playbook.md`, `docs/adr/0007-bilingual-ui-and-beta-ledger.md` | Hindi & Spanish safety strings flagged for native review |
+| Android Scout (`CanIFlash`) `build.sh`, `test.sh` (`809` devices), `PRIVACY.md`, `fastlane/`, CI APKs | **VERIFIED** | `apps/android-scout/src/dev/rompilot/scout/MainActivity.java:35`, `apps/android-scout/AndroidManifest.xml:9`, `apps/android-scout/PRIVACY.md:1-50`, `apps/android-scout/test.sh:6-7`, `apps/android-scout/build.sh:71-82`, `fastlane/metadata/android/en-US/`, `.github/workflows/nightly.yml:47-50`, `.github/workflows/release.yml:225-297` | `ScanTest OK, 809 devices` observed 2026-12-22; CI APKs debug-signed until `O9` |
+| Landing-page audit (`O10`) + `rompilot-signer export-pages` JSON | **VERIFIED** | `docs/guides/landing-page-audit.md:1-126`, `crates/signer/src/lib.rs:904`, `crates/signer/src/main.rs:484` | `O10` signed off 2026-12-21; external Vercel source outside repo |
+| `"Report a problem"` redacted bundle + Step 5 incident context prefill + `BetaInstallLedger` + `100/100` sim | **VERIFIED** | `crates/probe/src/beta_ledger.rs:84,465`, `apps/desktop/src-tauri/src/lib.rs:1900,2527,3377`, `apps/desktop/src/screens/DiagnosticsIncidentScreen.tsx:29,37,199,271`, `crates/sim/src/beta.rs:41` | `0/100` physical opt-in installs (`V15` open) |
+| 15 contributor Good First Issues (`#78`–`#92`) spec + script | **VERIFIED** | `docs/contributors/good-first-issues.md:1-219`, `scripts/create_good_first_issues.py` | Filed 2026-12-20 & completed/closed (`0` open) |
+
+### Phase G (`mind.md` Snapshot Phase G & `v1.0` GA)
+
+| Claim (`mind.md` / `BUILD_README.md`) | Verdict | Exact Codebase Evidence (`file:line`) | Notes / Open Gates |
+|---|---|---|---|
+| ADR `0013` + custom updater (`crates/vault::updater`) + `VerifiedFlashStage` + consented launch + `ActiveFlashLockGuard` | **VERIFIED** | `docs/adr/0013-custom-updater-flow-and-flash-lock.md`, `crates/vault/src/updater.rs:19,201,504,635`, `crates/transport/src/lib.rs:1707`, `apps/desktop/src-tauri/src/lib.rs:105,131,1942,1997,2146,2234,3321,5648`, `apps/desktop/src/screens/VerdictScreen.tsx:298` | Fail-closed while `PRODUCTION_UPDATE_PINNED_KEYS` is empty `&[]` (`O1`) |
+| Frozen `1.0.0` registry schema + ADR `0008` + `evaluate_ga_readiness` + `crates/sim::ga` | **VERIFIED** | `registry/recipe.schema.json:5,16`, `crates/registry/src/lib.rs:22,433,1132`, `docs/adr/0008-stable-registry-and-signed-updater.md`, `crates/probe/src/beta_ledger.rs:751`, `crates/sim/src/ga.rs:111`, `apps/desktop/src-tauri/src/lib.rs:1908,2537`, `docs/guides/v1.0-ga-readiness.md` | `production_ga_ready: false` until `V1`–`V18` & `O1`–`O9` |
+| Manual `workflow_dispatch` `release-please.yml` + `--draft` -> `release-approval` flow in `release.yml` | **VERIFIED** | `.github/workflows/release-please.yml:7,18-29`, `release-please-config.json:2`, `.release-please-manifest.json`, `.github/workflows/release.yml:301,432,455-457` | `release-approval` GitHub environment remains owner-blocked (`O4`) |
+| Package manifests generator (winget, Homebrew Cask, Flatpak, AUR) + CI self-test | **VERIFIED** | `scripts/generate_package_manifests.py`, `.github/workflows/release.yml:364`, `.github/workflows/build_pull_request.yml:96` | `generate_package_manifests.py --self-test` PASS 2026-12-22 |
+| Windows/macOS signing hooks + SmartScreen reputation documentation | **VERIFIED** | `.github/workflows/release.yml:111-189`, `docs/security/signing-and-notarisation.md:88-99` | Signing secrets `O6`, `O7` remain open |
+| Manual-only `test-flash-build.yml` + release checklist & immutable-tag rollback policy | **VERIFIED** | `.github/workflows/test-flash-build.yml:5,35-45,77-83,142-157`, `docs/guides/release-checklist-and-rollback.md:1-120` | Strictly `workflow_dispatch` + `YES` confirmation |
+
+### Phase H (`mind.md` Snapshot Phase H & `v1.x` Expansion Software Tracks)
+
+| Claim (`mind.md` / `BUILD_README.md`) | Verdict | Exact Codebase Evidence (`file:line`) | Notes / Open Gates |
+|---|---|---|---|
+| Docs promotion (`docs/BUILD_README.md`, archive stub, markdown link check) | **VERIFIED** | `docs/BUILD_README.md`, `docs/archive/next/00_START_HERE.md`, `scripts/check_markdown_links.py` | `610` local links across `77` files verified 2026-12-22 |
+| ADR `0015` community attestation schema + Rust/signer/Python validators (`0` records shipped) | **VERIFIED** | `docs/adr/0015-community-attestation-records.md`, `registry/attestation.schema.json:1-125`, `registry/attestations/README.md`, `crates/registry/src/lib.rs:284,498,521,1506`, `crates/signer/src/lib.rs:631,776`, `crates/signer/src/main.rs:249`, `scripts/validate_registry.py:743-829` | Zero verdict / `hardware_attested` impact |
+| `PRODUCTION_PUBLISHER_BINDINGS` Path B enforcement + `verify-pinned-keys.sh` check | **VERIFIED** | `crates/registry/src/pinned_keys.rs:38,99`, `crates/sources/src/telegram_path_b.rs:12,66,255-318,566`, `scripts/verify-pinned-keys.sh:222` | Empty `&[]` until first maintainer pinned |
+| `GsiZip` Treble classification hard-capped at `L1` + verdict Treble evidence + ADR `0016` interim guards | **VERIFIED** | `crates/inspect/src/archive_guard.rs:55,191`, `crates/inspect/src/lib.rs:44,98,350,582-600,901`, `crates/verdict/src/lib.rs:229,279,289`, `apps/desktop/src/types.ts:698`, `docs/adr/0016-gsi-experimental-flash-design.md:1-46`, `crates/planner/src/lib.rs:172`, `crates/executor/src/first_flight.rs:362,388` | Detection-only (`0` GSI write path; `ADR 0016` Proposed) |
+| Maintainer-run metadata-only `telegram_channel_bot.py` + `10` tests + publisher docs | **VERIFIED** | `scripts/telegram_channel_bot.py:12-21,236-320`, `scripts/test_telegram_channel_bot.py`, `.github/workflows/build_pull_request.yml:103`, `docs/publishers/README.md` | `10` tests PASS 2026-12-22; hosted inbound bot open |
+| Additional ROM recipe drafts (`panther`, `shiba`, `lynx`, `lemonade`) -> `8` total | **VERIFIED** | `registry/recipes/{panther,shiba,lynx,lemonade}.json` | All primary-sourced, `experimental: true`, `0` signed |
+| Spanish (`es`) locale (`501` EN/HI/ES keys) + generalized parity gate + `user-guide-es.md` | **VERIFIED** | `apps/desktop/src/i18n.ts`, `scripts/check_i18n_parity.py:405`, `docs/guides/user-guide-es.md:1-285` | `501` EN/ES/HI keys PASS 2026-12-22; safety strings flagged for native review |
 
 ## M0 exit assessment
 
-- Docs agree with code after the V18 reconciliation and stale-count fixes above: **yes** (539-link check clean).
-- Audit report filed: **this file** (labelled not independent).
+- Docs agree with code after the V18 reconciliation and stale-count fixes above: **yes** (`610` local Markdown links across `77` files clean after 2026-12-22 refresh, with `docs/BUILD_README.md`, `mind.md`, `README.md`, `docs/guides/landing-page-audit.md`, and this audit report in sync).
+- Audit report filed: **this file** (explicitly labelled **Self-Audit (NOT INDEPENDENT)**).
 - No open **code** P0/P1: **yes**. The two P1s are owner repository-settings items (`O2`, `O4`) already tracked in `docs/BUILD_README.md` §7; they block M1/M3 exits, not M0's "align and audit" scope. They are **not** claimed closed.
-- Owner M0 items remaining: merge PR #67 (pushes the new `roadmap.md` to `main`/`dev`), and commission a truly independent audit (fresh human/reviewer session re-running §6) — see `docs/BUILD_README.md` owner ledger.
+- Owner M0 items remaining: commission a truly independent external/human audit (re-running §6 + Phase B–H claim checks before M0 external exit) — see `docs/BUILD_README.md` owner ledger.

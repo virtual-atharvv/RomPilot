@@ -87,7 +87,7 @@ jobs:
           nightly_title="RomPilot Nightly · ${build_date} (${TARGET_SHA::7})"
           if ! RELEASE_TAG="nightly" RELEASE_NAME="$nightly_title" \
             RELEASE_TARGET="$TARGET_SHA" RELEASE_PRERELEASE="true" \
-            MACOS_SIGNED="false" WINDOWS_SIGNED="false" HAS_CHECKSUM_SIG="false" \
+            MACOS_SIGNED="false" WINDOWS_SIGNED="false" ANDROID_SCOUT_SIGNED="false" HAS_CHECKSUM_SIG="false" \
             python3 .github/workflows/generate_release_notes.py \
               --checksums-file dist/SHA256SUMS \
               --output "$notes_file" \
