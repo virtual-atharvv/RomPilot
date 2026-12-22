@@ -45,6 +45,12 @@ pub enum Verdict {
 }
 
 /// Structured "Why" explanation for UI presentation alongside matched recipe metadata.
+///
+/// Separates compatibility [`Verdict`] (Tier B: device identity + ROM metadata + unlock policy)
+/// from physical Guided Flash Eligibility (Tier A, rule R4): a recipe with
+/// `HardwareAttestation::default()` (`hardware_attested = false, experimental = true`) can yield
+/// `Verdict::Supported` in simulator/dry-run harnesses, while [`Self::is_guided_flash_eligible`]
+/// returns `true` only once physical hardware attestation is recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OracleAssessment {
     pub verdict: Verdict,
@@ -59,8 +65,26 @@ pub struct OracleAssessment {
     pub matched_recipe: Option<DeviceRecipe>,
     pub device_family: DeviceFamily,
     pub unlock_method: BootloaderUnlockMethod,
+    /// Tier A physical hardware attestation recorded in the signed recipe (rule R4).
     pub hardware_attested: bool,
+    /// Tier B / experimental flag (`true` whenever physical hardware attestation is absent).
     pub experimental: bool,
+}
+
+impl OracleAssessment {
+    /// Returns `true` only when the assessment satisfies **both** compatibility
+    /// (`Verdict::Supported` under a pinned-key verified registry) **and** physical hardware
+    /// attestation (`hardware_attested && !experimental`, Tier A under rule R4).
+    ///
+    /// Simulator/dry-run harnesses and unattested (`HardwareAttestation::default()`) recipes yield
+    /// `Verdict::Supported` with `hardware_attested = false, experimental = true` (Tier B), so this
+    /// helper returns `false` without altering compatibility verdicts.
+    pub fn is_guided_flash_eligible(&self) -> bool {
+        self.registry_verified
+            && self.hardware_attested
+            && !self.experimental
+            && matches!(self.verdict, Verdict::Supported { .. })
+    }
 }
 
 impl Verdict {
@@ -699,6 +723,30 @@ fn find_matching_brand_policy<'a>(
     None
 }
 
+fn parse_os_scope_android_min_major(scope: &str) -> Option<u32> {
+    let lower = scope.to_ascii_lowercase();
+    let mut rest = lower.as_str();
+    while let Some(idx) = rest.find("android") {
+        let after = rest[idx + "android".len()..].trim_start();
+        let digits_len = after.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digits_len > 0 && after.as_bytes().get(digits_len) == Some(&b'+') {
+            if let Ok(major) = after[..digits_len].parse::<u32>() {
+                return Some(major);
+            }
+        }
+        rest = &rest[idx + "android".len()..];
+    }
+    None
+}
+
+fn parse_android_major(raw: &str) -> Option<u32> {
+    let first = raw.trim().split('.').next()?.trim();
+    if first.is_empty() || !first.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    first.parse::<u32>().ok()
+}
+
 fn evaluate_brand_policy_fallback(
     profile: &DeviceProfile,
     brand_policies: &[BrandUnlockPolicy],
@@ -744,6 +792,57 @@ fn evaluate_brand_policy_fallback(
             key: "provenance".to_string(),
             value: format!("{} ({})", prov.source_url, prov.retrieved_at),
         });
+    }
+
+    if let Some(min_major) = policy
+        .os_scope
+        .as_deref()
+        .and_then(parse_os_scope_android_min_major)
+    {
+        let device_major = profile
+            .android_version
+            .as_deref()
+            .and_then(parse_android_major);
+        match device_major {
+            Some(major) if major >= min_major => {
+                evidence.push(EvidenceItem {
+                    source: "probe".to_string(),
+                    key: "android_version".to_string(),
+                    value: major.to_string(),
+                });
+            }
+            Some(major) => {
+                evidence.push(EvidenceItem {
+                    source: "probe".to_string(),
+                    key: "android_version".to_string(),
+                    value: major.to_string(),
+                });
+                evidence.push(EvidenceItem {
+                    source: "brand_policy".to_string(),
+                    key: "os_scope_note".to_string(),
+                    value: format!(
+                        "No verified device recipe exists for '{}' ({}); brand policy scopes to {} while device reports Android {} (One UI 8+ / Android {}+ blocks newer releases).",
+                        profile.codename,
+                        profile.model,
+                        policy.os_scope.as_deref().unwrap_or("newer OS releases"),
+                        major,
+                        min_major
+                    ),
+                });
+                return None;
+            }
+            None => {
+                evidence.push(EvidenceItem {
+                    source: "brand_policy".to_string(),
+                    key: "os_scope_note".to_string(),
+                    value: format!(
+                        "Android version is unknown or unreadable while brand policy scopes to {}; failing closed as UnknownDevice with provenance evidence.",
+                        policy.os_scope.as_deref().unwrap_or("an Android cutoff")
+                    ),
+                });
+                return None;
+            }
+        }
     }
 
     let scope_suffix = policy
@@ -1458,5 +1557,134 @@ mod tests {
             op_unlocked_assess.unlock_method,
             BootloaderUnlockMethod::FastbootOemUnlock
         );
+    }
+
+    #[test]
+    fn bundled_brand_policies_handle_samsung_os_scope_realme_approval_and_never_return_supported() {
+        let bundled = registry::bundled_brand_unlock_policies();
+        let verified_reg =
+            signed_test_registry(vec![sim_recipe(Some(1), true, UnlockPolicy::Allowed)]);
+
+        // (a) Samsung Android 14 (gta7lite / SM-T225) must NOT falsely emit One UI 8+ UnlockBlocked;
+        //     instead falls through to UnknownDevice with brand provenance evidence attached.
+        let mut gta7lite = sim_profile();
+        gta7lite.codename = "gta7lite".to_string();
+        gta7lite.model = "SM-T225".to_string();
+        gta7lite.sku = None;
+        gta7lite.android_version = Some("14".to_string());
+        gta7lite
+            .properties
+            .insert("ro.product.brand".to_string(), "samsung".to_string());
+        gta7lite
+            .properties
+            .insert("ro.product.manufacturer".to_string(), "samsung".to_string());
+
+        let gta7_assess = super::assess_with_brands(&gta7lite, &verified_reg, &bundled);
+        assert_eq!(gta7_assess.verdict_kind, "UnknownDevice");
+        assert!(gta7_assess
+            .verdict
+            .evidence()
+            .iter()
+            .any(|e| e.source == "brand_policy" && e.key == "provenance"));
+        assert!(gta7_assess
+            .verdict
+            .evidence()
+            .iter()
+            .any(|e| e.source == "brand_policy" && e.key == "os_scope_note"));
+
+        // Unknown/unreadable Android version under OS-scoped Samsung policy stays fail-closed UnknownDevice.
+        let mut samsung_unknown_os = gta7lite.clone();
+        samsung_unknown_os.android_version = None;
+        let unknown_os_assess =
+            super::assess_with_brands(&samsung_unknown_os, &verified_reg, &bundled);
+        assert_eq!(unknown_os_assess.verdict_kind, "UnknownDevice");
+        assert!(unknown_os_assess
+            .verdict
+            .evidence()
+            .iter()
+            .any(|e| e.source == "brand_policy" && e.key == "os_scope_note"));
+
+        // (b) Samsung Android 16+ emits UnlockBlocked as expected under One UI 8+ / Android 16+.
+        let mut samsung_a16 = gta7lite;
+        samsung_a16.android_version = Some("16".to_string());
+        let a16_assess = super::assess_with_brands(&samsung_a16, &verified_reg, &bundled);
+        assert_eq!(a16_assess.verdict_kind, "UnlockBlocked");
+        assert!(a16_assess.why_summary.contains("One UI 8+"));
+
+        // (c) realme (RMX5030, Android 16) returns NeedsPrerequisite with In-Depth Test APK / S10 guidance.
+        let mut rmx5030 = sim_profile();
+        rmx5030.codename = "RMX5030".to_string();
+        rmx5030.model = "realme NARZO 70 Turbo".to_string();
+        rmx5030.sku = None;
+        rmx5030.android_version = Some("16".to_string());
+        rmx5030.bootloader_unlocked = None;
+        rmx5030
+            .properties
+            .insert("ro.product.manufacturer".to_string(), "realme".to_string());
+        let rmx_assess = super::assess_with_brands(&rmx5030, &Registry::empty(), &bundled);
+        assert_eq!(rmx_assess.verdict_kind, "NeedsPrerequisite");
+        assert!(rmx_assess
+            .prerequisites
+            .iter()
+            .any(|p| p.contains("In-Depth Test")));
+        assert!(rmx_assess
+            .prerequisites
+            .iter()
+            .any(|p| p.contains("S1, S2")));
+
+        // No bundled brand policy fallback can ever return Verdict::Supported.
+        for policy in &bundled {
+            let mut probe_dev = sim_profile();
+            probe_dev.codename = format!("unlisted-{}", policy.brand);
+            probe_dev.model = format!("Unlisted {}", policy.display_name);
+            probe_dev.sku = None;
+            probe_dev.android_version = Some("16".to_string());
+            probe_dev
+                .properties
+                .insert("ro.product.brand".to_string(), policy.brand.clone());
+            let assessment = super::assess_with_brands(&probe_dev, &verified_reg, &bundled);
+            assert_ne!(
+                assessment.verdict_kind, "Supported",
+                "brand policy '{}' must never yield Supported",
+                policy.brand
+            );
+            assert!(!assessment.is_guided_flash_eligible());
+        }
+    }
+
+    #[test]
+    fn oracle_assessment_is_guided_flash_eligible_separates_tier_a_from_tier_b() {
+        // Default HardwareAttestation (hardware_attested=false, experimental=true): Tier B only.
+        let unattested_reg =
+            signed_test_registry(vec![sim_recipe(Some(2), true, UnlockPolicy::Allowed)]);
+        let tier_b = super::assess(&sim_profile(), &unattested_reg);
+        assert_eq!(tier_b.verdict_kind, "Supported");
+        assert!(!tier_b.hardware_attested);
+        assert!(tier_b.experimental);
+        assert!(!tier_b.is_guided_flash_eligible());
+
+        // Tier A attested recipe: Supported + registry_verified + hardware_attested + !experimental.
+        let mut attested_recipe = sim_recipe(Some(2), true, UnlockPolicy::Allowed);
+        attested_recipe.hardware_attestation = HardwareAttestation {
+            hardware_attested: true,
+            tested_units: 2,
+            experimental: false,
+            notes: "Verified on physical units https://example.com/report (2026-12-20)."
+                .to_string(),
+        };
+        let attested_reg = signed_test_registry(vec![attested_recipe]);
+        let tier_a = super::assess(&sim_profile(), &attested_reg);
+        assert_eq!(tier_a.verdict_kind, "Supported");
+        assert!(tier_a.registry_verified);
+        assert!(tier_a.hardware_attested);
+        assert!(!tier_a.experimental);
+        assert!(tier_a.is_guided_flash_eligible());
+
+        // Even an attested recipe is NOT guided-flash-eligible if prerequisites are unmet.
+        let mut locked = sim_profile();
+        locked.bootloader_unlocked = Some(false);
+        let locked_assess = super::assess(&locked, &attested_reg);
+        assert_eq!(locked_assess.verdict_kind, "NeedsPrerequisite");
+        assert!(!locked_assess.is_guided_flash_eligible());
     }
 }

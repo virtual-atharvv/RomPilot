@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App, {
   type AggregatedSearchReport,
@@ -27,6 +27,8 @@ import App, {
   type VerifiedPublisherManifestDto,
   type VerifiedUpdatePlan,
 } from './App';
+import { TRANSLATIONS } from './i18n';
+import { buildOfflinePreviewPublicBetaSuite } from './preview';
 
 const mockInvoke = vi.fn();
 const originalCreateObjectUrl = URL.createObjectURL;
@@ -145,7 +147,7 @@ describe('App (Step 1 Stabilize UI)', () => {
 
     expect(screen.getByRole('heading', { name: 'RomPilot' })).toBeInTheDocument();
     expect(screen.getByText('v0.0.1 Preview')).toBeInTheDocument();
-    expect(screen.getByText('Flashing Not Implemented Yet')).toBeInTheDocument();
+    expect(screen.getAllByText('Writes Disabled (Nightly Safe)').length).toBeGreaterThanOrEqual(2);
     expect(
       screen.getByText(/Read-only USB cable & Wi-Fi discovery work today; flashing does not/i),
     ).toBeInTheDocument();
@@ -2210,5 +2212,233 @@ describe('App (Step 1 Stabilize UI)', () => {
       await screen.findByText(/Updater blocked: a device flash or stock recovery operation/i),
     ).toBeInTheDocument();
     expect(launchedArgsSeen).toBeUndefined();
+  });
+
+  it('blocks Step 5 handoff and Expert Lane badge for GsiZip artifacts per ADR 0016 / R4', async () => {
+    enableMockTauriRuntime({
+      get_runtime_mode: () => baseRuntimeMode({ real_flash_enabled: true }),
+      inspect_local_artifact: () =>
+        ({
+          report: {
+            trust_level: 'L1FitsUnknownOrigin',
+            trust_label: 'L1 Fits, unknown origin',
+            headline: 'L1 Fits, unknown origin: GSI ZIP (Treble) claims to fit Pixel 6a (bluejay) — Expert lane only.',
+            may_flash_guided: false,
+            may_flash_expert_only: true,
+            artifact_kind: 'GsiZip',
+            staged_sha256: 'e'.repeat(64),
+            staged_bytes: 8192,
+            redacted_file_label: '<FILE>.zip',
+            device_row: { label: 'Device', status: 'Treble', detail: 'Treble-capable target' },
+            firmware_row: { label: 'Firmware', status: 'GSI', detail: 'Generic system image' },
+            rollback_row: { label: 'Rollback', status: 'Unknown', detail: 'Not checked' },
+            origin_row: { label: 'Origin', status: 'GSI (Experimental)', detail: 'Experimental generic image' },
+            not_checked_row: { label: 'Not Checked', status: 'Honest Limits', detail: 'Hardware gates pending' },
+            malware_notice: 'Static verification only.',
+            expert_warning: 'Generic system images (GSIs) are experimental: Expert lane only.',
+            warnings: ['GSI image requires M5 hardware gates before flashing.'],
+          },
+          share_markdown_export: '# GSI Check\n',
+        }) satisfies DropCheckResultDto,
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Offline Target \(No Phone Attached\)/i }));
+    fireEvent.change(screen.getByLabelText(/Target Codename/i), { target: { value: 'bluejay' } });
+    fireEvent.change(screen.getByLabelText(/Local ROM \/ \.img \/ Add-on File Path/i), {
+      target: { value: '/tmp/lineage-gsi.zip' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Stage & Inspect Local File/i }));
+
+    expect(
+      await screen.findByText(/Inspection Only — GSI Flashing Disabled \(ADR 0016\)/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Expert Lane Only \(Unlocked \+ Stock Required\)/i)).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText(/GSI images are inspection-only prior to M5 hardware gates — flashing disabled per ADR 0016 \/ R4/i)
+        .length,
+    ).toBeGreaterThanOrEqual(1);
+    const step5Cta = screen.getByRole('button', { name: /Open Step 5 Flash Preflight/i });
+    expect(step5Cta).toBeDisabled();
+    expect(screen.getByRole('tab', { name: /6\. Device Flash/i }).querySelector('.tab-dot-ready')).toBeNull();
+  });
+
+  it('displays R4 Tier A/B clarity, matched ROM digests, family/unlock metadata, and verdict evidence in VerdictScreen', async () => {
+    let returnTierA = false;
+    const romDigest = 'a1b2c3d4e5f6'.padEnd(64, '0');
+    enableMockTauriRuntime({
+      discover_scout_devices: () => ({
+        devices: [
+          {
+            target: 'USBBLUE1',
+            display_target: '[REDACTED]',
+            state: 'Device',
+            product: 'bluejay',
+            model: 'Pixel 6a',
+            device: 'bluejay',
+            transport_mode: 'UsbAdb',
+            is_wireless: false,
+          },
+        ],
+        mdns_services: [],
+        m_dns_error_or_note: null,
+      }),
+      run_scout_scan: () => ({
+        report: {
+          schema_version: 'rompilot.scout.v1',
+          generated_by: 'RomPilot',
+          hardware_verified: true,
+          read_only_verified: true,
+          commands_executed: 8,
+          pairing_method: null,
+          target_display: '[REDACTED]',
+          profile: {
+            codename: 'bluejay',
+            model: 'Pixel 6a',
+            sku: 'GX7AS',
+            android_version: '15',
+            security_patch: '2026-11-05',
+            bootloader_unlocked: true,
+            battery_percent: 90,
+            ab_slots: true,
+            anti_rollback_index: 2,
+            transport_mode: 'UsbAdb',
+            properties: {},
+          },
+          warnings: [],
+          redacted: true,
+          verdict_kind: 'UnknownDevice',
+          verdict_reason: 'Unverified',
+          evidence: [],
+        },
+        json_export: '{}',
+        markdown_export: '#',
+      }),
+      evaluate_oracle_verdict: () => ({
+        assessment: {
+          verdict_kind: 'Supported',
+          headline: 'Supported: Pixel 6a (bluejay) matched recipe',
+          why_summary: 'Verified against pinned key.',
+          prerequisites: [],
+          next_steps: ['Proceed safely.'],
+          safety_notes: ['Invariant S1/S2 enforced.'],
+          registry_verified: true,
+          registry_key_id: 'prod-k1',
+          device_family: 'pixel',
+          unlock_method: 'fastboot_flashing_unlock',
+          hardware_attested: returnTierA,
+          experimental: !returnTierA,
+          matched_recipe: {
+            codename: 'bluejay',
+            models: ['Pixel 6a'],
+            skus: ['GX7AS'],
+            family: 'pixel',
+            unlock_method: 'fastboot_flashing_unlock',
+            roms: [
+              {
+                project: 'LineageOS',
+                version: '24.0',
+                sha256: romDigest,
+                min_anti_rollback: 1,
+              },
+            ],
+            actions: ['UnlockGuidance', 'FlashPartition', 'VerifyBoot'],
+            unlock_policy: { kind: 'allowed' },
+          },
+          verdict: {
+            Supported: {
+              evidence: [
+                { source: 'registry', key: 'codename', value: 'bluejay' },
+                { source: 'brand_policy', key: 'unlock_method', value: 'fastboot_flashing_unlock' },
+              ],
+            },
+          },
+        },
+        signature_error: null,
+        loaded_recipes_count: 1,
+        trust_tier: 'PinnedProductionKey',
+      }),
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: 'Selected' });
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Selected Device' }));
+    await screen.findByText('Commands Executed: 8');
+
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.change(screen.getByLabelText('Signed Registry Bundle JSON'), {
+      target: { value: '{"schema_version":"rompilot.registry.v1"}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate Scanned Device' }));
+
+    const verdictPanel = document.getElementById('panel-verdict')!;
+    expect(
+      await within(verdictPanel).findByText(
+        'Tier B — Experimental / Unattested (Verdict Only per R4; Test Build Only)',
+      ),
+    ).toBeInTheDocument();
+    expect(within(verdictPanel).getByText('Google Pixel')).toBeInTheDocument();
+    expect(within(verdictPanel).getByText('Standard (fastboot flashing unlock)')).toBeInTheDocument();
+    expect(within(verdictPanel).getByText('LineageOS 24.0')).toBeInTheDocument();
+    expect(within(verdictPanel).getByText('Min ARB: 1')).toBeInTheDocument();
+    expect(within(verdictPanel).getByText('a1b2c3d4e5…0000000000')).toBeInTheDocument();
+    expect(within(verdictPanel).getByText('Verdict Evidence (2)')).toBeInTheDocument();
+    expect(within(verdictPanel).getByText('registry.codename')).toBeInTheDocument();
+    expect(within(verdictPanel).getByText(/Rule R4 \(Tier B \/ Unattested\)/i)).toBeInTheDocument();
+    expect(
+      within(verdictPanel).getByRole('button', { name: /Open Step 5 Flash Preflight/i }),
+    ).toBeInTheDocument();
+
+    returnTierA = true;
+    fireEvent.click(within(verdictPanel).getByRole('button', { name: 'Evaluate Scanned Device' }));
+    expect(
+      await within(verdictPanel).findByText('Tier A — Hardware Attested (Guided Allowed)'),
+    ).toBeInTheDocument();
+    expect(within(verdictPanel).getByText(/Rule R4 \(Tier A Attested\)/i)).toBeInTheDocument();
+  });
+
+  it('interpolates runtime app_version dynamically, keeps i18n EN/HI/ES keys & placeholders in sync, and balances 4-family beta preview', async () => {
+    enableMockTauriRuntime({
+      get_runtime_mode: () => baseRuntimeMode({ app_version: '0.2.0' }),
+    });
+
+    render(<App />);
+    expect(await screen.findByText('v0.2.0 Preview')).toBeInTheDocument();
+    expect(screen.getByText(/v0\.2\.0 Preview — Read-Only Phone Scout/i)).toBeInTheDocument();
+
+    // Verify Spanish recovery guide includes complete Spanish summary alongside EN/HI
+    fireEvent.click(screen.getByRole('button', { name: 'Español' }));
+    fireEvent.click(screen.getByRole('tab', { name: /6\. Flasheo del dispositivo/i }));
+    expect(screen.getByText(/Resumen en español:/i)).toBeInTheDocument();
+
+    // Verify Xiaomi 4-family offline public beta preview totals
+    const betaSuite = buildOfflinePreviewPublicBetaSuite();
+    expect(Object.keys(betaSuite.ledger_report.per_family).sort()).toEqual([
+      'motorola',
+      'one_plus_global',
+      'pixel',
+      'xiaomi',
+    ]);
+    expect(betaSuite.ledger_report.opt_in_records).toBe(100);
+    expect(
+      betaSuite.ledger_report.clean_successes + betaSuite.ledger_report.recovered_to_stock,
+    ).toBe(100);
+
+    // Verify EN / HI / ES key & placeholder parity
+    const enKeys = Object.keys(TRANSLATIONS.en).sort();
+    expect(Object.keys(TRANSLATIONS.hi).sort()).toEqual(enKeys);
+    expect(Object.keys(TRANSLATIONS.es).sort()).toEqual(enKeys);
+    const extractPlaceholders = (text: string) =>
+      [...text.matchAll(/\{[A-Za-z0-9_]+\}/g)].map((m) => m[0]).sort();
+    for (const key of enKeys as Array<keyof typeof TRANSLATIONS.en>) {
+      const expected = extractPlaceholders(TRANSLATIONS.en[key]);
+      expect(extractPlaceholders(TRANSLATIONS.hi[key]), `HI placeholder mismatch on ${key}`).toEqual(
+        expected,
+      );
+      expect(extractPlaceholders(TRANSLATIONS.es[key]), `ES placeholder mismatch on ${key}`).toEqual(
+        expected,
+      );
+    }
   });
 });

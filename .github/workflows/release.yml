@@ -277,13 +277,14 @@ jobs:
             export ANDROID_KEYSTORE_PATH="$ks_tmp"
             ./apps/android-scout/build.sh
             echo "ANDROID_SCOUT_SIGNED=true" > signing-meta/android.env
+            cp apps/android-scout/build/caniflash.apk "android-dist/RomPilot-${TAG_NAME#v}-android-scout.apk"
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 absent; building debug-signed CanIFlash APK for draft release."
+            echo "::warning::ANDROID_KEYSTORE_BASE64 absent; building debug-signed CanIFlash APK for draft release (O9 pending)."
             unset ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASS ANDROID_KEY_ALIAS ANDROID_KEY_PASS
             ./apps/android-scout/build.sh
             echo "ANDROID_SCOUT_SIGNED=false" > signing-meta/android.env
+            cp apps/android-scout/build/caniflash.apk "android-dist/RomPilot-${TAG_NAME#v}-android-scout-debug.apk"
           fi
-          cp apps/android-scout/build/caniflash.apk "android-dist/RomPilot-${TAG_NAME#v}-android-scout.apk"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -397,9 +398,11 @@ jobs:
         run: |
           MACOS_SIGNED="false"
           WINDOWS_SIGNED="false"
+          ANDROID_SCOUT_SIGNED="false"
           HAS_CHECKSUM_SIG="false"
           grep -q '^MACOS_SIGNED=true$' signing-meta/*.env 2>/dev/null && MACOS_SIGNED="true" || true
           grep -q '^WINDOWS_SIGNED=true$' signing-meta/*.env 2>/dev/null && WINDOWS_SIGNED="true" || true
+          grep -q '^ANDROID_SCOUT_SIGNED=true$' signing-meta/*.env 2>/dev/null && ANDROID_SCOUT_SIGNED="true" || true
           [ -f dist/SHA256SUMS.sig ] && HAS_CHECKSUM_SIG="true"
 
           if [[ "$TAG_NAME" == *-* ]]; then
@@ -414,6 +417,7 @@ jobs:
           if ! RELEASE_TAG="$TAG_NAME" RELEASE_NAME="$RELEASE_TITLE" \
             RELEASE_TARGET="$TARGET_SHA" RELEASE_PRERELEASE="$IS_PRERELEASE" \
             MACOS_SIGNED="$MACOS_SIGNED" WINDOWS_SIGNED="$WINDOWS_SIGNED" \
+            ANDROID_SCOUT_SIGNED="$ANDROID_SCOUT_SIGNED" \
             HAS_CHECKSUM_SIG="$HAS_CHECKSUM_SIG" \
             python3 .github/workflows/generate_release_notes.py \
               --checksums-file dist/SHA256SUMS \

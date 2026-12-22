@@ -66,8 +66,6 @@ export interface TranslationDictionary {
   rehearsalConsent: string;
   lifelineConsent: string;
   firstFlightConsent: string;
-  publicBetaHeading: string;
-  publicBetaHonestyNotice: string;
   publicBetaRunButton: string;
   publicBetaRunningButton: string;
   incidentPlaybookHeading: string;
@@ -83,16 +81,8 @@ export interface TranslationDictionary {
   incidentBuildingButton: string;
   incidentDownloadMarkdownButton: string;
   incidentCopyMarkdownButton: string;
-  betaPillLedgerStatus: string;
-  betaPillLocales: string;
-  betaPillPlaybook: string;
-  gaHeading: string;
-  gaHonestyNotice: string;
   gaRunButton: string;
   gaRunningButton: string;
-  gaPillRegistry: string;
-  gaPillUpdater: string;
-  gaPillGate: string;
   gaUpdaterHeading: string;
   gaUpdaterManifestLabel: string;
   gaUpdaterKeyLabel: string;
@@ -280,19 +270,251 @@ export interface TranslationDictionary {
   step5UnlockMethodMotorola: string;
   step5UnlockMethodXiaomi: string;
   fleetSuiteFourButton: string;
+  yesLabel: string;
+  noLabel: string;
+  unavailableLabel: string;
+  naLabel: string;
+  cleanLabel: string;
+  noneLabel: string;
+  platformToolsAcceptFirstError: string;
+  platformToolsRuntimeError: string;
+  platformToolsSimulatorLabel: string;
+  platformToolsSimulatorEnabled: string;
+  platformToolsSimulatorDisabled: string;
+  platformToolsWritesLabel: string;
+  platformToolsUnprovisionedDetail: string;
+  platformToolsLicenseVerifiedLabel: string;
+  platformToolsAdbBinaryLabel: string;
+  platformToolsFastbootBinaryLabel: string;
+  platformToolsAdbShaLabel: string;
+  connectPreviewNotice: string;
+  connectImportedReportNotice: string;
+  connectWaitingToolsNote: string;
+  connectDiscoveryHint: string;
+  connectSimPollingNotice: string;
+  connectLivePollingNotice: string;
+  connectSelectedStatusLabel: string;
+  connectNoDevicesHint: string;
+  connectDeviceMeta: string;
+  connectSelectedButton: string;
+  connectSelectButton: string;
+  connectNoMdnsHint: string;
+  connectFastbootProductLabel: string;
+  connectFastbootUnlockedLabel: string;
+  connectFastbootSlotLabel: string;
+  connectFastbootArbLabel: string;
+  connectFastbootSerialLabel: string;
+  connectLinuxUdevTitle: string;
+  connectLinuxUdevSubtitle: string;
+  connectGuideSummary: string;
+  connectGuideNothingLabel: string;
+  connectGuideNothingBody: string;
+  connectGuideUnauthorizedLabel: string;
+  connectGuideUnauthorizedBody: string;
+  connectGuideNoPermsLabel: string;
+  connectGuideNoPermsBody: string;
+  connectGuideOfflineLabel: string;
+  connectGuideOfflineBody: string;
+  connectGuideRecoveryLabel: string;
+  connectGuideRecoveryBody: string;
+  connectReportEmptyPrompt: string;
+  connectSimScanNotice: string;
+  connectLiveScanNotice: string;
+  connectHardwareVerifiedPill: string;
+  connectReadOnlyVerifiedPill: string;
+  connectCommandsExecutedPill: string;
+  connectRedactedPill: string;
+  connectVerdictLabel: string;
+  connectVerdictReasonLabel: string;
+  connectCodenameLabel: string;
+  connectModelLabel: string;
+  connectSkuLabel: string;
+  connectAndroidPatchLabel: string;
+  connectBootloaderUnlockedLabel: string;
+  connectBatterySlotsLabel: string;
+  connectTargetRedactedLabel: string;
+  connectPairingMethodLabel: string;
+  connectNextCtaPrefix: string;
+  connectNextCtaSuffix: string;
+  connectDownloadJsonButton: string;
+  connectDownloadMarkdownButton: string;
+  connectCopyMarkdownButton: string;
+  connectShareSerialsPill: string;
+  connectShareNetworkPill: string;
+  connectShareKeysPill: string;
+  connectMarkdownPreviewTab: string;
+  connectJsonPreviewTab: string;
+  connectUsbStep1: string;
+  connectUsbStep2: string;
+  connectUsbStep3: string;
+  connectScoutLimitFlashTitle: string;
+  connectScoutLimitFlashBody: string;
+  connectScoutLimitReadOnlyTitle: string;
+  connectScoutLimitReadOnlyBody: string;
+  connectSimulatorActiveNotice: string;
+  connectPairQrHelp: string;
+  connectPreviewQrNotice: string;
+  connectQrServiceLabel: string;
+  connectQrUriLabel: string;
+  connectPairCodeHelp: string;
+  connectPairCodeSimSuffix: string;
+  connectPairingEndpointLabel: string;
+  connectPairingCodeInputLabel: string;
+  connectConnectEndpointLabel: string;
+  connectAutoMdnsPlaceholder: string;
+  connectSimPairingNotice: string;
+  connectLivePairingNotice: string;
+  connectPairedEndpointLabel: string;
+  connectConnectedEndpointLabel: string;
+  connectNotConnectedYet: string;
+  connectRedactedTargetLabel: string;
+  sourcesDevPublisherKeyLabel: string;
+  sourcesDownloadVerifyStep3Button: string;
+  sourcesCodenamePill: string;
+  sourcesDiscoveredBuildsPill: string;
+  sourcesUnavailableSourcesPill: string;
+  sourcesUnavailableBadge: string;
+  sourcesUnavailableReasonPrefix: string;
+  sourcesOfficialInstallerPill: string;
+  sourcesInstallerUrlLabel: string;
+  sourcesBuildsCountLabel: string;
+  sourcesCachedSuffix: string;
+  sourcesZeroBuildsHint: string;
+  sourcesAndroidBadge: string;
+  sourcesShaNotProvided: string;
+  sourcesUseHashButton: string;
+  sourcesDownloadingHashingButton: string;
+  sourcesDownloadInspectButton: string;
+  sourcesAuxHeading: string;
+  sourcesUseAuxHashButton: string;
+  sourcesDownloadingFileButton: string;
+  dropCheckMalwareDisclaimer: string;
+  dropCheckOfflineManualPill: string;
+  dropCheckStagedShaLabel: string;
+  dropCheckWarningsHeading: string;
+  dropCheckCompanionPillPrefix: string;
+  dropCheckGsiInspectionOnlyPill: string;
+  step5BlockedGsiNotice: string;
+  oracleDescription: string;
+  oracleDevKeyLabel: string;
+  oracleSignatureErrorPrefix: string;
+  oracleVerdictPill: string;
+  oracleRegistrySignatureLabel: string;
+  oracleRegistryVerifiedLabel: string;
+  oracleRegistryUnverifiedLabel: string;
+  oracleTrustTierLabel: string;
+  oracleTrustTierPinned: string;
+  oracleTrustTierUnpinned: string;
+  oracleTierABadge: string;
+  oracleTierBBadge: string;
+  oracleWhyLabel: string;
+  oraclePrerequisitesHeading: string;
+  oracleMatchedRecipeHeading: string;
+  oracleCodenameLabel: string;
+  oracleModelsLabel: string;
+  oracleSkusLabel: string;
+  oracleAnySkuLabel: string;
+  oracleDeviceFamilyLabel: string;
+  oracleUnlockMethodLabel: string;
+  oracleUnlockPolicyLabel: string;
+  oracleTypedActionsLabel: string;
+  oracleMatchedRomsHeading: string;
+  oracleRomMinArbLabel: string;
+  oracleRomNoArbLabel: string;
+  oracleEvidenceHeading: string;
+  oracleNextStepsHeading: string;
+  oracleSafetyNotesHeading: string;
+  oracleStep5R4TierBNotice: string;
+  oracleStep5R4TierANotice: string;
+  publicPageDescription: string;
+  vaultVerifyDescription: string;
+  familyPixelLabel: string;
+  familyMotorolaLabel: string;
+  familyOnePlusGlobalLabel: string;
+  familyXiaomiLabel: string;
+  diagAutoUploadPill: string;
+  diagScrubbedPill: string;
+  incidentSeverityP0Option: string;
+  incidentSeverityP1Option: string;
+  incidentSeverityP2Option: string;
+  incidentStateUnknownOption: string;
+  incidentStateFastbootOption: string;
+  incidentStateRecoveryOption: string;
+  incidentStateBootLoopOption: string;
+  incidentStateBlackScreenOption: string;
+  incidentStateBootsProblemsOption: string;
+  incidentStateUsbAdbOption: string;
+  incidentSymptomPlaceholder: string;
+  incidentFreezeRecommendedLabel: string;
+  incidentFreezeYesP0: string;
+  incidentOfflineOnlyLabel: string;
+  localMetricsFilesCheckedLabel: string;
+  localMetricsTrustBreakdownLabel: string;
+  localMetricsScansCodenamesLabel: string;
+  localMetricsScansSummary: string;
+  localMetricsPrivacyPostureLabel: string;
+  step5StockRestoresPill: string;
+  step5GuidedInstallsPill: string;
+  step5ExpertUnlockedPill: string;
+  step5ExpertLockedPill: string;
+  step5ReadinessAriaLabel: string;
+  step5ReadinessScan: string;
+  step5ReadinessFastboot: string;
+  step5ReadinessDropCheck: string;
+  step5ReadinessPreflight: string;
+  step5ReadinessStreak: string;
+  step5StatusPending: string;
+  step5StatusProbed: string;
+  step5StatusPassed: string;
+  step5StatusRunDryRun: string;
+  step5ScannedProfileLabel: string;
+  step5ScannedProfileNone: string;
+  step5FastbootProbeLabel: string;
+  step5FastbootProbeNone: string;
+  step5DropCheckTrustLabel: string;
+  step5DropCheckTrustNone: string;
+  step5ExpectedCodenameLabel: string;
+  step5ExpectedModelLabel: string;
+  step5ExpectedSkuLabel: string;
+  step5StockDirLabel: string;
+  step5TargetSerialLabel: string;
+  step5RomDirLabel: string;
+  step5RomPathLabel: string;
+  step5RomProjectLabel: string;
+  step5RomVersionLabel: string;
+  step5MotorolaKeyLabel: string;
+  step5AllowAdbRebootLabel: string;
+  step5UnlockConfirmedLabel: string;
+  step5ExpertSummary: string;
+  step5ExpertPartitionRules: string;
+  step5ExpertPhraseLabel: string;
+  step5ExpertPartitionsLabel: string;
+  step5AllChecksPassedPill: string;
+  step5PreflightBlockedPill: string;
+  step5HostDiskFreePill: string;
+  step5WakeLockPill: string;
+  step5ZeroWritesPill: string;
+  step5NoPlannedCommandsHint: string;
+  step5InterruptSafePill: string;
+  step5NonInterruptSafePill: string;
+  step5DeviceWritePill: string;
+  step5OutcomeLabel: string;
+  step5RecoveredToStockNote: string;
+  step5UnlockGuidanceNote: string;
+  step5GuideAlignedNote: string;
 }
 
 export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
   en: {
     appSubtitle:
-      'v0.0.1 Preview — Read-Only Phone Scout (USB Cable & Wi-Fi ADB Discovery, Fastboot Probe & SHA-256 Checks)',
+      'v{version} Preview — Read-Only Phone Scout (USB Cable & Wi-Fi ADB Discovery, Fastboot Probe & SHA-256 Checks)',
     languageLabel: 'Language / भाषा:',
     languageEnglish: 'English',
     languageHindi: 'हिन्दी',
     languageSpanish: 'Español',
     developerModeToggleLabel: 'Developer Mode (Simulator Only — OFF by default)',
     developerModeOffNotice:
-      'Safe End-User Flow: read-only Scout discovery, offline signed-bundle checks, and artifact SHA-256 verification only. Real-phone bootloader unlock, backup restore, and flashing are NOT implemented yet.',
+      'Safe End-User Flow: read-only Scout discovery, offline signed-bundle checks, and artifact SHA-256 verification only. Device writes are compiled out of default & Nightly builds (opt-in --features test-flash test builds only; 0 phones flashed yet).',
     activeModeLabel: 'Active Transport:',
     modeSimulator: 'Simulator (crates/sim)',
     modeLive: 'Live USB Cable / Wi-Fi ADB (Read-Only)',
@@ -365,9 +587,6 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'I understand that restoring factory stock images over USB overwrites device partitions and erases user data; bootloader lock remains unlocked (S7) and no non-media app data is backed up.',
     firstFlightConsent:
       'I understand that unlocking the bootloader and installing LineageOS erases all apps and user files on this reference phone; verified stock restore images (S4) are on disk for automatic rollback.',
-    publicBetaHeading: 'Simulator Only — Public Beta Ledger (100 Simulated Runs)',
-    publicBetaHonestyNotice:
-      'Simulation harness only: 0 real physical beta installs have been executed. Production beta remains gated behind Step 2 hardware exit checks.',
     publicBetaRunButton: 'Run 100-Install Beta Success-Rate Simulation',
     publicBetaRunningButton: 'Running 100 Beta Runs...',
     incidentPlaybookHeading: 'Incident Response Playbook & Scrubbed Triage (OFF by Default)',
@@ -386,17 +605,8 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     incidentBuildingButton: 'Building Triage Report...',
     incidentDownloadMarkdownButton: 'Download Incident Playbook Markdown',
     incidentCopyMarkdownButton: 'Copy Incident Playbook Markdown',
-    betaPillLedgerStatus: 'Real Beta Opt-In Units: 0 (Sim 100 Ready)',
-    betaPillLocales: 'UI Locales: English + हिन्दी + Español',
-    betaPillPlaybook: 'Incident Playbook: S7 & P0 Freeze Active',
-    gaHeading: 'Simulator Only — GA Readiness & Exit Gate Suite',
-    gaHonestyNotice:
-      'Simulation harness only. Production releases remain blocked until real hardware exit gates, offline owner signing keys, and independent external security review are completed.',
     gaRunButton: 'Run Simulator GA Readiness Suite',
     gaRunningButton: 'Running Simulator GA Suite...',
-    gaPillRegistry: 'Registry Format: 1.0.0 Schema',
-    gaPillUpdater: 'Auto-Update: Ed25519 + SemVer Monotonic',
-    gaPillGate: 'Gate Status: Hardware & Keys Pending',
     gaUpdaterHeading: 'Offline Signed Auto-Update & Registry Bundle Verifier (Pinned Keys)',
     gaUpdaterManifestLabel: 'Signed Update Manifest JSON (rompilot.update.v1) or Registry Bundle JSON',
     gaUpdaterKeyLabel: 'Optional Dev-Override Ed25519 Key (64 hex chars; rejected in release)',
@@ -485,9 +695,9 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'Privacy & Full-Access Warning (L1): An unverified custom ROM has full access to everything on this phone (photos, messages, accounts, and keys). Proceed in Expert Lane ONLY with an already-unlocked bootloader, verified S4 stock restore on disk, and typed confirmation.',
     platformToolsShowDetailsButton: 'Show Paths & SHA-256',
     platformToolsHideDetailsButton: 'Hide Paths',
-    topbarPreAlphaBadge: 'v0.0.1 Preview',
+    topbarPreAlphaBadge: 'v{version} Preview',
     topbarProbeBadge: 'Read-Only USB / Wi-Fi ADB & Fastboot Probe',
-    topbarFlashDisabledBadge: 'Flashing Not Implemented Yet',
+    topbarFlashDisabledBadge: 'Writes Disabled (Nightly Safe)',
     topbarFlashTestBadge: 'Test Flash Build (test-flash)',
     workspaceNavLabel: 'RomPilot Workspace Navigation',
     wizardTitle: 'First-Run Guided Check',
@@ -609,17 +819,293 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5UnlockMethodMotorola: 'Motorola OEM Unlock Key',
     step5UnlockMethodXiaomi: 'Xiaomi Community Approval + Mi Unlock',
     fleetSuiteFourButton: 'Run Full 4-Family Fleet Suite',
+    yesLabel: 'Yes',
+    noLabel: 'No',
+    unavailableLabel: 'Unavailable',
+    naLabel: 'N/A',
+    cleanLabel: 'Clean',
+    noneLabel: 'None',
+    platformToolsAcceptFirstError:
+      'Accept Google’s Android SDK License terms first before downloading platform-tools.',
+    platformToolsRuntimeError:
+      'Downloading and verifying Google platform-tools requires the Tauri desktop runtime.',
+    platformToolsSimulatorLabel: 'Simulator:',
+    platformToolsSimulatorEnabled: 'Enabled (dev-sim)',
+    platformToolsSimulatorDisabled: 'Compiled Out (Release Safe)',
+    platformToolsWritesLabel: 'Device Writes:',
+    platformToolsUnprovisionedDetail:
+      'Production registry & release update public keys await the repository owner’s offline key ceremony (docs/security/key-ceremony.md + crates/signer). Registry bundle verification fails closed (UnknownDevice) until pinned public keys are compiled in.',
+    platformToolsLicenseVerifiedLabel:
+      'Verified under android-sdk-license (canonical absolute paths only)',
+    platformToolsAdbBinaryLabel: 'adb Binary',
+    platformToolsFastbootBinaryLabel: 'fastboot Binary',
+    platformToolsAdbShaLabel: 'adb SHA-256',
+    connectPreviewNotice:
+      'Offline Preview (outside Tauri): Tauri IPC is unavailable in a standalone browser; no real phone was scanned.',
+    connectImportedReportNotice:
+      'Imported On-Device Report (rompilot.scout.v1): self-reported Android fields re-scrubbed and evaluated fail-closed (hardware_verified is false; never enables flashing).',
+    connectWaitingToolsNote:
+      'Waiting for Google platform-tools above to start automatic 2-second USB & Wi-Fi polling.',
+    connectDiscoveryHint:
+      'Automatically polling adb devices -l every 2 seconds while active. Dual USB + Wi-Fi phones merge automatically by serial (hidden), preferring USB cable.',
+    connectSimPollingNotice:
+      'Tauri Simulator Polling (crates/sim): querying SimTransport::default() every 2s with zero real hardware.',
+    connectLivePollingNotice:
+      'Live ADB Polling (Every 2s): queried local adb devices -l (USB + Wi-Fi) and adb mdns services.',
+    connectSelectedStatusLabel: 'Selected Device Status:',
+    connectNoDevicesHint:
+      'Nothing detected yet. Plug in a USB data cable and tap Allow, or pair over Wi-Fi below. On Windows, install the phone maker’s USB driver if needed.',
+    connectDeviceMeta: 'Model: {model} · Product: {product}',
+    connectSelectedButton: 'Selected',
+    connectSelectButton: 'Select',
+    connectNoMdnsHint: 'No mDNS services listed.',
+    connectFastbootProductLabel: 'Fastboot Product (S2)',
+    connectFastbootUnlockedLabel: 'Unlocked',
+    connectFastbootSlotLabel: 'Current Slot',
+    connectFastbootArbLabel: 'Anti-Rollback (S6)',
+    connectFastbootSerialLabel: 'Redacted USB Serial',
+    connectLinuxUdevTitle: 'Linux USB permission required (no permissions)',
+    connectLinuxUdevSubtitle:
+      'Add udev rules & plugdev membership, log out/in, then restart ADB:',
+    connectGuideSummary: 'USB & Connection Status Guide',
+    connectGuideNothingLabel: 'Nothing detected:',
+    connectGuideNothingBody:
+      'try a data cable and another port; on Windows, install the phone maker’s USB driver (never installed silently).',
+    connectGuideUnauthorizedLabel: 'unauthorized / authorizing:',
+    connectGuideUnauthorizedBody:
+      'unlock the phone and tap Allow on the USB debugging prompt.',
+    connectGuideNoPermsLabel: 'no permissions (Linux):',
+    connectGuideNoPermsBody:
+      'run sudo apt install -y android-sdk-platform-tools-common, sudo usermod -aG plugdev "$USER", then re-login and run adb kill-server && adb devices.',
+    connectGuideOfflineLabel: 'offline:',
+    connectGuideOfflineBody: 'replug the USB cable or toggle USB debugging off and on.',
+    connectGuideRecoveryLabel: 'recovery / sideload:',
+    connectGuideRecoveryBody:
+      'mode is shown for status only and never scanned as booted Android.',
+    connectReportEmptyPrompt:
+      'Select a connected device above and click Scan Selected Device to inspect the redacted compatibility summary and JSON / Markdown exports.',
+    connectSimScanNotice:
+      'Tauri Simulator Scan (crates/sim): simulated device only — hardware_verified is false.',
+    connectLiveScanNotice:
+      'Live Hardware ADB Scan: strictly read-only commands executed and serials redacted.',
+    connectHardwareVerifiedPill: 'Hardware Verified: {value}',
+    connectReadOnlyVerifiedPill: 'Read-Only Verified: {value}',
+    connectCommandsExecutedPill: 'Commands Executed: {count}',
+    connectRedactedPill: 'Redacted: {value}',
+    connectVerdictLabel: 'Verdict',
+    connectVerdictReasonLabel: 'Verdict Reason',
+    connectCodenameLabel: 'Codename',
+    connectModelLabel: 'Model',
+    connectSkuLabel: 'SKU',
+    connectAndroidPatchLabel: 'Android / Security Patch',
+    connectBootloaderUnlockedLabel: 'Bootloader Unlocked',
+    connectBatterySlotsLabel: 'Battery / A/B Slots',
+    connectTargetRedactedLabel: 'Target (Redacted)',
+    connectPairingMethodLabel: 'Pairing Method',
+    connectNextCtaPrefix: 'Next: fetch official builds for',
+    connectNextCtaSuffix: 'or verify a local ROM file offline.',
+    connectDownloadJsonButton: 'Download JSON',
+    connectDownloadMarkdownButton: 'Download Markdown',
+    connectCopyMarkdownButton: 'Copy Markdown',
+    connectShareSerialsPill: 'Serials & IMEIs: Redacted',
+    connectShareNetworkPill: 'LAN IPs & Home Paths: Scrubbed',
+    connectShareKeysPill: 'Private Keys: None',
+    connectMarkdownPreviewTab: 'Markdown Preview',
+    connectJsonPreviewTab: 'JSON Preview',
+    connectUsbStep1:
+      'Open phone Settings -> About phone (tap Build number 7 times), then enable Developer options -> USB debugging.',
+    connectUsbStep2:
+      'Plug the phone in with a USB data cable (charging-only cables do not expose ADB).',
+    connectUsbStep3:
+      'Unlock your phone and tap Allow on the Allow USB debugging? prompt. If connected over both USB and Wi-Fi, Scout merges duplicate entries automatically and prefers USB.',
+    connectScoutLimitFlashTitle:
+      'Read-only USB cable & Wi-Fi discovery work today; flashing does not:',
+    connectScoutLimitFlashBody:
+      'ADB scans over USB cable or Wi-Fi and read-only USB fastboot probes work today. Device writes are compiled out of default & Nightly builds (opt-in --features test-flash test builds only; 0 phones flashed yet; USB only per ADR D-010).',
+    connectScoutLimitReadOnlyTitle: 'Zero write commands, no adb tcpip, & redacted serials:',
+    connectScoutLimitReadOnlyBody:
+      'Scout runs only allowlisted read-only -s queries, never switches devices to adb tcpip, and scrubs serials, IMEIs, accounts, and MACs.',
+    connectSimulatorActiveNotice: 'Developer Mode: Simulator transport (crates/sim) is active.',
+    connectPairQrHelp:
+      'On Android: Developer options -> Wireless debugging -> Pair device with QR code.',
+    connectPreviewQrNotice:
+      'Offline Preview (outside Tauri): preview QR shown without Tauri IPC.',
+    connectQrServiceLabel: 'Service:',
+    connectQrUriLabel: 'URI:',
+    connectPairCodeHelp:
+      'Developer options -> Wireless debugging -> Pair device with pairing code.',
+    connectPairCodeSimSuffix: 'Simulator fixture uses {endpoint} and code {code}.',
+    connectPairingEndpointLabel: 'Pairing IP:port',
+    connectPairingCodeInputLabel: '6-Digit Pairing Code',
+    connectConnectEndpointLabel: 'Connect IP:port (optional)',
+    connectAutoMdnsPlaceholder: 'auto via mDNS',
+    connectSimPairingNotice:
+      'Tauri Simulator Pairing (crates/sim): paired against SimulatedPhone only.',
+    connectLivePairingNotice:
+      'Live Wireless ADB Pairing: paired and connected over read-only Scout transport.',
+    connectPairedEndpointLabel: 'Paired Endpoint',
+    connectConnectedEndpointLabel: 'Connected Endpoint',
+    connectNotConnectedYet: 'Not connected yet',
+    connectRedactedTargetLabel: 'Redacted Target',
+    sourcesDevPublisherKeyLabel:
+      'Optional Dev-Override Publisher Key (64 hex chars; rejected in release)',
+    sourcesDownloadVerifyStep3Button: 'Download & Verify via Step 3',
+    sourcesCodenamePill: 'Codename: {codename}',
+    sourcesDiscoveredBuildsPill: 'Discovered Builds: {count}',
+    sourcesUnavailableSourcesPill: 'Unavailable Sources: {count}',
+    sourcesUnavailableBadge: 'Unavailable',
+    sourcesUnavailableReasonPrefix: 'Source unavailable (never shown as “no ROM”):',
+    sourcesOfficialInstallerPill: 'Official Installer Link',
+    sourcesInstallerUrlLabel: 'Installer URL:',
+    sourcesBuildsCountLabel: '{count} build(s)',
+    sourcesCachedSuffix: '· cached',
+    sourcesZeroBuildsHint:
+      'Upstream feed responded cleanly with 0 listed builds for {codename}.',
+    sourcesAndroidBadge: 'Android {version}',
+    sourcesShaNotProvided: 'Not provided in feed',
+    sourcesUseHashButton: 'Use Hash in Drop & Check',
+    sourcesDownloadingHashingButton: 'Downloading & Hashing...',
+    sourcesDownloadInspectButton: 'Download & Inspect',
+    sourcesAuxHeading: 'Companion Recovery / Boot Images ({count})',
+    sourcesUseAuxHashButton: 'Use Aux Hash',
+    sourcesDownloadingFileButton: 'Downloading {filename}...',
+    dropCheckMalwareDisclaimer:
+      'A file check can show that a file says it is for your phone and matches a published hash. It cannot prove an unknown ROM is free of malware.',
+    dropCheckOfflineManualPill: 'Offline Manual Codename Only',
+    dropCheckStagedShaLabel: 'Staged SHA-256:',
+    dropCheckWarningsHeading: 'Warnings',
+    dropCheckCompanionPillPrefix: 'Companion:',
+    dropCheckGsiInspectionOnlyPill: 'Inspection Only — GSI Flashing Disabled (ADR 0016)',
+    step5BlockedGsiNotice:
+      'GSI images are inspection-only prior to M5 hardware gates — flashing disabled per ADR 0016 / R4.',
+    oracleDescription:
+      'Verifies an offline Ed25519-signed registry bundle exclusively against compiled-in pinned production public keys (invariants S1, S2, S3, S11). Unpinned keys are rejected in production builds; dev-key overrides can never yield Supported.',
+    oracleDevKeyLabel: 'Dev-Override Verifying Key (yields Unverified, never Supported)',
+    oracleSignatureErrorPrefix: 'Signature check failed closed (no downgrade to unsigned):',
+    oracleVerdictPill: 'Verdict: {kind}',
+    oracleRegistrySignatureLabel: 'Registry Signature:',
+    oracleRegistryVerifiedLabel: 'Verified',
+    oracleRegistryUnverifiedLabel: 'Unverified (Fail-Closed)',
+    oracleTrustTierLabel: 'Trust Tier:',
+    oracleTrustTierPinned: 'Pinned Production Key',
+    oracleTrustTierUnpinned: 'Custom Key (Unpinned)',
+    oracleTierABadge: 'Tier A — Hardware Attested (Guided Allowed)',
+    oracleTierBBadge: 'Tier B — Experimental / Unattested (Verdict Only per R4; Test Build Only)',
+    oracleWhyLabel: 'Why:',
+    oraclePrerequisitesHeading: 'Prerequisites Required ({count})',
+    oracleMatchedRecipeHeading: 'Matched Verified Recipe',
+    oracleCodenameLabel: 'Codename',
+    oracleModelsLabel: 'Models',
+    oracleSkusLabel: 'SKUs',
+    oracleAnySkuLabel: 'Any',
+    oracleDeviceFamilyLabel: 'Device Family',
+    oracleUnlockMethodLabel: 'Unlock Method',
+    oracleUnlockPolicyLabel: 'Unlock Policy',
+    oracleTypedActionsLabel: 'Typed Actions (S11)',
+    oracleMatchedRomsHeading: 'Verified Recipe ROMs ({count})',
+    oracleRomMinArbLabel: 'Min ARB: {arb}',
+    oracleRomNoArbLabel: 'Min ARB: None',
+    oracleEvidenceHeading: 'Verdict Evidence ({count})',
+    oracleNextStepsHeading: 'Next Steps',
+    oracleSafetyNotesHeading: 'Safety Guarantees',
+    oracleStep5R4TierBNotice:
+      'Rule R4 (Tier B / Unattested): This verdict does not attest real hardware flashing; default & Nightly builds keep writes disabled (Step 5 runs dry-run preflight or test-flash hardware tests only).',
+    oracleStep5R4TierANotice:
+      'Rule R4 (Tier A Attested): Hardware attestation recorded; default & Nightly builds remain read-only until Step 5 execution in an authorized build.',
+    publicPageDescription:
+      'Builds a redacted per-codename Markdown summary page (06_STARTUP_PLAN.md) showing identity, brand unlock posture, and trust disclaimers without leaking identifiers.',
+    vaultVerifyDescription:
+      'Streams and hashes an explicit non-symlink file handle on disk (audited sha2).',
+    familyPixelLabel: 'Google Pixel',
+    familyMotorolaLabel: 'Motorola',
+    familyOnePlusGlobalLabel: 'OnePlus Global',
+    familyXiaomiLabel: 'Xiaomi (Global)',
+    diagAutoUploadPill: 'auto_upload: {value}',
+    diagScrubbedPill: 'scrubbed: {value}',
+    incidentSeverityP0Option: 'P0 — Critical / Boot Fail / Stock Recovery',
+    incidentSeverityP1Option: 'P1 — Blocked Action / Integrity Abort',
+    incidentSeverityP2Option: 'P2 — Non-destructive UX / Docs Clarification',
+    incidentStateUnknownOption: 'Unknown / Not Connected',
+    incidentStateFastbootOption: 'Fastboot / bootloader',
+    incidentStateRecoveryOption: 'Recovery',
+    incidentStateBootLoopOption: 'Boot loop',
+    incidentStateBlackScreenOption: 'Black screen',
+    incidentStateBootsProblemsOption: 'Boots with problems',
+    incidentStateUsbAdbOption: 'ADB online (USB)',
+    incidentSymptomPlaceholder: 'e.g. Device stopped during verify_boot step',
+    incidentFreezeRecommendedLabel: 'Freeze Recipe Recommended: {value}',
+    incidentFreezeYesP0: 'Yes (P0)',
+    incidentOfflineOnlyLabel: 'offline_only: {value}',
+    localMetricsFilesCheckedLabel: 'Files Checked (North Star)',
+    localMetricsTrustBreakdownLabel: 'Trust Breakdown',
+    localMetricsScansCodenamesLabel: 'Scans & Codenames',
+    localMetricsScansSummary: '{scans} scan(s) across {codenames} codename(s)',
+    localMetricsPrivacyPostureLabel: 'Privacy Posture',
+    step5StockRestoresPill: 'Stock Restores: {done}/5',
+    step5GuidedInstallsPill: 'Guided Installs: {done}',
+    step5ExpertUnlockedPill: 'Expert L1: Unlocked',
+    step5ExpertLockedPill: 'Expert L1: Locked (Needs 5 Stock + 1 Guided)',
+    step5ReadinessAriaLabel: 'Step 5 Readiness Progression',
+    step5ReadinessScan: '1. Scan: {value}',
+    step5ReadinessFastboot: '2. Fastboot: {value}',
+    step5ReadinessDropCheck: '3. Drop & Check: {value}',
+    step5ReadinessPreflight: '4. 8-Check Preflight: {value}',
+    step5ReadinessStreak: '5. Streak Gate: {done}/5 Stock',
+    step5StatusPending: 'Pending',
+    step5StatusProbed: 'Probed',
+    step5StatusPassed: 'Passed',
+    step5StatusRunDryRun: 'Run Dry-Run',
+    step5ScannedProfileLabel: 'Scanned Android Profile',
+    step5ScannedProfileNone: 'None (run Step 1 USB scan)',
+    step5FastbootProbeLabel: 'USB Fastboot Probe',
+    step5FastbootProbeNone: 'Not probed yet',
+    step5DropCheckTrustLabel: 'Step 3 Drop & Check Trust',
+    step5DropCheckTrustNone: 'No inspected ROM in this session',
+    step5ExpectedCodenameLabel: 'Expected Codename',
+    step5ExpectedModelLabel: 'Expected Model',
+    step5ExpectedSkuLabel: 'Expected SKU (optional)',
+    step5StockDirLabel: 'Verified Stock Restore Directory (S4, absolute path)',
+    step5TargetSerialLabel: 'Target USB Device Serial (optional override)',
+    step5RomDirLabel: 'ROM Directory (Guided L2/L3)',
+    step5RomPathLabel: 'Local ROM Archive Path (L2/L3 or L1)',
+    step5RomProjectLabel: 'ROM Project',
+    step5RomVersionLabel: 'ROM Version',
+    step5MotorolaKeyLabel: 'Motorola 20-Char Unlock Key (Never logged)',
+    step5AllowAdbRebootLabel: 'Allow controlled ADB reboot into bootloader / recovery',
+    step5UnlockConfirmedLabel:
+      'On-device physical volume/power unlock confirmation acknowledged',
+    step5ExpertSummary:
+      'Expert Lane (L1 Fits, unknown origin) Safety Gate — Locked until 5/5 Stock Restores + 1 Guided Install',
+    step5ExpertPartitionRules:
+      'Expert Lane blocks critical partitions (bootloader, radio, modem, xbl, abl, tz, hyp, devcfg, persist, efs), requires an already-unlocked bootloader plus verified S4 stock on disk, and falls back to stock via Lifeline on boot failure.',
+    step5ExpertPhraseLabel: 'Type exact confirmation phrase:',
+    step5ExpertPartitionsLabel: 'Optional Non-Critical Partitions (comma-separated, S8 enforced)',
+    step5AllChecksPassedPill: 'All 8 Checks Passed',
+    step5PreflightBlockedPill: 'Preflight Blocked',
+    step5HostDiskFreePill: 'Host Disk Free: {size}',
+    step5WakeLockPill: 'Wake Lock: {mechanism}',
+    step5ZeroWritesPill: 'Zero Writes Executed: {value}',
+    step5NoPlannedCommandsHint:
+      'No write commands planned yet (verify signed bundle + stock/ROM identity match).',
+    step5InterruptSafePill: 'Interrupt-Safe',
+    step5NonInterruptSafePill: 'Non-Interrupt-Safe',
+    step5DeviceWritePill: 'Device Write',
+    step5OutcomeLabel: 'Outcome:',
+    step5RecoveredToStockNote: ' · Stock recovery verified cleanly',
+    step5UnlockGuidanceNote: ' · Follow on-device bootloader unlock prompt',
+    step5GuideAlignedNote:
+      'Aligned with docs/guides/v0.5-lifeline-recovery.md & docs/archive/next/05_REAL_FLASH.md so a second operator can complete recovery using only this guide.',
   },
   hi: {
     appSubtitle:
-      'v0.0.1 प्रीव्यू — रीड-ऑनली फ़ोन स्काउट (USB केबल व Wi-Fi ADB जांच, फ़ास्टबूट प्रोब और SHA-256 सत्यापन)',
+      'v{version} प्रीव्यू — रीड-ऑनली फ़ोन स्काउट (USB केबल व Wi-Fi ADB जांच, फ़ास्टबूट प्रोब और SHA-256 सत्यापन)',
     languageLabel: 'Language / भाषा:',
     languageEnglish: 'English',
     languageHindi: 'हिन्दी',
     languageSpanish: 'Español',
     developerModeToggleLabel: 'डेवलपर मोड (केवल सिम्युलेटर — डिफ़ॉल्ट बंद)',
     developerModeOffNotice:
-      'सुरक्षित सामान्य उपयोग: केवल रीड-ऑनली स्काउट जांच, ऑफ़लाइन हस्ताक्षरित बंडल सत्यापन और फ़ाइल SHA-256 जांच सक्रिय हैं। वास्तविक फ़ोन पर अनलॉक, रिस्टोर या फ़्लैशिंग अभी लागू नहीं है।',
+      'सुरक्षित सामान्य उपयोग: केवल रीड-ऑनली स्काउट जांच, ऑफ़लाइन हस्ताक्षरित बंडल सत्यापन और फ़ाइल SHA-256 जांच सक्रिय हैं। डिफ़ॉल्ट व Nightly बिल्ड में डिवाइस लेखन कंपाइल से बाहर है (केवल --features test-flash टेस्ट बिल्ड; अभी तक 0 फ़ोन फ़्लैश हुए हैं)।',
     activeModeLabel: 'सक्रिय मोड:',
     modeSimulator: 'सिम्युलेटर (crates/sim)',
     modeLive: 'लाइव USB केबल / Wi-Fi ADB (रीड-ऑनली)',
@@ -692,9 +1178,6 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'मैं समझता/समझती हूँ कि USB के माध्यम से फ़ैक्टरी स्टॉक इमेज पुनर्स्थापित करने पर पार्टीशन ओवरराइट होते हैं और उपयोगकर्ता डेटा मिट जाता है; बूटलोडर अनलॉक रहता है (नियम S7) और गैर-मीडिया ऐप डेटा बैकअप नहीं होता।',
     firstFlightConsent:
       'मैं समझता/समझती हूँ कि बूटलोडर अनलॉक करने और LineageOS इंस्टॉल करने से इस रेफ़रेंस फ़ोन के सभी ऐप और उपयोगकर्ता फ़ाइलें मिट जाएँगी; स्वचालित रोलबैक के लिए डिस्क पर सत्यापित स्टॉक इमेज (S4) मौजूद हैं।',
-    publicBetaHeading: 'केवल सिम्युलेटर — पब्लिक बीटा लेजर (100 सिम्युलेटेड रन)',
-    publicBetaHonestyNotice:
-      'यह केवल सिम्युलेटर परीक्षण है: 0 वास्तविक उपकरणों पर बीटा इंस्टॉल चलाया गया है। प्रोडक्शन बीटा चरण 2 के हार्डवेयर गेट पूरे होने तक रुका हुआ है।',
     publicBetaRunButton: '100-इंस्टॉल बीटा सफलता-दर सिम्युलेशन चलाएँ',
     publicBetaRunningButton: '100 बीटा रन चल रहे हैं...',
     incidentPlaybookHeading: 'इन्सिडेंट प्रतिक्रिया प्लेबुक और गोपनीयता-शोधित रिपोर्ट (डिफ़ॉल्ट बंद)',
@@ -713,17 +1196,8 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     incidentBuildingButton: 'रिपोर्ट बन रही है...',
     incidentDownloadMarkdownButton: 'इन्सिडेंट प्लेबुक Markdown डाउनलोड करें',
     incidentCopyMarkdownButton: 'इन्सिडेंट प्लेबुक Markdown कॉपी करें',
-    betaPillLedgerStatus: 'वास्तविक बीटा ऑप्ट-इन: 0 (सिम 100 तैयार)',
-    betaPillLocales: 'UI भाषाएँ: English + हिन्दी + Español',
-    betaPillPlaybook: 'इन्सिडेंट प्लेबुक: S7 व P0 फ़्रीज़ सक्रिय',
-    gaHeading: 'केवल सिम्युलेटर — GA तत्परता परीक्षण सूट',
-    gaHonestyNotice:
-      'यह केवल सिम्युलेटर परीक्षण है। वास्तविक हार्डवेयर परीक्षण, ऑफ़लाइन साइनिंग कुंजियाँ और स्वतंत्र ऑडिट पूरा होने तक रिलीज़ रुकी रहेगी।',
     gaRunButton: 'सिम्युलेटर GA तत्परता जाँच चलाएँ',
     gaRunningButton: 'सिम्युलेटर GA जांच चल रही है...',
-    gaPillRegistry: 'रजिस्ट्री प्रारूप: 1.0.0 स्कीमा',
-    gaPillUpdater: 'ऑटो-अपडेट: Ed25519 + SemVer मोनोटोनिक',
-    gaPillGate: 'स्थिति: हार्डवेयर व कुंजियाँ शेष',
     gaUpdaterHeading: 'ऑफ़लाइन हस्ताक्षरित ऑटो-अपडेट व रजिस्ट्री 1.0.0 सत्यापनकर्ता (पिन की हुई कुंजियाँ)',
     gaUpdaterManifestLabel: 'हस्ताक्षरित अपडेट मैनिफ़ेस्ट JSON (rompilot.update.v1) या रजिस्ट्री बंडल JSON',
     gaUpdaterKeyLabel: 'वैकल्पिक देव-ओवरराइड कुंजी (रिलीज़ बिल्ड में अस्वीकृत)',
@@ -811,9 +1285,9 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'गोपनीयता व पूर्ण-पहुँच चेतावनी (L1): असत्यापित कस्टम ROM के पास इस फ़ोन की हर चीज़ (फ़ोटो, संदेश, खाते व कुंजियाँ) तक पूर्ण पहुँच होगी। एक्सपर्ट लेन में केवल तब आगे बढ़ें जब बूटलोडर पहले से अनलॉक हो, डिस्क पर सत्यापित S4 स्टॉक रिस्टोर मौजूद हो और टाइप की गई पुष्टि दी गई हो।',
     platformToolsShowDetailsButton: 'पथ और SHA-256 दिखाएँ',
     platformToolsHideDetailsButton: 'पथ छिपाएँ',
-    topbarPreAlphaBadge: 'v0.0.1 प्रीव्यू',
+    topbarPreAlphaBadge: 'v{version} प्रीव्यू',
     topbarProbeBadge: 'रीड-ऑनली USB / Wi-Fi ADB व फ़ास्टबूट जांच',
-    topbarFlashDisabledBadge: 'फ़्लैशिंग अभी लागू नहीं हुई है',
+    topbarFlashDisabledBadge: 'लेखन अक्षम (Nightly सुरक्षित)',
     topbarFlashTestBadge: 'टेस्ट फ़्लैश बिल्ड (test-flash)',
     workspaceNavLabel: 'RomPilot कार्यक्षेत्र नेविगेशन',
     wizardTitle: 'प्रथम-उपयोग गाइडेड जांच',
@@ -936,15 +1410,291 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5UnlockMethodMotorola: 'Motorola OEM अनलॉक कुंजी',
     step5UnlockMethodXiaomi: 'Xiaomi कम्युनिटी अनुमति + Mi Unlock',
     fleetSuiteFourButton: 'पूर्ण 4-परिवार फ़्लीट सूट चलाएँ',
+    yesLabel: 'हाँ',
+    noLabel: 'नहीं',
+    unavailableLabel: 'अनुपलब्ध',
+    naLabel: 'लागू नहीं',
+    cleanLabel: 'स्वच्छ',
+    noneLabel: 'कोई नहीं',
+    platformToolsAcceptFirstError:
+      'Platform-Tools डाउनलोड करने से पहले Google की Android SDK लाइसेंस शर्तें स्वीकार करें।',
+    platformToolsRuntimeError:
+      'Google Platform-Tools डाउनलोड व सत्यापित करने के लिए Tauri डेस्कटॉप रनटाइम आवश्यक है।',
+    platformToolsSimulatorLabel: 'सिम्युलेटर:',
+    platformToolsSimulatorEnabled: 'सक्रिय (dev-sim)',
+    platformToolsSimulatorDisabled: 'कंपाइल से बाहर (रिलीज़ सुरक्षित)',
+    platformToolsWritesLabel: 'डिवाइस लेखन:',
+    platformToolsUnprovisionedDetail:
+      'उत्पादन रजिस्ट्री व रिलीज़ अपडेट सार्वजनिक कुंजियाँ रिपॉज़िटरी स्वामी की ऑफ़लाइन कुंजी प्रक्रिया (docs/security/key-ceremony.md + crates/signer) की प्रतीक्षा में हैं। पिन की गई कुंजियाँ जुड़ने तक रजिस्ट्री बंडल जाँच Fail-Closed (UnknownDevice) रहती है।',
+    platformToolsLicenseVerifiedLabel:
+      'android-sdk-license के अंतर्गत सत्यापित (केवल कैनोनिकल पूर्ण पथ)',
+    platformToolsAdbBinaryLabel: 'adb बाइनरी',
+    platformToolsFastbootBinaryLabel: 'fastboot बाइनरी',
+    platformToolsAdbShaLabel: 'adb SHA-256',
+    connectPreviewNotice:
+      'ऑफ़लाइन पूर्वावलोकन (Tauri के बाहर): ब्राउज़र में Tauri IPC उपलब्ध नहीं है; कोई वास्तविक फ़ोन स्कैन नहीं हुआ।',
+    connectImportedReportNotice:
+      'आयातित ऑन-डिवाइस रिपोर्ट (rompilot.scout.v1): फ़ोन द्वारा बताए गए फ़ील्ड पुनः शोधित कर Fail-Closed जाँचे गए (hardware_verified false है; फ़्लैशिंग सक्षम नहीं करता)।',
+    connectWaitingToolsNote:
+      'हर 2 सेकंड की स्वचालित USB व Wi-Fi जांच शुरू करने के लिए ऊपर Google Platform-Tools की प्रतीक्षा है।',
+    connectDiscoveryHint:
+      'सक्रिय रहने पर हर 2 सेकंड में adb devices -l स्वतः जाँचा जाता है। दोहरे USB + Wi-Fi फ़ोन सीरियल (छिपा हुआ) से स्वतः मर्ज होकर USB केबल को प्राथमिकता देते हैं।',
+    connectSimPollingNotice:
+      'Tauri सिम्युलेटर पोलिंग (crates/sim): शून्य वास्तविक हार्डवेयर के साथ हर 2 सेकंड में SimTransport::default() की जांच।',
+    connectLivePollingNotice:
+      'लाइव ADB पोलिंग (हर 2 सेकंड): स्थानीय adb devices -l (USB + Wi-Fi) व adb mdns services जाँचा गया।',
+    connectSelectedStatusLabel: 'चयनित डिवाइस स्थिति:',
+    connectNoDevicesHint:
+      'अभी कोई डिवाइस नहीं मिला। USB डेटा केबल जोड़कर Allow टैप करें, या नीचे Wi-Fi से पेयर करें। Windows पर आवश्यकता हो तो निर्माता का USB ड्राइवर इंस्टॉल करें।',
+    connectDeviceMeta: 'मॉडल: {model} · उत्पाद: {product}',
+    connectSelectedButton: 'चयनित',
+    connectSelectButton: 'चुनें',
+    connectNoMdnsHint: 'कोई mDNS सेवा सूचीबद्ध नहीं है।',
+    connectFastbootProductLabel: 'फ़ास्टबूट उत्पाद (S2)',
+    connectFastbootUnlockedLabel: 'अनलॉक',
+    connectFastbootSlotLabel: 'वर्तमान स्लॉट',
+    connectFastbootArbLabel: 'एंटी-रोलबैक (S6)',
+    connectFastbootSerialLabel: 'शोधित USB सीरियल',
+    connectLinuxUdevTitle: 'Linux USB अनुमति आवश्यक (no permissions)',
+    connectLinuxUdevSubtitle:
+      'udev नियम व plugdev सदस्यता जोड़ें, लॉग आउट/इन करें, फिर ADB पुनः शुरू करें:',
+    connectGuideSummary: 'USB और कनेक्शन स्थिति मार्गदर्शिका',
+    connectGuideNothingLabel: 'कुछ नहीं मिला:',
+    connectGuideNothingBody:
+      'डेटा केबल और दूसरा पोर्ट आज़माएँ; Windows पर निर्माता का USB ड्राइवर इंस्टॉल करें (कभी चुपचाप इंस्टॉल नहीं होता)।',
+    connectGuideUnauthorizedLabel: 'unauthorized / authorizing:',
+    connectGuideUnauthorizedBody:
+      'फ़ोन अनलॉक करें और USB डिबगिंग संवाद पर Allow टैप करें।',
+    connectGuideNoPermsLabel: 'no permissions (Linux):',
+    connectGuideNoPermsBody:
+      'sudo apt install -y android-sdk-platform-tools-common और sudo usermod -aG plugdev "$USER" चलाएँ, फिर री-लॉगिन कर adb kill-server && adb devices चलाएँ।',
+    connectGuideOfflineLabel: 'offline:',
+    connectGuideOfflineBody: 'USB केबल फिर से जोड़ें या USB debugging बंद कर चालू करें।',
+    connectGuideRecoveryLabel: 'recovery / sideload:',
+    connectGuideRecoveryBody:
+      'मोड केवल स्थिति दर्शाता है और बूटेड Android के रूप में स्कैन नहीं होता।',
+    connectReportEmptyPrompt:
+      'गोपनीयता-शोधित संगतता सारांश और JSON / Markdown निर्यात देखने के लिए ऊपर जुड़ा हुआ डिवाइस चुनें और चयनित डिवाइस स्कैन करें पर क्लिक करें।',
+    connectSimScanNotice:
+      'Tauri सिम्युलेटर स्कैन (crates/sim): केवल सिम्युलेटेड डिवाइस — hardware_verified false है।',
+    connectLiveScanNotice:
+      'लाइव हार्डवेयर ADB स्कैन: पूर्णतः रीड-ऑनली कमांड चले और सीरियल शोधित किए गए।',
+    connectHardwareVerifiedPill: 'हार्डवेयर सत्यापित: {value}',
+    connectReadOnlyVerifiedPill: 'रीड-ऑनली सत्यापित: {value}',
+    connectCommandsExecutedPill: 'निष्पादित कमांड: {count}',
+    connectRedactedPill: 'शोधित: {value}',
+    connectVerdictLabel: 'निर्णय',
+    connectVerdictReasonLabel: 'निर्णय कारण',
+    connectCodenameLabel: 'कोडनेम',
+    connectModelLabel: 'मॉडल',
+    connectSkuLabel: 'SKU',
+    connectAndroidPatchLabel: 'Android / सुरक्षा पैच',
+    connectBootloaderUnlockedLabel: 'बूटलोडर अनलॉक',
+    connectBatterySlotsLabel: 'बैटरी / A/B स्लॉट',
+    connectTargetRedactedLabel: 'लक्ष्य (शोधित)',
+    connectPairingMethodLabel: 'पेयरिंग विधि',
+    connectNextCtaPrefix: 'अगला कदम: इसके लिए आधिकारिक बिल्ड देखें',
+    connectNextCtaSuffix: 'या ऑफ़लाइन स्थानीय ROM फ़ाइल की जांच करें।',
+    connectDownloadJsonButton: 'JSON डाउनलोड करें',
+    connectDownloadMarkdownButton: 'Markdown डाउनलोड करें',
+    connectCopyMarkdownButton: 'Markdown कॉपी करें',
+    connectShareSerialsPill: 'सीरियल व IMEI: शोधित',
+    connectShareNetworkPill: 'LAN IP व होम पथ: साफ़',
+    connectShareKeysPill: 'निजी कुंजियाँ: कोई नहीं',
+    connectMarkdownPreviewTab: 'Markdown पूर्वावलोकन',
+    connectJsonPreviewTab: 'JSON पूर्वावलोकन',
+    connectUsbStep1:
+      'फ़ोन की Settings -> About phone खोलें (Build number 7 बार टैप करें), फिर Developer options -> USB debugging चालू करें।',
+    connectUsbStep2:
+      'फ़ोन को USB डेटा केबल से जोड़ें (केवल चार्जिंग केबल ADB नहीं दिखातीं)।',
+    connectUsbStep3:
+      'फ़ोन अनलॉक कर Allow USB debugging? संवाद पर Allow टैप करें। USB और Wi-Fi दोनों जुड़े होने पर Scout डुप्लिकेट प्रविष्टियाँ मर्ज कर USB को प्राथमिकता देता है।',
+    connectScoutLimitFlashTitle:
+      'रीड-ऑनली USB केबल व Wi-Fi खोज आज काम करती है; फ़्लैशिंग नहीं:',
+    connectScoutLimitFlashBody:
+      'USB केबल या Wi-Fi पर ADB स्कैन और रीड-ऑनली USB फ़ास्टबूट प्रोब आज काम करते हैं। डिफ़ॉल्ट व Nightly बिल्ड में डिवाइस लेखन कंपाइल से बाहर है (केवल --features test-flash टेस्ट बिल्ड; अभी 0 फ़ोन फ़्लैश हुए; ADR D-010 के तहत केवल USB)।',
+    connectScoutLimitReadOnlyTitle: 'शून्य राइट कमांड, कोई adb tcpip नहीं व शोधित सीरियल:',
+    connectScoutLimitReadOnlyBody:
+      'Scout केवल अनुमति-सूचीबद्ध रीड-ऑनली -s कमांड चलाता है, डिवाइस को कभी adb tcpip पर नहीं बदलता और सीरियल, IMEI, खाते व MAC हटाता है।',
+    connectSimulatorActiveNotice: 'डेवलपर मोड: सिम्युलेटर ट्रांसपोर्ट (crates/sim) सक्रिय है।',
+    connectPairQrHelp:
+      'Android पर: Developer options -> Wireless debugging -> Pair device with QR code।',
+    connectPreviewQrNotice:
+      'ऑफ़लाइन पूर्वावलोकन (Tauri के बाहर): Tauri IPC के बिना पूर्वावलोकन QR दिखाया गया है।',
+    connectQrServiceLabel: 'सेवा:',
+    connectQrUriLabel: 'URI:',
+    connectPairCodeHelp:
+      'Developer options -> Wireless debugging -> Pair device with pairing code।',
+    connectPairCodeSimSuffix: 'सिम्युलेटर मान {endpoint} और कोड {code} उपयोग करता है।',
+    connectPairingEndpointLabel: 'पेयरिंग IP:port',
+    connectPairingCodeInputLabel: '6-अंकीय पेयरिंग कोड',
+    connectConnectEndpointLabel: 'कनेक्ट IP:port (वैकल्पिक)',
+    connectAutoMdnsPlaceholder: 'mDNS द्वारा स्वतः',
+    connectSimPairingNotice:
+      'Tauri सिम्युलेटर पेयरिंग (crates/sim): केवल SimulatedPhone से पेयर हुआ।',
+    connectLivePairingNotice:
+      'लाइव वायरलेस ADB पेयरिंग: रीड-ऑनली Scout ट्रांसपोर्ट पर पेयर व कनेक्ट हुआ।',
+    connectPairedEndpointLabel: 'पेयर किया गया एंडपॉइंट',
+    connectConnectedEndpointLabel: 'कनेक्टेड एंडपॉइंट',
+    connectNotConnectedYet: 'अभी कनेक्ट नहीं हुआ',
+    connectRedactedTargetLabel: 'शोधित लक्ष्य',
+    sourcesDevPublisherKeyLabel:
+      'वैकल्पिक देव-ओवरराइड पब्लिशर कुंजी (64 हेक्स वर्ण; रिलीज़ में अस्वीकृत)',
+    sourcesDownloadVerifyStep3Button: 'डाउनलोड कर चरण 3 से जाँचें',
+    sourcesCodenamePill: 'कोडनेम: {codename}',
+    sourcesDiscoveredBuildsPill: 'खोजे गए बिल्ड: {count}',
+    sourcesUnavailableSourcesPill: 'अनुपलब्ध स्रोत: {count}',
+    sourcesUnavailableBadge: 'अनुपलब्ध',
+    sourcesUnavailableReasonPrefix: 'स्रोत अनुपलब्ध (कभी "कोई ROM नहीं" नहीं दिखाया जाता):',
+    sourcesOfficialInstallerPill: 'आधिकारिक इंस्टॉलर लिंक',
+    sourcesInstallerUrlLabel: 'इंस्टॉलर URL:',
+    sourcesBuildsCountLabel: '{count} बिल्ड',
+    sourcesCachedSuffix: '· कैश्ड',
+    sourcesZeroBuildsHint:
+      'अपस्ट्रीम फ़ीड ने {codename} के लिए 0 बिल्ड के साथ स्पष्ट उत्तर दिया।',
+    sourcesAndroidBadge: 'Android {version}',
+    sourcesShaNotProvided: 'फ़ीड में उपलब्ध नहीं',
+    sourcesUseHashButton: 'Drop & Check में हैश भरें',
+    sourcesDownloadingHashingButton: 'डाउनलोड व हैशिंग जारी...',
+    sourcesDownloadInspectButton: 'डाउनलोड व जांचें',
+    sourcesAuxHeading: 'सहयोगी रिकवरी / बूट इमेज ({count})',
+    sourcesUseAuxHashButton: 'सहायक हैश भरें',
+    sourcesDownloadingFileButton: '{filename} डाउनलोड हो रहा है...',
+    dropCheckMalwareDisclaimer:
+      'फ़ाइल जांच यह दिखा सकती है कि फ़ाइल आपके फ़ोन के लिए बनी है और प्रकाशित हैश से मेल खाती है। यह किसी अज्ञात ROM के मैलवेयर-मुक्त होने की गारंटी नहीं दे सकती।',
+    dropCheckOfflineManualPill: 'केवल ऑफ़लाइन मैनुअल कोडनेम',
+    dropCheckStagedShaLabel: 'स्टेज किया गया SHA-256:',
+    dropCheckWarningsHeading: 'चेतावनियाँ',
+    dropCheckCompanionPillPrefix: 'सह-फ़ाइल:',
+    dropCheckGsiInspectionOnlyPill: 'केवल निरीक्षण — GSI फ़्लैशिंग अक्षम (ADR 0016)',
+    step5BlockedGsiNotice:
+      'M5 हार्डवेयर गेट से पहले GSI इमेज केवल निरीक्षण हेतु हैं — ADR 0016 / R4 के अनुसार फ़्लैशिंग अक्षम है।',
+    oracleDescription:
+      'ऑफ़लाइन Ed25519-हस्ताक्षरित रजिस्ट्री बंडल को केवल संकलित पिन की गई उत्पादन सार्वजनिक कुंजियों (नियम S1, S2, S3, S11) के विरुद्ध सत्यापित करता है। उत्पादन बिल्ड में बिना पिन की कुंजियाँ अस्वीकृत होती हैं; देव-कुंजी कभी Supported नहीं दे सकती।',
+    oracleDevKeyLabel: 'देव-ओवरराइड सत्यापन कुंजी (Unverified देता है, कभी Supported नहीं)',
+    oracleSignatureErrorPrefix: 'हस्ताक्षर जांच Fail-Closed रही (अहस्ताक्षरित पर डाउनग्रेड नहीं):',
+    oracleVerdictPill: 'निर्णय: {kind}',
+    oracleRegistrySignatureLabel: 'रजिस्ट्री हस्ताक्षर:',
+    oracleRegistryVerifiedLabel: 'सत्यापित',
+    oracleRegistryUnverifiedLabel: 'असत्यापित (Fail-Closed)',
+    oracleTrustTierLabel: 'ट्रस्ट स्तर:',
+    oracleTrustTierPinned: 'पिन की गई उत्पादन कुंजी',
+    oracleTrustTierUnpinned: 'कस्टम कुंजी (बिना पिन)',
+    oracleTierABadge: 'टियर A — हार्डवेयर प्रमाणित (गाइडेड अनुमत)',
+    oracleTierBBadge: 'टियर B — प्रयोगात्मक / अप्रमाणित (R4 के तहत केवल निर्णय; केवल टेस्ट बिल्ड)',
+    oracleWhyLabel: 'कारण:',
+    oraclePrerequisitesHeading: 'आवश्यक पूर्व-शर्तें ({count})',
+    oracleMatchedRecipeHeading: 'मिलान हुई सत्यापित रेसिपी',
+    oracleCodenameLabel: 'कोडनेम',
+    oracleModelsLabel: 'मॉडल',
+    oracleSkusLabel: 'SKU',
+    oracleAnySkuLabel: 'कोई भी',
+    oracleDeviceFamilyLabel: 'डिवाइस परिवार',
+    oracleUnlockMethodLabel: 'अनलॉक विधि',
+    oracleUnlockPolicyLabel: 'अनलॉक नीति',
+    oracleTypedActionsLabel: 'टाइप्ड क्रियाएँ (S11)',
+    oracleMatchedRomsHeading: 'सत्यापित रेसिपी ROM ({count})',
+    oracleRomMinArbLabel: 'न्यूनतम ARB: {arb}',
+    oracleRomNoArbLabel: 'न्यूनतम ARB: कोई नहीं',
+    oracleEvidenceHeading: 'निर्णय साक्ष्य ({count})',
+    oracleNextStepsHeading: 'अगले कदम',
+    oracleSafetyNotesHeading: 'सुरक्षा गारंटी',
+    oracleStep5R4TierBNotice:
+      'नियम R4 (टियर B / अप्रमाणित): यह निर्णय वास्तविक हार्डवेयर फ़्लैशिंग को प्रमाणित नहीं करता; डिफ़ॉल्ट व Nightly बिल्ड में लेखन अक्षम रहता है (चरण 5 केवल ड्राई-रन प्रीफ़्लाइट या test-flash परीक्षण चलाता है)।',
+    oracleStep5R4TierANotice:
+      'नियम R4 (टियर A प्रमाणित): हार्डवेयर प्रमाणीकरण दर्ज है; अधिकृत बिल्ड में चरण 5 निष्पादन तक डिफ़ॉल्ट व Nightly बिल्ड रीड-ऑनली रहते हैं।',
+    publicPageDescription:
+      'बिना पहचानकर्ता लीक किए कोडनेम के अनुसार पहचान, ब्रांड अनलॉक स्थिति और भरोसा अस्वीकरण दर्शाने वाला गोपनीयता-शोधित Markdown सारांश पृष्ठ (06_STARTUP_PLAN.md) बनाता है।',
+    vaultVerifyDescription:
+      'डिस्क पर स्पष्ट गैर-सिमलिंक फ़ाइल हैंडल को स्ट्रीम कर हैश करता है (ऑडिटेड sha2)।',
+    familyPixelLabel: 'Google Pixel',
+    familyMotorolaLabel: 'Motorola',
+    familyOnePlusGlobalLabel: 'OnePlus Global',
+    familyXiaomiLabel: 'Xiaomi (Global)',
+    diagAutoUploadPill: 'auto_upload: {value}',
+    diagScrubbedPill: 'शोधित: {value}',
+    incidentSeverityP0Option: 'P0 — गंभीर / बूट विफल / स्टॉक रिकवरी',
+    incidentSeverityP1Option: 'P1 — अवरुद्ध क्रिया / अखंडता विफलता',
+    incidentSeverityP2Option: 'P2 — गैर-विनाशकारी UX / दस्तावेज़ स्पष्टीकरण',
+    incidentStateUnknownOption: 'अज्ञात / कनेक्ट नहीं है',
+    incidentStateFastbootOption: 'फ़ास्टबूट / बूटलोडर',
+    incidentStateRecoveryOption: 'रिकवरी',
+    incidentStateBootLoopOption: 'बूट लूप',
+    incidentStateBlackScreenOption: 'काली स्क्रीन',
+    incidentStateBootsProblemsOption: 'समस्याओं के साथ बूट होता है',
+    incidentStateUsbAdbOption: 'ADB ऑनलाइन (USB)',
+    incidentSymptomPlaceholder: 'जैसे verify_boot चरण पर डिवाइस रुक गया',
+    incidentFreezeRecommendedLabel: 'रेसिपी फ़्रीज़ अनुशंसित: {value}',
+    incidentFreezeYesP0: 'हाँ (P0)',
+    incidentOfflineOnlyLabel: 'offline_only: {value}',
+    localMetricsFilesCheckedLabel: 'जाँची गई फ़ाइलें (North Star)',
+    localMetricsTrustBreakdownLabel: 'ट्रस्ट विभाजन',
+    localMetricsScansCodenamesLabel: 'स्कैन व कोडनेम',
+    localMetricsScansSummary: '{codenames} कोडनेम पर {scans} स्कैन',
+    localMetricsPrivacyPostureLabel: 'गोपनीयता स्थिति',
+    step5StockRestoresPill: 'स्टॉक रिस्टोर: {done}/5',
+    step5GuidedInstallsPill: 'गाइडेड इंस्टॉल: {done}',
+    step5ExpertUnlockedPill: 'एक्सपर्ट L1: अनलॉक',
+    step5ExpertLockedPill: 'एक्सपर्ट L1: लॉक (5 स्टॉक + 1 गाइडेड आवश्यक)',
+    step5ReadinessAriaLabel: 'चरण 5 तैयारी प्रगति',
+    step5ReadinessScan: '1. स्कैन: {value}',
+    step5ReadinessFastboot: '2. फ़ास्टबूट: {value}',
+    step5ReadinessDropCheck: '3. फ़ाइल जाँच: {value}',
+    step5ReadinessPreflight: '4. 8-जाँच प्रीफ़्लाइट: {value}',
+    step5ReadinessStreak: '5. स्ट्रीक गेट: {done}/5 स्टॉक',
+    step5StatusPending: 'लंबित',
+    step5StatusProbed: 'जाँचा गया',
+    step5StatusPassed: 'उत्तीर्ण',
+    step5StatusRunDryRun: 'ड्राई-रन चलाएँ',
+    step5ScannedProfileLabel: 'स्कैन किया गया Android प्रोफ़ाइल',
+    step5ScannedProfileNone: 'कोई नहीं (चरण 1 USB स्कैन चलाएँ)',
+    step5FastbootProbeLabel: 'USB फ़ास्टबूट प्रोब',
+    step5FastbootProbeNone: 'अभी जांच नहीं हुई',
+    step5DropCheckTrustLabel: 'चरण 3 Drop & Check भरोसा',
+    step5DropCheckTrustNone: 'इस सत्र में कोई फ़ाइल नहीं जाँची गई',
+    step5ExpectedCodenameLabel: 'अपेक्षित कोडनेम',
+    step5ExpectedModelLabel: 'अपेक्षित मॉडल',
+    step5ExpectedSkuLabel: 'अपेक्षित SKU (वैकल्पिक)',
+    step5StockDirLabel: 'सत्यापित स्टॉक रिस्टोर फ़ोल्डर (S4, पूर्ण पथ)',
+    step5TargetSerialLabel: 'लक्ष्य USB डिवाइस सीरियल (वैकल्पिक ओवरराइड)',
+    step5RomDirLabel: 'ROM फ़ोल्डर (गाइडेड L2/L3)',
+    step5RomPathLabel: 'स्थानीय ROM आर्काइव पथ (L2/L3 या L1)',
+    step5RomProjectLabel: 'ROM प्रोजेक्ट',
+    step5RomVersionLabel: 'ROM संस्करण',
+    step5MotorolaKeyLabel: 'Motorola 20-अक्षर अनलॉक कुंजी (कभी लॉग नहीं होती)',
+    step5AllowAdbRebootLabel: 'बूटलोडर / रिकवरी में नियंत्रित ADB रीबूट की अनुमति दें',
+    step5UnlockConfirmedLabel:
+      'फ़ोन पर वॉल्यूम/पावर बटन से अनलॉक पुष्टि स्वीकार की गई',
+    step5ExpertSummary:
+      'एक्सपर्ट लेन (L1 केवल फिट, अज्ञात स्रोत) सुरक्षा द्वार — 5/5 स्टॉक रिस्टोर + 1 गाइडेड इंस्टॉल तक बंद',
+    step5ExpertPartitionRules:
+      'एक्सपर्ट लेन महत्वपूर्ण पार्टीशन (bootloader, radio, modem, xbl, abl, tz, hyp, devcfg, persist, efs) अवरुद्ध करता है, पहले से अनलॉक बूटलोडर व डिस्क पर सत्यापित S4 स्टॉक मांगता है और बूट विफल होने पर Lifeline से स्टॉक पर लौटता है।',
+    step5ExpertPhraseLabel: 'सटीक पुष्टिकरण वाक्य लिखें:',
+    step5ExpertPartitionsLabel: 'वैकल्पिक गैर-महत्वपूर्ण पार्टीशन (अल्पविराम से अलग, S8 लागू)',
+    step5AllChecksPassedPill: 'सभी 8 जाँचें उत्तीर्ण',
+    step5PreflightBlockedPill: 'प्रीफ़्लाइट अवरुद्ध',
+    step5HostDiskFreePill: 'होस्ट डिस्क खाली: {size}',
+    step5WakeLockPill: 'वेक लॉक: {mechanism}',
+    step5ZeroWritesPill: 'शून्य लेखन निष्पादित: {value}',
+    step5NoPlannedCommandsHint:
+      'अभी कोई राइट कमांड योजनाबद्ध नहीं है (हस्ताक्षरित बंडल + स्टॉक/ROM पहचान मिलान सत्यापित करें)।',
+    step5InterruptSafePill: 'विघ्न-सुरक्षित',
+    step5NonInterruptSafePill: 'गैर-विघ्न-सुरक्षित',
+    step5DeviceWritePill: 'डिवाइस लेखन',
+    step5OutcomeLabel: 'परिणाम:',
+    step5RecoveredToStockNote: ' · स्टॉक रिकवरी स्वच्छता से सत्यापित',
+    step5UnlockGuidanceNote: ' · फ़ोन पर बूटलोडर अनलॉक निर्देश का पालन करें',
+    step5GuideAlignedNote:
+      'docs/guides/v0.5-lifeline-recovery.md और docs/archive/next/05_REAL_FLASH.md के अनुरूप ताकि दूसरा व्यक्ति भी केवल इस गाइड से रिकवरी पूरी कर सके।',
   },
   es: {
-    appSubtitle: 'v0.0.1 Vista previa — Explorador de teléfono de solo lectura (descubrimiento por cable USB y Wi-Fi ADB, sonda Fastboot y comprobaciones SHA-256)',
+    appSubtitle: 'v{version} Vista previa — Explorador de teléfono de solo lectura (descubrimiento por cable USB y Wi-Fi ADB, sonda Fastboot y comprobaciones SHA-256)',
     languageLabel: 'Idioma / Language:',
     languageEnglish: 'English',
     languageHindi: 'हिन्दी',
     languageSpanish: 'Español',
     developerModeToggleLabel: 'Modo de desarrollador (solo simulador — desactivado por defecto)',
-    developerModeOffNotice: 'Flujo seguro de usuario final: descubrimiento de solo lectura, comprobaciones locales de paquetes firmados y verificación SHA-256 de artefactos únicamente. El desbloqueo del gestor de arranque, la restauración de copias y el flasheo en un teléfono real todavía NO están implementados.',
+    developerModeOffNotice: 'Flujo seguro de usuario final: descubrimiento de solo lectura, comprobaciones locales de paquetes firmados y verificación SHA-256 de artefactos únicamente. Las escrituras al dispositivo están compiladas fuera de las compilaciones predeterminadas y Nightly (solo compilaciones de prueba con --features test-flash; 0 teléfonos flasheados hasta ahora).',
     activeModeLabel: 'Transporte activo:',
     modeSimulator: 'Simulador (crates/sim)',
     modeLive: 'Cable USB / Wi-Fi ADB en vivo (solo lectura)',
@@ -1003,8 +1753,6 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     rehearsalConsent: 'Entiendo que desbloquear el gestor de arranque y flashear una ROM personalizada borra todas las aplicaciones, ajustes y archivos de usuario de este teléfono, y que RomPilot solo respalda archivos multimedia/compartidos.',
     lifelineConsent: 'Entiendo que restaurar imágenes de fábrica por USB sobrescribe particiones del dispositivo y borra los datos de usuario; el gestor de arranque sigue desbloqueado (S7) y no se respalda ningún dato de aplicaciones que no sea multimedia.',
     firstFlightConsent: 'Entiendo que desbloquear el gestor de arranque e instalar LineageOS borra todas las aplicaciones y archivos de usuario de este teléfono de referencia; las imágenes verificadas de restauración de stock están en disco para una reversión automática.',
-    publicBetaHeading: 'Solo simulador — registro de beta pública (100 ejecuciones simuladas)',
-    publicBetaHonestyNotice: 'Solo arnés de simulación: no se ha ejecutado ninguna instalación beta en un teléfono físico real. La beta de producción sigue bloqueada tras las comprobaciones de hardware del Paso 2.',
     publicBetaRunButton: 'Ejecutar simulación de tasa de éxito beta de 100 instalaciones',
     publicBetaRunningButton: 'Ejecutando 100 simulaciones beta...',
     incidentPlaybookHeading: 'Respuesta a incidentes y triaje redactado (desactivado por defecto)',
@@ -1020,16 +1768,8 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     incidentBuildingButton: 'Generando informe de incidente...',
     incidentDownloadMarkdownButton: 'Descargar Markdown del manual de incidentes',
     incidentCopyMarkdownButton: 'Copiar Markdown del manual de incidentes',
-    betaPillLedgerStatus: 'Unidades beta reales con aceptación: 0 (Sim 100 listas)',
-    betaPillLocales: 'Idiomas de la interfaz: English + हिन्दी + Español',
-    betaPillPlaybook: 'Manual de incidentes: congelación S7 y P0 activa',
-    gaHeading: 'Solo simulador — suite de preparación GA y puerta de salida',
-    gaHonestyNotice: 'Solo arnés de simulación. Los lanzamientos de producción siguen bloqueados hasta completar las puertas de salida en hardware real, las claves de firma sin conexión del propietario y una revisión de seguridad externa independiente.',
     gaRunButton: 'Ejecutar suite de preparación GA del simulador',
     gaRunningButton: 'Ejecutando suite GA del simulador...',
-    gaPillRegistry: 'Formato del registro: esquema 1.0.0',
-    gaPillUpdater: 'Actualización automática: Ed25519 + SemVer monotónico',
-    gaPillGate: 'Estado de la puerta: hardware y claves pendientes',
     gaUpdaterHeading: 'Verificador sin conexión de actualización automática firmada y paquete del registro (claves fijadas)',
     gaUpdaterManifestLabel: 'JSON del manifiesto de actualización firmado (rompilot.update.v1) o JSON del paquete del registro',
     gaUpdaterKeyLabel: 'Clave Ed25519 de anulación de desarrollo opcional (64 caracteres hex; rechazada en versiones de lanzamiento)',
@@ -1106,9 +1846,9 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5ExpertPrivacyWarning: 'Advertencia de privacidad y acceso total (L1): una ROM personalizada no verificada tiene acceso completo a todo en este teléfono (fotos, mensajes, cuentas y claves). Procede en la vía experta SOLO con un gestor de arranque ya desbloqueado, la restauración de stock S4 verificada en disco y confirmación escrita.',
     platformToolsShowDetailsButton: 'Mostrar rutas y SHA-256',
     platformToolsHideDetailsButton: 'Ocultar rutas',
-    topbarPreAlphaBadge: 'v0.0.1 Vista previa',
+    topbarPreAlphaBadge: 'v{version} Vista previa',
     topbarProbeBadge: 'Sonda USB / Wi-Fi ADB y Fastboot de solo lectura',
-    topbarFlashDisabledBadge: 'Flasheo aún no implementado',
+    topbarFlashDisabledBadge: 'Escrituras deshabilitadas (seguro para Nightly)',
     topbarFlashTestBadge: 'Compilación de flasheo de prueba (test-flash)',
     workspaceNavLabel: 'Navegación del espacio de trabajo de RomPilot',
     wizardTitle: 'Comprobación guiada inicial',
@@ -1217,6 +1957,288 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
     step5UnlockMethodMotorola: 'Clave de desbloqueo OEM de Motorola',
     step5UnlockMethodXiaomi: 'Aprobación de la comunidad Xiaomi + Mi Unlock',
     fleetSuiteFourButton: 'Ejecutar suite completa de flota de 4 familias',
+    yesLabel: 'Sí',
+    noLabel: 'No',
+    unavailableLabel: 'No disponible',
+    naLabel: 'N/D',
+    cleanLabel: 'Limpio',
+    noneLabel: 'Ninguno',
+    platformToolsAcceptFirstError:
+      'Acepta primero los términos de la licencia del Android SDK de Google antes de descargar platform-tools.',
+    platformToolsRuntimeError:
+      'Descargar y verificar Google Platform-Tools requiere el entorno de ejecución de escritorio Tauri.',
+    platformToolsSimulatorLabel: 'Simulador:',
+    platformToolsSimulatorEnabled: 'Habilitado (dev-sim)',
+    platformToolsSimulatorDisabled: 'Fuera de compilación (seguro para lanzamiento)',
+    platformToolsWritesLabel: 'Escrituras al dispositivo:',
+    platformToolsUnprovisionedDetail:
+      'Las claves públicas de producción para el registro y las actualizaciones aguardan la ceremonia de claves sin conexión del propietario del repositorio (docs/security/key-ceremony.md + crates/signer). La verificación de paquetes del registro falla cerrada (UnknownDevice) hasta que se compilen las claves fijadas.',
+    platformToolsLicenseVerifiedLabel:
+      'Verificado bajo android-sdk-license (solo rutas absolutas canónicas)',
+    platformToolsAdbBinaryLabel: 'Binario adb',
+    platformToolsFastbootBinaryLabel: 'Binario fastboot',
+    platformToolsAdbShaLabel: 'SHA-256 de adb',
+    connectPreviewNotice:
+      'Vista previa sin conexión (fuera de Tauri): Tauri IPC no está disponible en un navegador independiente; no se escaneó ningún teléfono real.',
+    connectImportedReportNotice:
+      'Informe importado del dispositivo (rompilot.scout.v1): los campos de Android autoinformados se limpiaron de nuevo y se evaluaron en modo de fallo cerrado (hardware_verified es false; nunca habilita el flasheo).',
+    connectWaitingToolsNote:
+      'Esperando arriba a Google Platform-Tools para iniciar la consulta automática cada 2 segundos por USB y Wi-Fi.',
+    connectDiscoveryHint:
+      'Consultando automáticamente adb devices -l cada 2 segundos mientras está activo. Los teléfonos conectados por USB + Wi-Fi se fusionan automáticamente por número de serie (oculto), priorizando el cable USB.',
+    connectSimPollingNotice:
+      'Consulta del simulador Tauri (crates/sim): consultando SimTransport::default() cada 2 s sin hardware real.',
+    connectLivePollingNotice:
+      'Consulta ADB en vivo (cada 2 s): se consultaron adb devices -l local (USB + Wi-Fi) y adb mdns services.',
+    connectSelectedStatusLabel: 'Estado del dispositivo seleccionado:',
+    connectNoDevicesHint:
+      'Aún no se detectó nada. Conecta un cable de datos USB y toca Permitir, o empareja por Wi-Fi abajo. En Windows, instala el controlador USB del fabricante si es necesario.',
+    connectDeviceMeta: 'Modelo: {model} · Producto: {product}',
+    connectSelectedButton: 'Seleccionado',
+    connectSelectButton: 'Seleccionar',
+    connectNoMdnsHint: 'No hay servicios mDNS listados.',
+    connectFastbootProductLabel: 'Producto Fastboot (S2)',
+    connectFastbootUnlockedLabel: 'Desbloqueado',
+    connectFastbootSlotLabel: 'Ranura actual',
+    connectFastbootArbLabel: 'Anti-rollback (S6)',
+    connectFastbootSerialLabel: 'Serie USB redactado',
+    connectLinuxUdevTitle: 'Permiso USB de Linux requerido (no permissions)',
+    connectLinuxUdevSubtitle:
+      'Agrega reglas udev y membresía de plugdev, cierra sesión e inicia de nuevo, y luego reinicia ADB:',
+    connectGuideSummary: 'Guía de USB y estado de conexión',
+    connectGuideNothingLabel: 'No se detecta nada:',
+    connectGuideNothingBody:
+      'prueba otro cable de datos y otro puerto; en Windows, instala el controlador USB del fabricante (nunca se instala en silencio).',
+    connectGuideUnauthorizedLabel: 'unauthorized / authorizing:',
+    connectGuideUnauthorizedBody:
+      'desbloquea el teléfono y toca Permitir en el aviso de depuración USB.',
+    connectGuideNoPermsLabel: 'no permissions (Linux):',
+    connectGuideNoPermsBody:
+      'ejecuta sudo apt install -y android-sdk-platform-tools-common, sudo usermod -aG plugdev "$USER", vuelve a iniciar sesión y ejecuta adb kill-server && adb devices.',
+    connectGuideOfflineLabel: 'offline:',
+    connectGuideOfflineBody:
+      'vuelve a conectar el cable USB o desactiva y activa la depuración USB.',
+    connectGuideRecoveryLabel: 'recovery / sideload:',
+    connectGuideRecoveryBody:
+      'el modo se muestra solo como estado y nunca se escanea como Android iniciado.',
+    connectReportEmptyPrompt:
+      'Selecciona un dispositivo conectado arriba y haz clic en Escanear dispositivo seleccionado para inspeccionar el resumen redactado de compatibilidad y las exportaciones JSON / Markdown.',
+    connectSimScanNotice:
+      'Análisis del simulador Tauri (crates/sim): solo dispositivo simulado — hardware_verified es false.',
+    connectLiveScanNotice:
+      'Análisis ADB de hardware en vivo: se ejecutaron comandos estrictamente de solo lectura y se redactaron los números de serie.',
+    connectHardwareVerifiedPill: 'Hardware verificado: {value}',
+    connectReadOnlyVerifiedPill: 'Solo lectura verificada: {value}',
+    connectCommandsExecutedPill: 'Comandos ejecutados: {count}',
+    connectRedactedPill: 'Redactado: {value}',
+    connectVerdictLabel: 'Veredicto',
+    connectVerdictReasonLabel: 'Motivo del veredicto',
+    connectCodenameLabel: 'Codename',
+    connectModelLabel: 'Modelo',
+    connectSkuLabel: 'SKU',
+    connectAndroidPatchLabel: 'Android / Parche de seguridad',
+    connectBootloaderUnlockedLabel: 'Gestor de arranque desbloqueado',
+    connectBatterySlotsLabel: 'Batería / Ranuras A/B',
+    connectTargetRedactedLabel: 'Objetivo (redactado)',
+    connectPairingMethodLabel: 'Método de emparejamiento',
+    connectNextCtaPrefix: 'Siguiente: obtén compilaciones oficiales para',
+    connectNextCtaSuffix: 'o verifica un archivo ROM local sin conexión.',
+    connectDownloadJsonButton: 'Descargar JSON',
+    connectDownloadMarkdownButton: 'Descargar Markdown',
+    connectCopyMarkdownButton: 'Copiar Markdown',
+    connectShareSerialsPill: 'Números de serie e IMEI: redactados',
+    connectShareNetworkPill: 'IP de LAN y rutas locales: eliminadas',
+    connectShareKeysPill: 'Claves privadas: ninguna',
+    connectMarkdownPreviewTab: 'Vista previa Markdown',
+    connectJsonPreviewTab: 'Vista previa JSON',
+    connectUsbStep1:
+      'Abre Ajustes -> Información del teléfono (toca Número de compilación 7 veces) y activa Opciones de desarrollador -> Depuración USB.',
+    connectUsbStep2:
+      'Conecta el teléfono con un cable de datos USB (los cables solo de carga no exponen ADB).',
+    connectUsbStep3:
+      'Desbloquea el teléfono y toca Permitir en el aviso ¿Permitir depuración USB?. Si está conectado por USB y Wi-Fi, Scout fusiona las entradas duplicadas automáticamente y prioriza USB.',
+    connectScoutLimitFlashTitle:
+      'El descubrimiento por cable USB y Wi-Fi de solo lectura funciona hoy; el flasheo no:',
+    connectScoutLimitFlashBody:
+      'Los análisis ADB por cable USB o Wi-Fi y las sondas Fastboot USB de solo lectura funcionan hoy. Las escrituras al dispositivo están compiladas fuera de las compilaciones predeterminadas y Nightly (solo compilaciones de prueba --features test-flash; 0 teléfonos flasheados hasta ahora; solo USB por ADR D-010).',
+    connectScoutLimitReadOnlyTitle:
+      'Cero comandos de escritura, sin adb tcpip y números de serie redactados:',
+    connectScoutLimitReadOnlyBody:
+      'Scout solo ejecuta consultas -s de solo lectura permitidas, nunca cambia dispositivos a adb tcpip y elimina números de serie, IMEI, cuentas y direcciones MAC.',
+    connectSimulatorActiveNotice:
+      'Modo de desarrollador: el transporte del simulador (crates/sim) está activo.',
+    connectPairQrHelp:
+      'En Android: Opciones de desarrollador -> Depuración inalámbrica -> Emparejar dispositivo con código QR.',
+    connectPreviewQrNotice:
+      'Vista previa sin conexión (fuera de Tauri): se muestra QR de vista previa sin Tauri IPC.',
+    connectQrServiceLabel: 'Servicio:',
+    connectQrUriLabel: 'URI:',
+    connectPairCodeHelp:
+      'Opciones de desarrollador -> Depuración inalámbrica -> Emparejar dispositivo con código de emparejamiento.',
+    connectPairCodeSimSuffix:
+      'La plantilla del simulador usa {endpoint} y código {code}.',
+    connectPairingEndpointLabel: 'IP:puerto de emparejamiento',
+    connectPairingCodeInputLabel: 'Código de emparejamiento de 6 dígitos',
+    connectConnectEndpointLabel: 'IP:puerto de conexión (opcional)',
+    connectAutoMdnsPlaceholder: 'automático por mDNS',
+    connectSimPairingNotice:
+      'Emparejamiento del simulador Tauri (crates/sim): emparejado solo contra SimulatedPhone.',
+    connectLivePairingNotice:
+      'Emparejamiento ADB inalámbrico en vivo: emparejado y conectado por transporte Scout de solo lectura.',
+    connectPairedEndpointLabel: 'Extremo emparejado',
+    connectConnectedEndpointLabel: 'Extremo conectado',
+    connectNotConnectedYet: 'Aún no conectado',
+    connectRedactedTargetLabel: 'Objetivo redactado',
+    sourcesDevPublisherKeyLabel:
+      'Clave de editor de anulación de desarrollo opcional (64 caracteres hex; rechazada en versiones de lanzamiento)',
+    sourcesDownloadVerifyStep3Button: 'Descargar y verificar en el Paso 3',
+    sourcesCodenamePill: 'Codename: {codename}',
+    sourcesDiscoveredBuildsPill: 'Compilaciones encontradas: {count}',
+    sourcesUnavailableSourcesPill: 'Fuentes no disponibles: {count}',
+    sourcesUnavailableBadge: 'No disponible',
+    sourcesUnavailableReasonPrefix: 'Fuente no disponible (nunca se muestra como «sin ROM»):',
+    sourcesOfficialInstallerPill: 'Enlace del instalador oficial',
+    sourcesInstallerUrlLabel: 'URL del instalador:',
+    sourcesBuildsCountLabel: '{count} compilación(es)',
+    sourcesCachedSuffix: '· en caché',
+    sourcesZeroBuildsHint:
+      'El feed oficial respondió limpiamente con 0 compilaciones listadas para {codename}.',
+    sourcesAndroidBadge: 'Android {version}',
+    sourcesShaNotProvided: 'No provisto en el feed',
+    sourcesUseHashButton: 'Usar hash en Soltar y comprobar',
+    sourcesDownloadingHashingButton: 'Descargando y calculando hash...',
+    sourcesDownloadInspectButton: 'Descargar e inspeccionar',
+    sourcesAuxHeading: 'Imágenes complementarias de recuperación / arranque ({count})',
+    sourcesUseAuxHashButton: 'Usar hash auxiliar',
+    sourcesDownloadingFileButton: 'Descargando {filename}...',
+    dropCheckMalwareDisclaimer:
+      'Una comprobación de archivo puede mostrar que un archivo dice ser para tu teléfono y coincide con un hash publicado. No puede demostrar que una ROM desconocida esté libre de malware.',
+    dropCheckOfflineManualPill: 'Solo codename manual sin conexión',
+    dropCheckStagedShaLabel: 'SHA-256 preparado:',
+    dropCheckWarningsHeading: 'Advertencias',
+    dropCheckCompanionPillPrefix: 'Complemento:',
+    dropCheckGsiInspectionOnlyPill: 'Solo inspección — flasheo GSI deshabilitado (ADR 0016)',
+    step5BlockedGsiNotice:
+      'Las imágenes GSI son solo de inspección antes de las puertas de hardware M5 — flasheo deshabilitado según ADR 0016 / R4.',
+    oracleDescription:
+      'Verifica un paquete de registro sin conexión firmado con Ed25519 exclusivamente contra las claves públicas de producción fijadas y compiladas (invariantes S1, S2, S3, S11). Las claves sin fijar se rechazan en compilaciones de producción; las anulaciones de desarrollo nunca pueden devolver Supported.',
+    oracleDevKeyLabel: 'Clave de verificación de anulación de desarrollo (devuelve Unverified, nunca Supported)',
+    oracleSignatureErrorPrefix:
+      'La verificación de firma falló cerrada (sin degradación a sin firmar):',
+    oracleVerdictPill: 'Veredicto: {kind}',
+    oracleRegistrySignatureLabel: 'Firma del registro:',
+    oracleRegistryVerifiedLabel: 'Verificada',
+    oracleRegistryUnverifiedLabel: 'Sin verificar (fallo cerrado)',
+    oracleTrustTierLabel: 'Nivel de confianza:',
+    oracleTrustTierPinned: 'Clave de producción fijada',
+    oracleTrustTierUnpinned: 'Clave personalizada (sin fijar)',
+    oracleTierABadge: 'Nivel A — Atestado en hardware (guiado permitido)',
+    oracleTierBBadge:
+      'Nivel B — Experimental / sin atestar (solo veredicto según R4; solo compilación de prueba)',
+    oracleWhyLabel: 'Por qué:',
+    oraclePrerequisitesHeading: 'Prerrequisitos obligatorios ({count})',
+    oracleMatchedRecipeHeading: 'Receta verificada coincidente',
+    oracleCodenameLabel: 'Codename',
+    oracleModelsLabel: 'Modelos',
+    oracleSkusLabel: 'SKU',
+    oracleAnySkuLabel: 'Cualquiera',
+    oracleDeviceFamilyLabel: 'Familia del dispositivo',
+    oracleUnlockMethodLabel: 'Método de desbloqueo',
+    oracleUnlockPolicyLabel: 'Política de desbloqueo',
+    oracleTypedActionsLabel: 'Acciones tipadas (S11)',
+    oracleMatchedRomsHeading: 'ROMs de la receta verificada ({count})',
+    oracleRomMinArbLabel: 'ARB mín.: {arb}',
+    oracleRomNoArbLabel: 'ARB mín.: ninguno',
+    oracleEvidenceHeading: 'Evidencia del veredicto ({count})',
+    oracleNextStepsHeading: 'Siguientes pasos',
+    oracleSafetyNotesHeading: 'Garantías de seguridad',
+    oracleStep5R4TierBNotice:
+      'Regla R4 (Nivel B / sin atestar): este veredicto no atesta el flasheo en hardware real; las compilaciones predeterminadas y Nightly mantienen las escrituras deshabilitadas (el Paso 5 solo ejecuta precomprobación en seco o pruebas test-flash).',
+    oracleStep5R4TierANotice:
+      'Regla R4 (Nivel A atestado): atestación de hardware registrada; las compilaciones predeterminadas y Nightly siguen siendo de solo lectura hasta ejecutar el Paso 5 en una compilación autorizada.',
+    publicPageDescription:
+      'Genera una página de resumen en Markdown redactada por codename (06_STARTUP_PLAN.md) que muestra identidad, postura de desbloqueo de marca y avisos de confianza sin filtrar identificadores.',
+    vaultVerifyDescription:
+      'Lee y calcula el hash de un descriptor de archivo explícito y sin enlaces simbólicos en disco (sha2 auditado).',
+    familyPixelLabel: 'Google Pixel',
+    familyMotorolaLabel: 'Motorola',
+    familyOnePlusGlobalLabel: 'OnePlus Global',
+    familyXiaomiLabel: 'Xiaomi (Global)',
+    diagAutoUploadPill: 'auto_upload: {value}',
+    diagScrubbedPill: 'redactado: {value}',
+    incidentSeverityP0Option: 'P0 — Crítico / fallo de arranque / recuperación de stock',
+    incidentSeverityP1Option: 'P1 — Acción bloqueada / aborto de integridad',
+    incidentSeverityP2Option: 'P2 — UX no destructiva / aclaración de documentación',
+    incidentStateUnknownOption: 'Desconocido / no conectado',
+    incidentStateFastbootOption: 'Fastboot / gestor de arranque',
+    incidentStateRecoveryOption: 'Recovery',
+    incidentStateBootLoopOption: 'Bucle de arranque',
+    incidentStateBlackScreenOption: 'Pantalla negra',
+    incidentStateBootsProblemsOption: 'Arranca con problemas',
+    incidentStateUsbAdbOption: 'ADB en línea (USB)',
+    incidentSymptomPlaceholder: 'p. ej., El dispositivo se detuvo durante el paso verify_boot',
+    incidentFreezeRecommendedLabel: 'Congelación de receta recomendada: {value}',
+    incidentFreezeYesP0: 'Sí (P0)',
+    incidentOfflineOnlyLabel: 'offline_only: {value}',
+    localMetricsFilesCheckedLabel: 'Archivos comprobados (Estrella Polar)',
+    localMetricsTrustBreakdownLabel: 'Desglose de confianza',
+    localMetricsScansCodenamesLabel: 'Escaneos y codenames',
+    localMetricsScansSummary: '{scans} escaneo(s) en {codenames} codename(s)',
+    localMetricsPrivacyPostureLabel: 'Postura de privacidad',
+    step5StockRestoresPill: 'Restauraciones de stock: {done}/5',
+    step5GuidedInstallsPill: 'Instalaciones guiadas: {done}',
+    step5ExpertUnlockedPill: 'Experto L1: desbloqueado',
+    step5ExpertLockedPill: 'Experto L1: bloqueado (requiere 5 de stock + 1 guiada)',
+    step5ReadinessAriaLabel: 'Progreso de preparación del Paso 5',
+    step5ReadinessScan: '1. Escaneo: {value}',
+    step5ReadinessFastboot: '2. Fastboot: {value}',
+    step5ReadinessDropCheck: '3. Soltar y comprobar: {value}',
+    step5ReadinessPreflight: '4. Precomprobación de 8 puntos: {value}',
+    step5ReadinessStreak: '5. Puerta de racha: {done}/5 de stock',
+    step5StatusPending: 'Pendiente',
+    step5StatusProbed: 'Sondeado',
+    step5StatusPassed: 'Superado',
+    step5StatusRunDryRun: 'Ejecutar simulación',
+    step5ScannedProfileLabel: 'Perfil Android escaneado',
+    step5ScannedProfileNone: 'Ninguno (ejecuta el escaneo USB del Paso 1)',
+    step5FastbootProbeLabel: 'Sonda Fastboot USB',
+    step5FastbootProbeNone: 'Aún no sondeado',
+    step5DropCheckTrustLabel: 'Confianza de Soltar y comprobar del Paso 3',
+    step5DropCheckTrustNone: 'No hay ninguna ROM inspeccionada en esta sesión',
+    step5ExpectedCodenameLabel: 'Codename esperado',
+    step5ExpectedModelLabel: 'Modelo esperado',
+    step5ExpectedSkuLabel: 'SKU esperado (opcional)',
+    step5StockDirLabel: 'Directorio de restauración de stock verificado (S4, ruta absoluta)',
+    step5TargetSerialLabel: 'Serie USB del dispositivo objetivo (anulación opcional)',
+    step5RomDirLabel: 'Directorio de ROM (guiado L2/L3)',
+    step5RomPathLabel: 'Ruta del archivo local de ROM (L2/L3 o L1)',
+    step5RomProjectLabel: 'Proyecto de ROM',
+    step5RomVersionLabel: 'Versión de ROM',
+    step5MotorolaKeyLabel: 'Clave de desbloqueo Motorola de 20 caracteres (nunca se registra)',
+    step5AllowAdbRebootLabel: 'Permitir reinicio ADB controlado a bootloader / recovery',
+    step5UnlockConfirmedLabel:
+      'Confirmación física de desbloqueo en el dispositivo (volumen/encendido) reconocida',
+    step5ExpertSummary:
+      'Puerta de seguridad de la vía experta (L1 que encaja, origen desconocido) — bloqueada hasta 5/5 restauraciones de stock + 1 instalación guiada',
+    step5ExpertPartitionRules:
+      'La vía experta bloquea particiones críticas (bootloader, radio, modem, xbl, abl, tz, hyp, devcfg, persist, efs), exige un gestor de arranque ya desbloqueado además de stock S4 verificado en disco, y revierte a stock mediante Lifeline si falla el arranque.',
+    step5ExpertPhraseLabel: 'Escribe la frase exacta de confirmación:',
+    step5ExpertPartitionsLabel: 'Particiones no críticas opcionales (separadas por comas, S8 aplicado)',
+    step5AllChecksPassedPill: 'Todas las 8 comprobaciones superadas',
+    step5PreflightBlockedPill: 'Precomprobación bloqueada',
+    step5HostDiskFreePill: 'Espacio libre en disco anfitrión: {size}',
+    step5WakeLockPill: 'Bloqueo de suspensión: {mechanism}',
+    step5ZeroWritesPill: 'Cero escrituras ejecutadas: {value}',
+    step5NoPlannedCommandsHint:
+      'Aún no hay comandos de escritura planificados (verifica paquete firmado + coincidencia de identidad de stock/ROM).',
+    step5InterruptSafePill: 'Seguro ante interrupción',
+    step5NonInterruptSafePill: 'No seguro ante interrupción',
+    step5DeviceWritePill: 'Escritura en dispositivo',
+    step5OutcomeLabel: 'Resultado:',
+    step5RecoveredToStockNote: ' · Recuperación de stock verificada limpiamente',
+    step5UnlockGuidanceNote: ' · Sigue el aviso de desbloqueo del gestor de arranque en el dispositivo',
+    step5GuideAlignedNote:
+      'Alineado con docs/guides/v0.5-lifeline-recovery.md y docs/archive/next/05_REAL_FLASH.md para que una segunda persona pueda completar la recuperación usando solo esta guía.',
   },
 };
 

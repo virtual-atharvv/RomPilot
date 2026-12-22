@@ -11,7 +11,6 @@ import { t, type UiLocale } from '../i18n';
 import {
   buildManualTargetProfile,
   copyTextToClipboard,
-  DROP_CHECK_MALWARE_DISCLAIMER,
   formatBytesDisplay,
   hasTauriRuntime,
   toErrorMessage,
@@ -339,7 +338,7 @@ export function DropCheckScreen({
       </div>
 
       <p className="panel-hint">{t(locale, 'dropCheckSubtitle')}</p>
-      <p className="notice notice-preview">{DROP_CHECK_MALWARE_DISCLAIMER}</p>
+      <p className="notice notice-preview">{t(locale, 'dropCheckMalwareDisclaimer')}</p>
 
       {targetMode === 'scanned' && !scanResult && (
         <p className="notice notice-preview" style={{ marginTop: '0.65rem' }}>
@@ -570,221 +569,239 @@ export function DropCheckScreen({
           </p>
         )}
 
-        {result && (
-          <div style={{ marginTop: '0.95rem' }}>
-            <div className={trustLevelBannerClass(result.report.trust_level)}>
-              <div className="pills-row" style={{ marginTop: 0 }}>
-                <span className="pill">
-                  {result.report.may_flash_guided ? (
-                    <CheckCircleIcon size={12} />
-                  ) : (
-                    <AlertTriangleIcon size={12} />
-                  )}
-                  <span>{result.report.trust_label}</span>
-                </span>
-                <span className="pill">{result.report.artifact_kind}</span>
-                <span className="pill">{result.report.redacted_file_label}</span>
-                <span
-                  className={
-                    result.report.may_flash_guided
-                      ? 'pill pill-safe'
-                      : result.report.may_flash_expert_only
-                        ? 'pill pill-warn'
-                        : 'pill pill-danger'
-                  }
-                >
-                  {result.report.may_flash_guided
-                    ? t(locale, 'dropCheckGuidedAllowed')
-                    : result.report.may_flash_expert_only
-                      ? t(locale, 'dropCheckExpertOnly')
-                      : t(locale, 'dropCheckRefused')}
-                </span>
-                {usedOfflineTarget && (
-                  <span className="pill pill-warn">Offline Manual Codename Only</span>
-                )}
-              </div>
-
-              <h3 className="verdict-headline">{result.report.headline}</h3>
-              <div className="build-sha-row" style={{ marginTop: '0.4rem' }}>
-                <span>Staged SHA-256:</span>
-                <code className="hash-code">{result.report.staged_sha256}</code>
-                <span>· {formatBytesDisplay(result.report.staged_bytes)}</span>
-                <button
-                  type="button"
-                  className="secondary-button button-sm"
-                  onClick={() =>
-                    void copyTextToClipboard(
-                      result.report.staged_sha256,
-                      'Staged SHA-256',
-                      setCopyStatus,
-                    )
-                  }
-                >
-                  <CopyIcon size={12} />
-                  <span>{t(locale, 'copyLabel')}</span>
-                </button>
-              </div>
-            </div>
-
-            {result.report.expert_warning && (
-              <p className="notice notice-error" role="alert" style={{ marginTop: '0.7rem' }}>
-                {result.report.expert_warning}
-              </p>
-            )}
-
-            <dl className="scorecard-grid">
-              {rows.map((row) => (
-                <div className="scorecard-row" key={row.label}>
-                  <dt>
-                    {row.label} — {row.status}
-                  </dt>
-                  <dd>{row.detail}</dd>
-                </div>
-              ))}
-            </dl>
-
-            {result.report.warnings.length > 0 && (
-              <div className="subblock">
-                <h3>Warnings</h3>
-                <ul className="evidence-list">
-                  {result.report.warnings.map((w, idx) => (
-                    <li key={`${idx}-${w}`}>{w}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {companionError && (
-              <div className="coherency-banner coherency-blocked" role="alert">
-                <strong>{t(locale, 'dropCheckSetIncoherent')}</strong>
-                <p style={{ margin: '0.35rem 0 0' }}>{companionError}</p>
-              </div>
-            )}
-
-            {companionResult && (
-              <div
-                className={
-                  companionResult.report.trust_level === 'L0Refused'
-                    ? 'coherency-banner coherency-blocked'
-                    : 'coherency-banner coherency-pass'
-                }
-              >
-                <div className="pills-row" style={{ marginTop: 0 }}>
-                  <span className="pill">
-                    {companionResult.report.trust_level === 'L0Refused' ? (
-                      <AlertTriangleIcon size={12} />
-                    ) : (
-                      <CheckCircleIcon size={12} />
-                    )}
-                    <span>Companion: {companionResult.report.trust_label}</span>
-                  </span>
-                  <span className="pill">{companionResult.report.artifact_kind}</span>
-                  <span className="pill">{companionResult.report.redacted_file_label}</span>
-                </div>
-                <p style={{ margin: '0.4rem 0 0', fontWeight: 600 }}>
-                  {companionResult.report.trust_level === 'L0Refused'
+        {result &&
+          (() => {
+            const isGsiArtifact = result.report.artifact_kind === 'GsiZip';
+            const isCompanionGsi = companionResult?.report.artifact_kind === 'GsiZip';
+            const isCompanionBlocked =
+              Boolean(companionError) ||
+              companionResult?.report.trust_level === 'L0Refused' ||
+              isCompanionGsi;
+            const isPrimaryFlashable =
+              !isGsiArtifact &&
+              (result.report.may_flash_guided || result.report.may_flash_expert_only);
+            const canOpenStep5 = isPrimaryFlashable && !isCompanionBlocked;
+            const step5BlockNotice =
+              isGsiArtifact || isCompanionGsi
+                ? t(locale, 'step5BlockedGsiNotice')
+                : !result.report.may_flash_guided && !result.report.may_flash_expert_only
+                  ? t(locale, 'step5BlockedL0Notice')
+                  : isCompanionBlocked
                     ? t(locale, 'dropCheckSetIncoherent')
-                    : t(locale, 'dropCheckSetCoherent')}
-                </p>
-                <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem' }}>
-                  {companionResult.report.headline}
-                </p>
-                <p className="panel-hint" style={{ margin: '0.25rem 0 0' }}>
-                  {companionResult.report.device_row.label}: {companionResult.report.device_row.status}{' '}
-                  · {companionResult.report.firmware_row.label}:{' '}
-                  {companionResult.report.firmware_row.status} ·{' '}
-                  {companionResult.report.origin_row.label}:{' '}
-                  {companionResult.report.origin_row.status}
-                </p>
-              </div>
-            )}
+                    : undefined;
 
-            <div className="actions-row" style={{ marginTop: '0.85rem' }}>
-              <button
-                type="button"
-                className="secondary-button"
-                aria-expanded={showSharePreview}
-                onClick={() => setShowSharePreview((v) => !v)}
-              >
-                {showSharePreview
-                  ? t(locale, 'dropCheckHideShareButton')
-                  : t(locale, 'dropCheckShareButton')}
-              </button>
-              {showSharePreview && (
-                <>
+            return (
+              <div style={{ marginTop: '0.95rem' }}>
+                <div className={trustLevelBannerClass(result.report.trust_level)}>
+                  <div className="pills-row" style={{ marginTop: 0 }}>
+                    <span className="pill">
+                      {!isGsiArtifact && result.report.may_flash_guided ? (
+                        <CheckCircleIcon size={12} />
+                      ) : (
+                        <AlertTriangleIcon size={12} />
+                      )}
+                      <span>{result.report.trust_label}</span>
+                    </span>
+                    <span className="pill">{result.report.artifact_kind}</span>
+                    <span className="pill">{result.report.redacted_file_label}</span>
+                    <span
+                      className={
+                        isGsiArtifact
+                          ? 'pill pill-danger'
+                          : result.report.may_flash_guided
+                            ? 'pill pill-safe'
+                            : result.report.may_flash_expert_only
+                              ? 'pill pill-warn'
+                              : 'pill pill-danger'
+                      }
+                    >
+                      {isGsiArtifact
+                        ? t(locale, 'dropCheckGsiInspectionOnlyPill')
+                        : result.report.may_flash_guided
+                          ? t(locale, 'dropCheckGuidedAllowed')
+                          : result.report.may_flash_expert_only
+                            ? t(locale, 'dropCheckExpertOnly')
+                            : t(locale, 'dropCheckRefused')}
+                    </span>
+                    {usedOfflineTarget && (
+                      <span className="pill pill-warn">{t(locale, 'dropCheckOfflineManualPill')}</span>
+                    )}
+                  </div>
+
+                  <h3 className="verdict-headline">{result.report.headline}</h3>
+                  <div className="build-sha-row" style={{ marginTop: '0.4rem' }}>
+                    <span>{t(locale, 'dropCheckStagedShaLabel')}</span>
+                    <code className="hash-code">{result.report.staged_sha256}</code>
+                    <span>· {formatBytesDisplay(result.report.staged_bytes)}</span>
+                    <button
+                      type="button"
+                      className="secondary-button button-sm"
+                      onClick={() =>
+                        void copyTextToClipboard(
+                          result.report.staged_sha256,
+                          'Staged SHA-256',
+                          setCopyStatus,
+                        )
+                      }
+                    >
+                      <CopyIcon size={12} />
+                      <span>{t(locale, 'copyLabel')}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {isGsiArtifact ? (
+                  <p className="notice notice-error" role="alert" style={{ marginTop: '0.7rem' }}>
+                    {t(locale, 'step5BlockedGsiNotice')}
+                  </p>
+                ) : (
+                  result.report.expert_warning && (
+                    <p className="notice notice-error" role="alert" style={{ marginTop: '0.7rem' }}>
+                      {result.report.expert_warning}
+                    </p>
+                  )
+                )}
+
+                <dl className="scorecard-grid">
+                  {rows.map((row) => (
+                    <div className="scorecard-row" key={row.label}>
+                      <dt>
+                        {row.label} — {row.status}
+                      </dt>
+                      <dd>{row.detail}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                {result.report.warnings.length > 0 && (
+                  <div className="subblock">
+                    <h3>{t(locale, 'dropCheckWarningsHeading')}</h3>
+                    <ul className="evidence-list">
+                      {result.report.warnings.map((w, idx) => (
+                        <li key={`${idx}-${w}`}>{w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {companionError && (
+                  <div className="coherency-banner coherency-blocked" role="alert">
+                    <strong>{t(locale, 'dropCheckSetIncoherent')}</strong>
+                    <p style={{ margin: '0.35rem 0 0' }}>{companionError}</p>
+                  </div>
+                )}
+
+                {companionResult && (
+                  <div
+                    className={
+                      companionResult.report.trust_level === 'L0Refused' || isCompanionGsi
+                        ? 'coherency-banner coherency-blocked'
+                        : 'coherency-banner coherency-pass'
+                    }
+                  >
+                    <div className="pills-row" style={{ marginTop: 0 }}>
+                      <span className="pill">
+                        {companionResult.report.trust_level === 'L0Refused' || isCompanionGsi ? (
+                          <AlertTriangleIcon size={12} />
+                        ) : (
+                          <CheckCircleIcon size={12} />
+                        )}
+                        <span>
+                          {t(locale, 'dropCheckCompanionPillPrefix')}{' '}
+                          {companionResult.report.trust_label}
+                        </span>
+                      </span>
+                      <span className="pill">{companionResult.report.artifact_kind}</span>
+                      <span className="pill">{companionResult.report.redacted_file_label}</span>
+                    </div>
+                    <p style={{ margin: '0.4rem 0 0', fontWeight: 600 }}>
+                      {isCompanionGsi
+                        ? t(locale, 'step5BlockedGsiNotice')
+                        : companionResult.report.trust_level === 'L0Refused'
+                          ? t(locale, 'dropCheckSetIncoherent')
+                          : t(locale, 'dropCheckSetCoherent')}
+                    </p>
+                    <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem' }}>
+                      {companionResult.report.headline}
+                    </p>
+                    <p className="panel-hint" style={{ margin: '0.25rem 0 0' }}>
+                      {companionResult.report.device_row.label}:{' '}
+                      {companionResult.report.device_row.status} ·{' '}
+                      {companionResult.report.firmware_row.label}:{' '}
+                      {companionResult.report.firmware_row.status} ·{' '}
+                      {companionResult.report.origin_row.label}:{' '}
+                      {companionResult.report.origin_row.status}
+                    </p>
+                  </div>
+                )}
+
+                <div className="actions-row" style={{ marginTop: '0.85rem' }}>
                   <button
                     type="button"
                     className="secondary-button"
-                    onClick={() =>
-                      void copyTextToClipboard(
-                        result.share_markdown_export,
-                        'Redacted Drop Check Report',
-                        setCopyStatus,
-                      )
-                    }
+                    aria-expanded={showSharePreview}
+                    onClick={() => setShowSharePreview((v) => !v)}
                   >
-                    <CopyIcon size={13} />
-                    <span>{t(locale, 'shareRedactedCopyButton')}</span>
+                    {showSharePreview
+                      ? t(locale, 'dropCheckHideShareButton')
+                      : t(locale, 'dropCheckShareButton')}
                   </button>
-                  <button
-                    type="button"
-                    className="primary-button"
-                    onClick={handleDownloadShareReport}
-                  >
-                    {t(locale, 'shareRedactedDownloadButton')}
-                  </button>
-                </>
-              )}
-              {copyStatus && <span className="pill">{copyStatus}</span>}
-              {onOpenStep5 && (
-                <button
-                  type="button"
-                  className={
-                    (result.report.may_flash_guided || result.report.may_flash_expert_only) &&
-                    !companionError &&
-                    companionResult?.report.trust_level !== 'L0Refused'
-                      ? 'primary-button'
-                      : 'secondary-button'
-                  }
-                  disabled={
-                    (!result.report.may_flash_guided && !result.report.may_flash_expert_only) ||
-                    Boolean(companionError) ||
-                    companionResult?.report.trust_level === 'L0Refused'
-                  }
-                  title={
-                    !result.report.may_flash_guided && !result.report.may_flash_expert_only
-                      ? t(locale, 'step5BlockedL0Notice')
-                      : companionError || companionResult?.report.trust_level === 'L0Refused'
-                        ? t(locale, 'dropCheckSetIncoherent')
-                        : undefined
-                  }
-                  onClick={onOpenStep5}
-                >
-                  {t(locale, 'step5OpenPreflightCta')}
-                </button>
-              )}
-            </div>
-            {(!result.report.may_flash_guided && !result.report.may_flash_expert_only) ||
-            Boolean(companionError) ||
-            companionResult?.report.trust_level === 'L0Refused' ? (
-              <p className="notice notice-error" style={{ marginTop: '0.6rem' }}>
-                {!result.report.may_flash_guided && !result.report.may_flash_expert_only
-                  ? t(locale, 'step5BlockedL0Notice')
-                  : t(locale, 'dropCheckSetIncoherent')}
-              </p>
-            ) : null}
+                  {showSharePreview && (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() =>
+                          void copyTextToClipboard(
+                            result.share_markdown_export,
+                            'Redacted Drop Check Report',
+                            setCopyStatus,
+                          )
+                        }
+                      >
+                        <CopyIcon size={13} />
+                        <span>{t(locale, 'shareRedactedCopyButton')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={handleDownloadShareReport}
+                      >
+                        {t(locale, 'shareRedactedDownloadButton')}
+                      </button>
+                    </>
+                  )}
+                  {copyStatus && <span className="pill">{copyStatus}</span>}
+                  {onOpenStep5 && (
+                    <button
+                      type="button"
+                      className={canOpenStep5 ? 'primary-button' : 'secondary-button'}
+                      disabled={!canOpenStep5}
+                      title={step5BlockNotice}
+                      onClick={onOpenStep5}
+                    >
+                      {t(locale, 'step5OpenPreflightCta')}
+                    </button>
+                  )}
+                </div>
+                {step5BlockNotice && (
+                  <p className="notice notice-error" style={{ marginTop: '0.6rem' }}>
+                    {step5BlockNotice}
+                  </p>
+                )}
 
-            {showSharePreview && (
-              <pre
-                aria-label="Shareable Redacted Drop Check Preview"
-                className="export-preview"
-                style={{ marginTop: '0.65rem' }}
-              >
-                {result.share_markdown_export}
-              </pre>
-            )}
-          </div>
-        )}
+                {showSharePreview && (
+                  <pre
+                    aria-label="Shareable Redacted Drop Check Preview"
+                    className="export-preview"
+                    style={{ marginTop: '0.65rem' }}
+                  >
+                    {result.share_markdown_export}
+                  </pre>
+                )}
+              </div>
+            );
+          })()}
       </div>
     </section>
   );

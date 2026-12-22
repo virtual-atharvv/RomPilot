@@ -196,3 +196,128 @@ fn getprop_fixtures_parse_scrub_secrets_and_fail_closed() {
         }
     }
 }
+
+#[test]
+fn synthetic_samsung_and_realme_redaction_fixtures_verify_cleanly() {
+    let scout_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scout-reports");
+    let getprop_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/getprop");
+
+    // 1. Synthetic Samsung SM-T225 / gta7lite Android 14 seed (hardware_verified: false per R6)
+    let samsung_path = scout_dir.join("synthetic-samsung-gta7lite.json");
+    let samsung_raw = std::fs::read_to_string(&samsung_path)
+        .unwrap_or_else(|err| panic!("cannot read {}: {err}", samsung_path.display()));
+    let samsung: probe::ScoutReport = serde_json::from_str(&samsung_raw).unwrap_or_else(|err| {
+        panic!(
+            "{} must parse as ScoutReport: {err}",
+            samsung_path.display()
+        )
+    });
+    assert_eq!(samsung.schema_version, probe::report::SCOUT_SCHEMA_VERSION);
+    assert!(!samsung.hardware_verified);
+    assert!(samsung.read_only_verified);
+    assert!(samsung.redacted);
+    assert_eq!(samsung.target_display, "[REDACTED]");
+    assert_eq!(samsung.profile.codename, "gta7lite");
+    assert_eq!(samsung.profile.model, "SM-T225");
+    assert_eq!(samsung.profile.sku, None);
+    assert_eq!(samsung.profile.android_version.as_deref(), Some("14"));
+    assert_eq!(
+        samsung.profile.security_patch.as_deref(),
+        Some("2025-05-01")
+    );
+    assert_eq!(samsung.profile.bootloader_unlocked, Some(true));
+    assert_eq!(samsung.profile.battery_percent, Some(95));
+    assert_eq!(samsung.profile.ab_slots, None);
+    assert_eq!(samsung.profile.transport_mode, probe::TransportMode::UsbAdb);
+    assert_eq!(
+        samsung
+            .profile
+            .properties
+            .get("ro.product.brand")
+            .map(String::as_str),
+        Some("samsung")
+    );
+    assert_eq!(
+        samsung
+            .profile
+            .properties
+            .get("ro.serialno")
+            .map(String::as_str),
+        Some("[REDACTED]")
+    );
+    assert_eq!(
+        samsung
+            .profile
+            .properties
+            .get("ro.boot.serialno")
+            .map(String::as_str),
+        Some("[REDACTED]")
+    );
+    assert_eq!(
+        samsung.to_pretty_json().expect("pretty json"),
+        samsung_raw.replace("\r\n", "\n")
+    );
+
+    // 2. Synthetic realme RMX5030 getprop redaction seed (inside fixtures/getprop/)
+    let rmx_path = getprop_dir.join("valid-synthetic-realme-redaction.txt");
+    let rmx_raw = std::fs::read_to_string(&rmx_path)
+        .unwrap_or_else(|err| panic!("cannot read {}: {err}", rmx_path.display()));
+    let rmx_probe = probe::parse_getprop_dump_to_probe_report(&rmx_raw)
+        .unwrap_or_else(|err| panic!("{} must parse cleanly: {err}", rmx_path.display()));
+    assert_eq!(rmx_probe.profile.codename, "RMX5030");
+    assert_eq!(rmx_probe.profile.model, "realme NARZO 70 Turbo");
+    assert_eq!(rmx_probe.profile.android_version.as_deref(), Some("16"));
+    assert_eq!(
+        rmx_probe.profile.security_patch.as_deref(),
+        Some("2026-11-05")
+    );
+    assert_eq!(rmx_probe.profile.bootloader_unlocked, None);
+    assert_eq!(rmx_probe.profile.ab_slots, None);
+    assert_eq!(rmx_probe.profile.battery_percent, None);
+    assert!(rmx_probe.redacted);
+    assert!(!rmx_probe.profile.properties.contains_key("ril.imei"));
+    assert!(!rmx_probe
+        .profile
+        .properties
+        .contains_key("ro.boot.wifi.mac"));
+    assert_eq!(
+        rmx_probe
+            .profile
+            .properties
+            .get("ro.serialno")
+            .map(String::as_str),
+        Some("[REDACTED]")
+    );
+    assert_eq!(
+        rmx_probe
+            .profile
+            .properties
+            .get("ro.build.fingerprint")
+            .map(String::as_str),
+        Some("realme/RMX5030/[REDACTED]:16/user")
+    );
+    assert_eq!(
+        rmx_probe
+            .profile
+            .properties
+            .get("ro.product.manufacturer")
+            .map(String::as_str),
+        Some("realme")
+    );
+
+    let rmx_scout = probe::ScoutReport::new(
+        rmx_probe,
+        false,
+        true,
+        1,
+        None,
+        "synthetic offline getprop fixture",
+        "NeedsPrerequisite",
+        "Synthetic test: realme In-Depth Test policy check.",
+        Vec::new(),
+    );
+    let rmx_json = rmx_scout.to_pretty_json().expect("rmx scout json");
+    assert!(!contains_mac_shape(&rmx_json));
+    assert!(!contains_imei_shape(&rmx_json));
+    assert!(!rmx_json.contains("SYNTHETIC_RMX_SERIAL"));
+}

@@ -6,8 +6,8 @@
 </picture>
 
 ![Status: preview](https://img.shields.io/badge/status-preview-8E2F3C?style=flat-square&labelColor=100E14)
-![Planned platforms](https://img.shields.io/badge/planned-Windows%20%7C%20Linux%20%7C%20macOS-C49B52?style=flat-square&labelColor=100E14)
-![Planned stack](https://img.shields.io/badge/stack-Tauri%202%20%2B%20Rust-4A8C7B?style=flat-square&labelColor=100E14)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-C49B52?style=flat-square&labelColor=100E14)
+![Stack](https://img.shields.io/badge/stack-Tauri%202%20%2B%20Rust-4A8C7B?style=flat-square&labelColor=100E14)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-4A8C7B?style=flat-square&labelColor=100E14)](CONTRIBUTING.md)
 
 [![Stars](https://img.shields.io/github/stars/virtual-atharvv/RomPilot?style=flat-square&labelColor=100E14&color=C49B52)](https://github.com/virtual-atharvv/RomPilot/stargazers)
@@ -15,10 +15,6 @@
 [![Pull requests](https://img.shields.io/github/issues-pr/virtual-atharvv/RomPilot?style=flat-square&labelColor=100E14&color=4A8C7B)](https://github.com/virtual-atharvv/RomPilot/pulls)
 [![Last commit](https://img.shields.io/github/last-commit/virtual-atharvv/RomPilot?style=flat-square&labelColor=100E14&color=C49B52)](https://github.com/virtual-atharvv/RomPilot/commits)
 [![Release](https://img.shields.io/github/v/release/virtual-atharvv/RomPilot?include_prereleases&style=flat-square&labelColor=100E14&color=4A8C7B)](https://github.com/virtual-atharvv/RomPilot/releases)
-
-<!-- Enable after v0.0. Until then the workflow passes without building anything.
-[![Build](https://github.com/virtual-atharvv/RomPilot/actions/workflows/build.yml/badge.svg)](https://github.com/virtual-atharvv/RomPilot/actions/workflows/build.yml)
--->
 
 [How it works](#how-it-will-work) | [Will my phone work?](#will-my-phone-work) | [Safety](#safety-promises) | [Roadmap](#roadmap) | [Contribute](CONTRIBUTING.md)
 
@@ -101,9 +97,9 @@ Unlockability is decided by the phone maker, model, region and carrier, and **ev
 | Samsung (One UI 8 and later) | No | Option removed, according to press reports |
 | Huawei, Honor, ASUS, vivo, iQOO | No | No public unlock programme |
 
-An unlockable phone still needs a maintained ROM. This table describes the market, **not** RomPilot's production-trusted devices: none are signed yet (`registry/recipes/` holds `8` unsigned `experimental: true` drafts — `bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade` — plus `5` brand unlock-policy records in `registry/brands/` awaiting the owner's offline key ceremony and hardware attestation).
+An unlockable phone still needs a maintained ROM. This table describes the market, **not** RomPilot's production-trusted devices: none are signed yet (`registry/recipes/` holds `8` unsigned `experimental: true` drafts — `bluejay`, `dubai`, `kebab`, `cupid`, `panther`, `shiba`, `lynx`, `lemonade` — plus `6` brand unlock-policy records in `registry/brands/` awaiting the owner's offline key ceremony and hardware attestation).
 
-**Download & builds:** Check [GitHub Releases](https://github.com/virtual-atharvv/RomPilot/releases) and the unsigned [`nightly` pre-release](https://github.com/virtual-atharvv/RomPilot/releases/tag/nightly) (both default/`Nightly` desktop builds compile with `real_flash_enabled: false` and attach **CanIFlash** [`apps/android-scout`](apps/android-scout/README.md); [`test-flash`](.github/workflows/test-flash-build.yml) test builds are strictly manual prereleases). See [`docs/guides/user-guide-en.md`](docs/guides/user-guide-en.md), [`docs/guides/user-guide-hi.md`](docs/guides/user-guide-hi.md) and [`docs/guides/user-guide-es.md`](docs/guides/user-guide-es.md).
+**Download & builds:** Check [GitHub Releases](https://github.com/virtual-atharvv/RomPilot/releases) and the unsigned [`nightly` pre-release](https://github.com/virtual-atharvv/RomPilot/releases/tag/nightly) (both default/`Nightly` desktop builds compile with `real_flash_enabled: false`; Nightly and Release workflows already build and attach the **CanIFlash** [`apps/android-scout`](apps/android-scout/README.md) APK per [`roadmap.md`](roadmap.md#6-release-plan) — published as debug-signed `RomPilot-*-android-scout-debug.apk` on Release drafts until owner keystore `O9` is provisioned; [`test-flash`](.github/workflows/test-flash-build.yml) test builds are strictly manual prereleases). See [`docs/guides/user-guide-en.md`](docs/guides/user-guide-en.md), [`docs/guides/user-guide-hi.md`](docs/guides/user-guide-hi.md) and [`docs/guides/user-guide-es.md`](docs/guides/user-guide-es.md).
 
 ## Safety promises
 
@@ -126,7 +122,7 @@ The full set (S1 to S12) is in [`roadmap.md`](roadmap.md#2-safety-invariants-nev
 | Version / Step | Name | Delivers | Actual Verified State (`0` Real Phones Flashed) |
 |---|---|---|---|
 | v0.0 | Bedrock | Workspace, CI, simulator | Merged (`PR #1`..`PR #66`); `.github/rulesets/protect-main.json` ready for owner import (`Protect main` ruleset `29472145` pending `PR gate` + `CodeQL` + 1 review) |
-| v0.1 + Step 2A/2 | Scout & Wired USB | Licensed collapsible `platform-tools`, USB cable (`UsbAdb`) & Wi-Fi ADB discovery, fastboot read-only probe, shareable redacted report, `CanIFlash` JSON/Markdown share import, offline `adb shell getprop` redactor, `8` unsigned draft recipes (`bluejay`, `dubai`, `kebab`, `cupid`, `panther` (crDroid), `shiba` (/e/OS), `lynx`, `lemonade`), & `5` brand unlock policies (`registry/brands/`) | Software + simulator verified (`main`); `2/10` physical read-only scans complete (`RMX5030` Android 16 & `SM-T225`/`gta7lite` Android 14 on Linux); `8/10` devices, `< Android 11` USB, dual USB+Wi-Fi, reference phone, offline signing, & Windows check open |
+| v0.1 + Step 2A/2 | Scout & Wired USB | Licensed collapsible `platform-tools`, USB cable (`UsbAdb`) & Wi-Fi ADB discovery, fastboot read-only probe, shareable redacted report, `CanIFlash` JSON/Markdown share import, offline `adb shell getprop` redactor, `8` unsigned draft recipes (`bluejay`, `dubai`, `kebab`, `cupid`, `panther` (crDroid), `shiba` (/e/OS), `lynx`, `lemonade`), & `6` brand unlock policies (`registry/brands/`) | Software + simulator verified (`main`); `2/10` physical read-only scans complete (`RMX5030` Android 16 & `SM-T225`/`gta7lite` Android 14 on Linux); `8/10` devices, `< Android 11` USB, dual USB+Wi-Fi, reference phone, offline signing, & Windows check open |
 | Step 3 + Step 4 | Drop & Check + ROM Sources | `crates/inspect` (`L3`/`L2`/`L1`/`L0`, `D-011`), whole-set ROM + companion Add-on/Recovery coherency gate, LineageOS (with primary & companion `.img` prefill)/crDroid/`/e/OS`/Pixel links, Telegram Path A CTA & signed Path B `rompilot.json` verifier (`Signed by <publisher> — NOT vouched safe`), publisher onboarding docs, & isolated CLI [`crates/signer`](crates/signer/Cargo.toml) | Pure parser + corpus/fuzz + live LineageOS API v2 check + trilingual (EN/HI/ES) WAI-ARIA desktop UI + isolated signer CLI + [`docs/publishers/README.md`](docs/publishers/README.md) + GSI Treble detection (Expert-only cap) merged; consenting Path B maintainer key onboarding open |
 | Step 5 (test-flash) | Guided First Flash & Lifeline Gate | 8-item preflight, host disk/wake guards (`systemd-inhibit`/`caffeinate`), `DryRunRecordingTransport` zero-write preview, `Step5ProgressLedger` (`5/5` stock streak), `execute_expert_lane_install` (`L1`, plain full-access warning, S8 exclusion, Lifeline fallback), trilingual Second-Person Recovery Guide, & opt-in `--features test-flash` UI/IPC | Software + mocked-transport / Vitest suites merged on `main` (`Nightly`/default builds compile out write IPC); **0/5 physical stock restores and 0/20 physical installs verified** pending Step 2 hardware & owner gates |
 | Step 6 (Growth/Metrics) | Public Codename Pages & Local Counters | Redacted per-codename Public Device Readiness Page (`crates/probe::report`), strict offline non-uploading `LocalCheckMetrics` (`crates/probe::metrics`, resettable in UI), [`docs/validation/`](docs/validation/interview-script.md) interview/tracker/outreach kit, and cross-tab workflow handoffs | Software + redaction unit tests + Vitest UI + validation kit merged on `main`; **real-user interviews ([`06_STARTUP_PLAN.md`](docs/archive/next/06_STARTUP_PLAN.md)), 30-file hand-checks, weekly usage tracking, and Path B maintainer sign-ups open** |
@@ -158,7 +154,7 @@ This is the current 11-crate workspace layout (`crates/sim` is gated out of rele
 
 ## Getting involved
 
-Code, device testing, documentation and Hindi translation all help. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Code, device testing, documentation, and English / Hindi (`हिन्दी`) / Spanish (`ES`) translations all help. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 | File | Purpose |
 |---|---|
@@ -210,6 +206,12 @@ Some banking, payment and streaming apps may refuse to run on an unlocked phone.
 <summary><b>Can it remove a Google account lock (FRP)?</b></summary>
 
 No, and requests for it will be closed.
+</details>
+
+<details>
+<summary><b>What platforms and languages are supported?</b></summary>
+
+Desktop builds target <b>Windows, Linux, and macOS</b> (Tauri 2 + Rust), with the offline read-only <b>CanIFlash</b> companion APK on Android. The desktop UI, Android Scout summaries, and user guides are available in <b>English (EN)</b>, <b>Hindi (हिन्दी / HI)</b>, and <b>Spanish (Español / ES)</b>. No production release is signed or hardware-attested yet (Tier A in the support matrix remains empty until physical testing and owner key/signing gates complete).
 </details>
 
 <details>

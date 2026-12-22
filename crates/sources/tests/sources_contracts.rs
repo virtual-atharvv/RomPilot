@@ -447,6 +447,144 @@ fn telegram_path_b_json_fails_closed_against_production_policy() {
 }
 
 #[test]
+fn telegram_path_b_rejects_unpinned_custom_key_without_dev_override_and_conflicting_pinned_key() {
+    use registry::{EphemeralSigningKey, PinnedVerifyingKey};
+    use sources::PublisherPayload;
+
+    let pinned_signer = EphemeralSigningKey::from_seed([0x91; 32]);
+    let other_signer = EphemeralSigningKey::from_seed([0x92; 32]);
+    let pinned_hex = pinned_signer.verifying_key().to_hex();
+    let other_hex = other_signer.verifying_key().to_hex();
+
+    let payload = PublisherPayload {
+        codename: "bluejay".to_string(),
+        project: "LineageOS-Maintainer".to_string(),
+        version: "24.0-unofficial".to_string(),
+        android: Some("17".to_string()),
+        download_url: "https://download.lineageos.org/full/bluejay/rom.zip".to_string(),
+        sha256: "d".repeat(64),
+        bytes: 1_200_000_000,
+        published_at: "2026-12-15T12:00:00Z".to_string(),
+        maintainer_claim: None,
+    };
+
+    let payload_json = serde_json::to_string(&payload).expect("serialize payload");
+
+    let mut pinned_manifest = SignedPublisherManifest {
+        schema_version: sources::PUBLISHER_MANIFEST_SCHEMA_VERSION.to_string(),
+        key_id: "pinned-k1".to_string(),
+        publisher_id: "maintainer-alice".to_string(),
+        channel_handle: "@alice_builds".to_string(),
+        manifest_version: 1,
+        issued_at: "2026-12-15T12:00:00Z".to_string(),
+        expires_at: "2026-12-30T12:00:00Z".to_string(),
+        payload_json: payload_json.clone(),
+        signature_hex: String::new(),
+    };
+    pinned_manifest.signature_hex = pinned_signer.sign_hex(&pinned_manifest.signing_payload());
+
+    let mut unpinned_manifest = SignedPublisherManifest {
+        schema_version: sources::PUBLISHER_MANIFEST_SCHEMA_VERSION.to_string(),
+        key_id: "unpinned-k1".to_string(),
+        publisher_id: "maintainer-bob".to_string(),
+        channel_handle: "@bob_builds".to_string(),
+        manifest_version: 1,
+        issued_at: "2026-12-15T12:00:00Z".to_string(),
+        expires_at: "2026-12-30T12:00:00Z".to_string(),
+        payload_json,
+        signature_hex: String::new(),
+    };
+    unpinned_manifest.signature_hex = other_signer.sign_hex(&unpinned_manifest.signing_payload());
+
+    let policy = PublisherTrustPolicy {
+        pinned_keys: vec![PinnedVerifyingKey {
+            key_id: "pinned-k1".to_string(),
+            verifying_key_hex: pinned_hex,
+        }],
+        publisher_bindings: Vec::new(),
+        revoked_key_ids: Default::default(),
+        current_utc: Some("2026-12-16T00:00:00Z".to_string()),
+        allow_unpinned_custom_key: true,
+        allowed_download_hosts: DEFAULT_SOURCE_DOWNLOAD_HOSTS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+        allowed_download_host_suffixes: DEFAULT_SOURCE_DOWNLOAD_SUFFIXES
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+    };
+
+    // Conflicting supplied key must fail even when key_id is pinned.
+    assert!(matches!(
+        pinned_manifest.verify_with_policy(Some(&other_hex), &policy, Some("bluejay")),
+        Err(SourceError::UntrustedPublisherKey(ref kid)) if kid == "pinned-k1"
+    ));
+
+    // Unpinned key with allow_unpinned_custom_key=true must STILL fail unless `dev-key-override` is enabled.
+    let unpinned_res =
+        unpinned_manifest.verify_with_policy(Some(&other_hex), &policy, Some("bluejay"));
+    #[cfg(not(feature = "dev-key-override"))]
+    assert!(matches!(
+        unpinned_res,
+        Err(SourceError::UntrustedPublisherKey(ref kid)) if kid == "unpinned-k1"
+    ));
+    #[cfg(feature = "dev-key-override")]
+    assert!(matches!(
+        unpinned_res,
+        Ok(verified) if verified.trust_tier == registry::TrustTier::CustomKeyUnpinned
+    ));
+}
+
+#[test]
+fn crdroid_discovers_branch_17_0_and_maps_sdk_37_to_android_17() {
+    let crdroid_17_json = r#"{
+      "response": [
+        {
+          "oem": "Google",
+          "device": "Pixel 6a",
+          "filename": "crDroidAndroid-17.0-20261220-bluejay-v13.0.zip",
+          "download": "https://sourceforge.net/projects/crdroid/files/bluejay/13.x/crDroidAndroid-17.0-20261220-bluejay-v13.0.zip/download",
+          "timestamp": 1797724800,
+          "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "size": 1700000000,
+          "version": "13.0",
+          "os_sdk_level": 37,
+          "buildtype": "Official"
+        },
+        {
+          "oem": "Google",
+          "device": "Pixel 6a",
+          "filename": "crDroidAndroid-17.0-20261219-bluejay-v13.0.zip",
+          "download": "https://sourceforge.net/projects/crdroid/files/bluejay/13.x/crDroidAndroid-17.0-20261219-bluejay-v13.0.zip/download",
+          "timestamp": 1797638400,
+          "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "size": 1700000000,
+          "version": "13.0",
+          "buildtype": "Official"
+        }
+      ]
+    }"#;
+
+    let mut map = BTreeMap::new();
+    map.insert(
+        "https://raw.githubusercontent.com/crdroidandroid/android_vendor_crDroidOTA/17.0/bluejay.json"
+            .to_string(),
+        ok_json(crdroid_17_json),
+    );
+    let client = MockHttpClient::new(map);
+    let mut cache = MetadataCache::new(900);
+    let res = search_crdroid("bluejay", &client, &mut cache, 1_800_000_000);
+    let ConnectorResult::Available { builds, .. } = res else {
+        panic!("expected Available for crDroid 17.0");
+    };
+    assert_eq!(builds.len(), 2);
+    assert_eq!(builds[0].android.as_deref(), Some("17"));
+    assert_eq!(builds[1].android.as_deref(), Some("17"));
+    assert!(builds[0].provenance_note.contains("branch 17.0"));
+}
+
+#[test]
 #[ignore = "Requires live network connectivity to download.lineageos.org"]
 fn live_lineageos_reference_bluejay_api_matches_real_schema() {
     let client = ReqwestSourceHttpClient::new().expect("client builds");

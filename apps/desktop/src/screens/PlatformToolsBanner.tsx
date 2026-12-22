@@ -73,13 +73,11 @@ export function PlatformToolsBanner({
   async function handleInstallPlatformTools() {
     setError(null);
     if (!licenseAccepted) {
-      setError('Accept Google’s Android SDK License terms first before downloading platform-tools.');
+      setError(t(locale, 'platformToolsAcceptFirstError'));
       return;
     }
     if (!hasTauriRuntime()) {
-      setError(
-        'Downloading and verifying Google platform-tools requires the Tauri desktop runtime.',
-      );
+      setError(t(locale, 'platformToolsRuntimeError'));
       return;
     }
     setIsInstalling(true);
@@ -124,14 +122,16 @@ export function PlatformToolsBanner({
               : t(locale, 'platformToolsKeysUnprovisioned')}
           </span>
           <span className={runtimeInfo.dev_sim_enabled ? 'pill pill-warn' : 'pill pill-safe'}>
-            Simulator:{' '}
-            {runtimeInfo.dev_sim_enabled ? 'Enabled (dev-sim)' : 'Compiled Out (Release Safe)'}
+            {t(locale, 'platformToolsSimulatorLabel')}{' '}
+            {runtimeInfo.dev_sim_enabled
+              ? t(locale, 'platformToolsSimulatorEnabled')
+              : t(locale, 'platformToolsSimulatorDisabled')}
           </span>
           <span className={runtimeInfo.real_flash_enabled ? 'pill pill-warn' : 'pill pill-safe'}>
-            Device Writes:{' '}
+            {t(locale, 'platformToolsWritesLabel')}{' '}
             {runtimeInfo.real_flash_enabled
               ? t(locale, 'platformToolsTestFlashBadge')
-              : 'Writes Disabled (Nightly Safe)'}
+              : t(locale, 'topbarFlashDisabledBadge')}
           </span>
         </div>
       </div>
@@ -142,10 +142,7 @@ export function PlatformToolsBanner({
             {t(locale, 'platformToolsUnprovisionedSummary')}
           </summary>
           <p className="panel-hint" style={{ marginBottom: 0, marginTop: '0.45rem' }}>
-            Production registry &amp; release update public keys await the repository owner&rsquo;s
-            offline key ceremony (<code>docs/security/key-ceremony.md</code> +{' '}
-            <code>crates/signer</code>). Registry bundle verification fails closed (
-            <code>UnknownDevice</code>) until pinned public keys are compiled in.
+            {t(locale, 'platformToolsUnprovisionedDetail')}
           </p>
         </details>
       )}
@@ -155,9 +152,7 @@ export function PlatformToolsBanner({
           <div className="actions-row" style={{ justifyContent: 'space-between', marginTop: 0 }}>
             <span className="pill pill-safe">
               <CheckCircleIcon size={13} />
-              <span>
-                Verified under <code>android-sdk-license</code> (canonical absolute paths only)
-              </span>
+              <span>{t(locale, 'platformToolsLicenseVerifiedLabel')}</span>
             </span>
             <div className="actions-row" style={{ marginTop: 0 }}>
               <button
@@ -183,22 +178,24 @@ export function PlatformToolsBanner({
           {showToolDetails && (
             <dl className="scan-grid" style={{ marginTop: '0.65rem' }}>
               <div className="scan-field">
-                <dt>adb Binary</dt>
+                <dt>{t(locale, 'platformToolsAdbBinaryLabel')}</dt>
                 <dd>
-                  <code>{status.adb_path ?? 'Unavailable'}</code>
+                  <code>{status.adb_path ?? t(locale, 'unavailableLabel')}</code>
                 </dd>
               </div>
               <div className="scan-field">
-                <dt>fastboot Binary</dt>
+                <dt>{t(locale, 'platformToolsFastbootBinaryLabel')}</dt>
                 <dd>
-                  <code>{status.fastboot_path ?? 'Unavailable'}</code>
+                  <code>{status.fastboot_path ?? t(locale, 'unavailableLabel')}</code>
                 </dd>
               </div>
               <div className="scan-field">
-                <dt>adb SHA-256</dt>
+                <dt>{t(locale, 'platformToolsAdbShaLabel')}</dt>
                 <dd>
                   <div className="build-sha-row">
-                    <code className="hash-code">{status.adb_sha256 ?? 'Unavailable'}</code>
+                    <code className="hash-code">
+                      {status.adb_sha256 ?? t(locale, 'unavailableLabel')}
+                    </code>
                     {status.adb_sha256 && (
                       <button
                         type="button"

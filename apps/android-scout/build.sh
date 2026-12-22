@@ -1,17 +1,54 @@
 #!/bin/sh
 # Builds an APK with the SDK tools only (no Gradle). Run setup-sdk.sh once first.
 # Uses optional release signing env vars when provided; otherwise falls back to ~/.android/debug.keystore.
+# Pass --unsigned to build deterministic unsigned output at build/RomPilot-android-scout-unsigned.apk.
 set -eu
 cd "$(dirname "$0")"
+
+unsigned=0
+for arg in "$@"; do
+    case "$arg" in
+        --unsigned) unsigned=1 ;;
+        *) echo "Usage: $0 [--unsigned]" >&2; exit 2 ;;
+    esac
+done
+
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
 bt=$sdk/build-tools/36.0.0
 jar=$sdk/platforms/android-36/android.jar
+
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || echo 1700000000)
+fi
+[ -n "$SOURCE_DATE_EPOCH" ] || SOURCE_DATE_EPOCH=1700000000
+export SOURCE_DATE_EPOCH
+export TZ=UTC
+export LC_ALL=C
+
+epoch_stamp=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null \
+    || date -u -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null \
+    || python3 -c "import os,datetime; print(datetime.datetime.fromtimestamp(int(os.environ['SOURCE_DATE_EPOCH']), datetime.timezone.utc).strftime('%Y%m%d%H%M.%S'))" 2>/dev/null \
+    || echo "202311142213.20")
+
 rm -rf build
-mkdir -p build/classes build/dex
+mkdir -p build/classes build/dex build/stage
 javac --release 17 -classpath "$jar" -d build/classes src/dev/rompilot/scout/*.java
+find build/classes -exec touch -ht "$epoch_stamp" {} +
 "$bt/d8" --min-api 24 --lib "$jar" --output build/dex build/classes/dev/rompilot/scout/*.class
-"$bt/aapt2" link -I "$jar" --manifest AndroidManifest.xml -A assets -o build/unsigned.apk
-(cd build/dex && zip -q ../unsigned.apk classes.dex)
+find build/dex -exec touch -ht "$epoch_stamp" {} +
+
+cp AndroidManifest.xml build/stage/
+cp -R assets build/stage/
+find build/stage -exec touch -ht "$epoch_stamp" {} +
+"$bt/aapt2" link -I "$jar" --manifest build/stage/AndroidManifest.xml -A build/stage/assets -o build/unsigned.apk
+(cd build/dex && zip -q -X ../unsigned.apk classes.dex)
+
+if [ "$unsigned" -eq 1 ]; then
+    "$bt/zipalign" -f 4 build/unsigned.apk build/RomPilot-android-scout-unsigned.apk
+    echo "APK (unsigned): $(pwd)/build/RomPilot-android-scout-unsigned.apk"
+    exit 0
+fi
+
 "$bt/zipalign" -f 4 build/unsigned.apk build/aligned.apk
 
 ks_path=${ANDROID_KEYSTORE_PATH:-}

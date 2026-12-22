@@ -1,0 +1,10 @@
+# Synthetic getprop redaction fixture derived from unit-test shape — NOT a real device export (R6).
+[ro.product.device]: [RMX5030]
+[ro.product.model]: [realme NARZO 70 Turbo]
+[ro.build.version.release]: [16]
+[ro.build.version.security_patch]: [2026-11-05]
+[ro.serialno]: [SYNTHETIC_RMX_SERIAL]
+[ril.imei]: [359999000011111]
+[ro.boot.wifi.mac]: [02:00:00:00:00:01]
+[ro.build.fingerprint]: [realme/RMX5030/SYNTHETIC_RMX_SERIAL:16/user]
+[ro.product.manufacturer]: [realme]

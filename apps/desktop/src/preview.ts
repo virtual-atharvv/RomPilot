@@ -52,9 +52,6 @@ export const PREVIEW_QR_SVG =
 export const VAULT_BACKUP_LIMITATION_NOTICE =
   'Media and shared files only (/sdcard/DCIM, Pictures, Documents, Download). Android app data, system settings, accounts, and keystore secrets are NOT backed up. Bootloader unlocking erases all data on the phone.';
 
-export const DROP_CHECK_MALWARE_DISCLAIMER =
-  'A file check can show that a file says it is for your phone and matches a published hash. It cannot prove an unknown ROM is free of malware.';
-
 export function trustLevelBannerClass(trustLevel: string): string {
   if (trustLevel === 'L3Verified' || trustLevel === 'L2SourceMatched') {
     return 'notice notice-live';
@@ -865,6 +862,8 @@ export function buildOfflinePreviewOracle(scenario: SimOracleScenario): SimOracl
     ],
     actions: ['UnlockGuidance', 'FlashPartition', 'VerifyBoot'],
     unlock_policy: { kind: 'allowed' },
+    family: 'pixel',
+    unlock_method: 'fastboot_flashing_unlock',
   };
   const safety_notes = [
     'Invariants S1/S2: Exact codename, model, and SKU must match a verified recipe in both Android and fastboot.',
@@ -886,6 +885,10 @@ export function buildOfflinePreviewOracle(scenario: SimOracleScenario): SimOracl
       registry_verified: true,
       registry_key_id: 'sim-preview-key',
       matched_recipe: simRecipe,
+      device_family: 'pixel',
+      unlock_method: 'fastboot_flashing_unlock',
+      hardware_attested: false,
+      experimental: true,
       verdict: { Supported: { evidence: [] } },
     },
     needs_prerequisite: {
@@ -903,6 +906,10 @@ export function buildOfflinePreviewOracle(scenario: SimOracleScenario): SimOracl
       registry_verified: true,
       registry_key_id: 'sim-preview-key',
       matched_recipe: simRecipe,
+      device_family: 'pixel',
+      unlock_method: 'fastboot_flashing_unlock',
+      hardware_attested: false,
+      experimental: true,
       verdict: { NeedsPrerequisite: { evidence: [] } },
     },
     unlock_blocked: {
@@ -926,6 +933,10 @@ export function buildOfflinePreviewOracle(scenario: SimOracleScenario): SimOracl
           reason: 'Carrier/vendor policy permanently disables bootloader unlocking on SIM-LOCKED.',
         },
       },
+      device_family: 'pixel',
+      unlock_method: 'fastboot_flashing_unlock',
+      hardware_attested: false,
+      experimental: true,
       verdict: { UnlockBlocked: { evidence: [] } },
     },
     no_verified_rom: {
@@ -944,6 +955,10 @@ export function buildOfflinePreviewOracle(scenario: SimOracleScenario): SimOracl
         skus: ['SIM-NOROM'],
         roms: [],
       },
+      device_family: 'pixel',
+      unlock_method: 'fastboot_flashing_unlock',
+      hardware_attested: false,
+      experimental: true,
       verdict: { NoVerifiedRom: { evidence: [] } },
     },
     wrong_sku: {
@@ -959,6 +974,10 @@ export function buildOfflinePreviewOracle(scenario: SimOracleScenario): SimOracl
       registry_verified: true,
       registry_key_id: 'sim-preview-key',
       matched_recipe: null,
+      device_family: 'pixel',
+      unlock_method: 'fastboot_flashing_unlock',
+      hardware_attested: false,
+      experimental: true,
       verdict: { UnknownDevice: { evidence: [] } },
     },
     wrong_codename: {
@@ -973,6 +992,10 @@ export function buildOfflinePreviewOracle(scenario: SimOracleScenario): SimOracl
       registry_verified: true,
       registry_key_id: 'sim-preview-key',
       matched_recipe: null,
+      device_family: 'pixel',
+      unlock_method: 'fastboot_flashing_unlock',
+      hardware_attested: false,
+      experimental: true,
       verdict: { UnknownDevice: { evidence: [] } },
     },
     unverified_registry: {
@@ -985,6 +1008,10 @@ export function buildOfflinePreviewOracle(scenario: SimOracleScenario): SimOracl
       registry_verified: false,
       registry_key_id: null,
       matched_recipe: null,
+      device_family: 'pixel',
+      unlock_method: 'fastboot_flashing_unlock',
+      hardware_attested: false,
+      experimental: true,
       verdict: { UnknownDevice: { evidence: [] } },
     },
   };
@@ -1150,8 +1177,8 @@ export function buildOfflinePreviewDiagnostics(req: DiagnosticsRequest): OptInDi
 export function buildOfflinePreviewPublicBetaSuite(): SimPublicBetaSuiteReport {
   const per_family: Record<string, FamilyBetaStats> = {
     pixel: {
-      opt_in_attempts: 34,
-      clean_successes: 33,
+      opt_in_attempts: 25,
+      clean_successes: 24,
       recovered_to_stock: 1,
       blocked_by_precondition: 0,
       unrecovered_failures: 0,
@@ -1159,18 +1186,27 @@ export function buildOfflinePreviewPublicBetaSuite(): SimPublicBetaSuiteReport {
       hardware_attested_count: 0,
     },
     motorola: {
-      opt_in_attempts: 33,
-      clean_successes: 32,
+      opt_in_attempts: 25,
+      clean_successes: 24,
       recovered_to_stock: 1,
       blocked_by_precondition: 0,
       unrecovered_failures: 0,
-      interrupted_resumes: 2,
+      interrupted_resumes: 1,
       hardware_attested_count: 0,
     },
     one_plus_global: {
-      opt_in_attempts: 33,
-      clean_successes: 32,
+      opt_in_attempts: 25,
+      clean_successes: 24,
       recovered_to_stock: 1,
+      blocked_by_precondition: 0,
+      unrecovered_failures: 0,
+      interrupted_resumes: 1,
+      hardware_attested_count: 0,
+    },
+    xiaomi: {
+      opt_in_attempts: 25,
+      clean_successes: 25,
+      recovered_to_stock: 0,
       blocked_by_precondition: 0,
       unrecovered_failures: 0,
       interrupted_resumes: 1,

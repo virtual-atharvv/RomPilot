@@ -38,7 +38,7 @@ RomPilot **never** invokes and **always fails closed** on the following methods:
 
 - **Qualcomm EDL / Firehose (`9008`) & OnePlus MSM Download Tool:** `TransportProgram` contains only `Adb` and `Fastboot`; no Sahara/Firehose driver exists. Devices outside USB ADB or fastboot bootloader fail closed at discovery.
 - **MediaTek SP Flash Tool / BROM / Preloader:** No BROM/DA protocol exists, and `preloader`, `lk`, and `nvram` are listed in `CRITICAL_PARTITIONS_S8` (`crates/transport/src/lib.rs`, `crates/registry/src/lib.rs`).
-- **Samsung Odin / Heimdall / Download Mode:** Unsupported (`TransportProgram` is `Adb`/`Fastboot` only). Samsung devices without an approved signed fastboot recipe evaluate against `registry/brands/samsung.json` (`vendor_app_or_odin_restricted` -> `NeedsPrerequisite` / `UnlockBlocked`).
+- **Samsung Odin / Heimdall / Download Mode:** Unsupported (`TransportProgram` is `Adb`/`Fastboot` only). Samsung devices without an approved signed fastboot recipe evaluate against `registry/brands/samsung.json` (`status: "never_supported"`, `unlock_method: "none"` -> `UnlockBlocked` only under S10, never `NeedsPrerequisite`).
 - **Vendor shell scripts (`flash_all.sh`, `flash_all.bat`, `flash-all.*`, PowerShell):**
   - `crates/registry` (`find_shell_injection_in_machine_field`, `find_shell_injection_in_prose`) and `scripts/validate_registry.py` (`SHELL_COMMAND_PATTERNS`) reject `flash_all`, shell operators (`&&`, `||`, `$(`, `${`, pipes to `sh`/`bash`), and script filenames in registry data.
   - `crates/inspect/src/archive_guard.rs` (`is_flash_all_name`) flags `flash_all`/`flash-all` scripts inside archives and `crates/inspect/src/lib.rs` warns that RomPilot never executes bundled flash scripts.

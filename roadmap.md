@@ -210,7 +210,7 @@ FRP, screen-lock or carrier-lock bypasses; unlock exploits; unlocking Samsung On
 ### Versioning
 - `0.N.P`: `N` is the milestone above, `P` a patch. A milestone release uses the `Release-As: 0.N.0` commit footer. Release candidates use `-rc.1`.
 - Tags are `vX.Y.Z`. Version numbers must match in `Cargo.toml`, `tauri.conf.json` and `package.json`.
-- Each release carries installers for Windows, Linux and macOS, `SHA256SUMS`, build provenance, categorised notes, and (from v0.8) an SBOM. The Android Scout APK joins from v0.9.
+- Each release carries installers for Windows, Linux and macOS, `SHA256SUMS`, build provenance, categorised notes, and (from v0.8) an SBOM. The Android Scout APK joins from v0.9 (already built in Nightly and Release CI per M2, debug-signed until O9).
 - **Phase to version:** BUILD_README phases A to H map to close-out, v0.2, v0.5 and v0.6, v0.7, v0.8, v0.9, v1.0 and v1.x.
 
 ### Recipe and registry releases

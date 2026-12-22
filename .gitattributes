@@ -1,4 +1,6 @@
-# Keep text fuzz seeds byte-identical across platforms so CRLF checkout never
-# alters corpus inputs or regression assertions.
+# Keep text fuzz seeds & JSON Scout fixtures byte-identical across platforms so CRLF
+# checkout on Windows never alters corpus inputs or regression assertions.
 fuzz/corpus/**/*.txt text eol=lf
 fuzz/corpus/**/*.json text eol=lf
+crates/probe/tests/fixtures/**/*.json text eol=lf
+crates/probe/tests/fixtures/**/*.txt text eol=lf

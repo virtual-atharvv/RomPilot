@@ -1076,6 +1076,8 @@ def classify_artifact(filename: str) -> tuple[int, str, str]:
     if lower.endswith(".rpm"):
         return (5, "Linux", "RPM Package (`.rpm`)")
     if lower.endswith(".apk"):
+        if "debug" in lower:
+            return (6, "Android", "CanIFlash Scout (Debug-Signed `.apk`)")
         return (6, "Android", "CanIFlash Scout (`.apk`)")
     if lower == "sha256sums.sig":
         return (7, "Security", "Detached Signature (`.sig`)")
@@ -1107,6 +1109,7 @@ def format_checksums_section(
     has_sig: bool = False,
     macos_signed: str = "",
     windows_signed: str = "",
+    android_scout_signed: str = "",
 ) -> str:
     """Format installer downloads + SHA256SUMS verification table cleanly."""
     heading = "### Downloads & Integrity (`SHA256SUMS`)"
@@ -1160,6 +1163,10 @@ def format_checksums_section(
             signing_bits.append("Windows: Authenticode SHA-256 signed")
         elif windows_signed == "false":
             signing_bits.append("Windows: unsigned build")
+        if android_scout_signed == "true":
+            signing_bits.append("Android Scout: Signed")
+        elif android_scout_signed == "false":
+            signing_bits.append("Android Scout: Unsigned / Debug-Signed (O9 pending)")
         if has_sig:
             signing_bits.append("Checksums: `SHA256SUMS.sig` attached")
         if signing_bits:
@@ -1537,6 +1544,7 @@ def main(argv: list[str] | None = None) -> int:
 
     macos_signed = os.environ.get("MACOS_SIGNED", "").strip().lower()
     windows_signed = os.environ.get("WINDOWS_SIGNED", "").strip().lower()
+    android_scout_signed = os.environ.get("ANDROID_SCOUT_SIGNED", "").strip().lower()
     has_sig = os.environ.get("HAS_CHECKSUM_SIG", "").strip().lower() == "true"
 
     repo_ctx = read_repo_context(repo_root)
@@ -1566,6 +1574,7 @@ def main(argv: list[str] | None = None) -> int:
         has_sig=has_sig,
         macos_signed=macos_signed,
         windows_signed=windows_signed,
+        android_scout_signed=android_scout_signed,
     )
     safety_section = format_safety_attestation_section(
         ctx=repo_ctx,

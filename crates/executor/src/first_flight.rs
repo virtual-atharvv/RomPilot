@@ -383,7 +383,7 @@ pub fn validate_guided_inspection_gate(report: &InspectionReport) -> Result<(), 
     }
 }
 
-/// Validates every Expert lane invariant from `docs/next/03_DROP_AND_CHECK.md` before `L1` could
+/// Validates every Expert lane invariant from `docs/archive/next/03_DROP_AND_CHECK.md` before `L1` could
 /// ever be considered in a non-automatic future Step 5+ session.
 pub fn validate_expert_lane_prerequisites(
     profile: &DeviceProfile,
@@ -419,25 +419,14 @@ pub fn validate_expert_lane_prerequisites(
     }
 
     for part in requested_partitions {
-        let lower = part.trim().to_ascii_lowercase();
-        let forbidden = [
-            "bootloader",
-            "abl",
-            "xbl",
-            "tz",
-            "hyp",
-            "devcfg",
-            "rpm",
-            "modem",
-            "radio",
-            "efs",
-            "persist",
-            "gpt",
-            "partition",
-        ];
-        if forbidden
-            .iter()
-            .any(|bad| lower == *bad || lower.starts_with(&format!("{bad}_")))
+        let trimmed = part.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if trimmed.is_empty()
+            || registry::is_critical_partition_s8(trimmed)
+            || registry::is_critical_partition_s8(&lower)
+            || matches!(lower.as_str(), "gpt" | "partition")
+            || lower.starts_with("gpt_")
+            || lower.starts_with("partition_")
         {
             return Err(format!(
                 "Expert lane strictly forbids critical partition '{part}' writes (S8, D-011)."
@@ -3013,6 +3002,30 @@ mod tests {
             &["modem".to_string()],
         )
         .is_err());
+        for critical in [
+            "super",
+            "super_a",
+            " super ",
+            "frp",
+            "FRP_b",
+            "modemst1",
+            "preloader",
+            "xbl_config",
+            "pvmfw",
+        ] {
+            assert!(
+                super::validate_expert_lane_prerequisites(
+                    &moto_profile,
+                    &stock_dir,
+                    &moto_stock_spec,
+                    &l1_report,
+                    planner::EXPERT_LANE_CONFIRMATION_PHRASE,
+                    &[critical.to_string()],
+                )
+                .is_err(),
+                "expert lane must reject S8 critical partition '{critical}'"
+            );
+        }
         assert!(super::validate_expert_lane_prerequisites(
             &moto_profile,
             &stock_dir,

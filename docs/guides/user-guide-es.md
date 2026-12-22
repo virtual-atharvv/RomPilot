@@ -154,21 +154,58 @@ También puedes ejecutar **Verificar SHA-256 local de ROM / restauración de sto
 
 ### Permisos USB en Linux (`no permissions` / `udev` y `plugdev`)
 - **Síntoma:** RomPilot muestra **Se requiere permiso USB en Linux (`no permissions`)**.
-- **Solución:** instala las reglas `udev` estándar de Android, añade tu usuario de Linux al grupo `plugdev`, cierra sesión e inicia sesión de nuevo, y reinicia el servidor ADB:
+- **Solución:** instala las reglas `udev` de Android para tu distribución, concede acceso al dispositivo a tu usuario normal y reinicia el servidor ADB. Ejecuta `adb` como tu usuario normal — nunca con `sudo` ni como `root`.
+- **Debian / Ubuntu** (`android-sdk-platform-tools-common`, grupo `plugdev`):
   ```bash
   sudo apt install -y android-sdk-platform-tools-common
   sudo usermod -aG plugdev "$USER"
-  # Log out and log back in for the new group membership to apply, then run:
+  # Cierra sesión y vuelve a iniciarla para que se aplique el nuevo grupo; luego ejecuta:
   adb kill-server && adb devices
   ```
-  *(En distribuciones que no son Debian, instala el paquete de reglas udev `android-udev` / `android-tools` de tu distribución y recarga las reglas con `sudo udevadm control --reload-rules && sudo udevadm trigger`.)*
+- **Fedora 42+** (`android-tools`; `systemd-udev` incluye las reglas `udev` de Android usando ACL `uaccess`, por lo que no hace falta el grupo `plugdev` ni `adbusers` — permanece conectado en una sesión de escritorio local):
+  ```bash
+  sudo dnf install -y android-tools systemd-udev
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **Arch Linux** (`android-tools` + `android-udev`, grupo `adbusers`):
+  ```bash
+  sudo pacman -S --needed android-tools android-udev
+  sudo usermod -aG adbusers "$USER"
+  # Cierra sesión y vuelve a iniciarla para que se aplique el nuevo grupo; luego ejecuta:
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **openSUSE (Tumbleweed / Leap 16+)** (`android-tools` + `android-udev-rules`, grupo `adbusers`):
+  ```bash
+  sudo zypper install -y android-tools android-udev-rules
+  sudo usermod -aG adbusers "$USER"
+  # Cierra sesión y vuelve a iniciarla para que se aplique el nuevo grupo; luego ejecuta:
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  adb kill-server && adb devices
+  ```
+- **¿Sigues viendo `no permissions`?** Vuelve a conectar el teléfono después de recargar las reglas y acepta el aviso **Permitir depuración USB**. Confirma la pertenencia a tu grupo con `id` (`plugdev` en Debian/Ubuntu, `adbusers` en Arch/openSUSE; Fedora usa `uaccess` sin un grupo adicional).
 
 ### Controladores OEM USB y Fastboot en Windows
 - **Síntoma:** no aparece nada en `ADB Devices` ni en **Inspeccionar gestor de arranque USB (solo lectura)** en Windows.
-- **Por qué:** RomPilot **nunca** instala controladores de núcleo o USB silenciosamente.
-- **Solución:**
-  1. Descarga e instala el **controlador USB oficial** desde el sitio de soporte del fabricante de tu teléfono (controlador USB de Google para Pixel, Motorola Device Manager / controladores USB, controladores USB de OnePlus, controladores USB de Xiaomi, controlador USB Android de Samsung, etc.).
-  2. Abre el **Administrador de dispositivos** de Windows con el teléfono conectado (tanto en Android arrancado como en modo Fastboot) y busca en **Otros dispositivos** o **Dispositivo Android** un triángulo amarillo de advertencia (`Android ADB Interface` o `Android Bootloader Interface`). Comprueba también **Windows Update -> Ver actualizaciones opcionales -> Actualizaciones de controladores** después de conectar el teléfono.
+- **Por qué:** RomPilot **nunca** incluye, descarga ni instala silenciosamente controladores de núcleo o USB, y nunca te pide desactivar la exigencia de firma de controladores de Windows. Instala solo el **controlador oficial** del fabricante de tu teléfono; no uses paquetes de controladores reempaquetados de terceros ni sitios de controladores «todo en uno».
+- **Solución — comprueba ambos modos USB en el Administrador de dispositivos:**
+  1. Conecta el teléfono con un cable USB de datos verificado. Abre el **Administrador de dispositivos** (clic derecho en el botón **Inicio** → **Administrador de dispositivos**, o pulsa `Win+X` → **Administrador de dispositivos**) y expande **Dispositivo Android**, **Dispositivos portátiles** y **Otros dispositivos**.
+  2. **Estado ADB (teléfono arrancado en Android, Opciones de desarrollador → Depuración USB activada y autorizada):** una conexión sana no tiene triángulo amarillo de advertencia y suele aparecer como **Android Composite ADB Interface** o **Android ADB Interface**. Haz clic derecho → **Propiedades** y confirma que el estado del dispositivo indica que funciona correctamente. Si en su lugar aparece como un dispositivo **Android** genérico en **Otros dispositivos** con un triángulo amarillo — o `ADB Devices` sigue vacío — instala el controlador oficial abajo indicado. Si `adb devices` dice `unauthorized`, consulta la sección siguiente.
+  3. **Estado Bootloader / Fastboot (teléfono arrancado en modo Fastboot/gestor de arranque y conectado por USB):** una conexión sana suele aparecer como **Android Bootloader Interface** sin triángulo de advertencia. Si **Inspeccionar gestor de arranque USB (solo lectura)** sigue sin detectar el teléfono, busca en **Otros dispositivos** un dispositivo desconocido/Android con triángulo amarillo e instala el controlador oficial. Comprueba ambos estados porque Windows puede usar controladores distintos para ADB y Fastboot.
+  4. Para instalar un controlador descargado, haz clic derecho en el dispositivo marcado → **Actualizar controlador** → **Examinar mi PC en busca de controladores** y selecciona la carpeta extraída del controlador oficial (o ejecuta el instalador del fabricante según sus instrucciones). Revisa también **Windows Update → Ver actualizaciones opcionales → Actualizaciones de controladores** después de conectar el teléfono. Vuelve a conectar el teléfono y confirma que el triángulo amarillo ha desaparecido.
+
+**Fuentes oficiales de controladores por fabricante:**
+
+| Marca | Fuente oficial | Notas |
+|---|---|---|
+| Google Pixel | [Google USB Driver](https://developer.android.com/studio/run/win-usb) | Descarga y descomprime el ZIP para usar **Examinar mi PC en busca de controladores**, o instala **Google USB Driver** desde el SDK Manager de Android Studio. En el Administrador de dispositivos, ADB suele mostrar **Android Composite ADB Interface** y Fastboot muestra **Android Bootloader Interface**. |
+| Motorola | [Motorola USB Drivers / Device Manager](https://en-us.support.motorola.com/app/usb-drivers) | Descarga el controlador oficial de Motorola para Windows. Los nombres en el Administrador de dispositivos varían según la versión del controlador, pero tanto ADB como Fastboot deben aparecer sin triángulo amarillo (a menudo **Android Composite ADB Interface** o **Android Bootloader Interface**). |
+| OnePlus | [OnePlus USB connection & driver support](https://www.oneplus.com/support/answer/detail/op630) | Con el teléfono en **Transferencia de archivos**, el instalador oficial del controlador OnePlus puede aparecer como una unidad de CD virtual en el Explorador de archivos. La página de soporte también enlaza las instrucciones manuales de controladores de OnePlus cuando están disponibles. |
+| Xiaomi | [Xiaomi Boot Loader Lock FAQ](https://www.mi.com/global/support/faq/details/KA-07238) y [Mi Unlock tool](https://en.miui.com/unlock/) | Las preguntas frecuentes de Xiaomi indican abrir el módulo de controladores de la herramienta oficial Mi Unlock (menú superior derecho → **Drivers**) si Windows no detecta el teléfono. Instalar el controlador no requiere desbloquear el gestor de arranque; no lo desbloquees solo para un análisis de solo lectura. |
+| Samsung | [Samsung Android USB Driver for Windows](https://developer.samsung.com/android-usb-driver) | Instala el controlador oficial de Samsung. ADB suele mostrar **Samsung Android ADB Interface** o **Android ADB Interface**. Los teléfonos Galaxy usan modo Download/Odin en lugar de Fastboot, y RomPilot no flashea mediante Odin ni modo Download. |
+
+**Si el teléfono sigue sin aparecer:** vuelve a comprobar **Opciones de desarrollador → Depuración USB**, establece la notificación USB en **Transferencia de archivos**, prueba un puerto USB trasero/principal con un cable de datos verificado y evita concentradores. Vuelve a conectar tras instalar el controlador y reinicia `adb` si es necesario; no desactives la exigencia de firma de controladores ni instales paquetes de controladores desconocidos.
 
 ### `unauthorized` o `authorizing`
 - **Síntoma:** el dispositivo aparece con la insignia `unauthorized` o `authorizing`.

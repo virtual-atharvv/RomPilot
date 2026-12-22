@@ -1,4 +1,4 @@
-//! Shared ROM source connector contracts (`docs/next/04_ROM_SOURCES.md`).
+//! Shared ROM source connector contracts (`docs/archive/next/04_ROM_SOURCES.md`).
 //!
 //! Connectors only **discover** builds and metadata. Step 3 (`crates/inspect`) decides trust.
 
