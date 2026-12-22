@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Verify RomPilot version alignment across Cargo, Tauri, npm, release-please, and lockfiles."""
+"""Verify RomPilot version and title alignment across Cargo, Tauri, HTML, npm, release-please, and lockfiles."""
 
 from __future__ import annotations
 
 import argparse
+from html.parser import HTMLParser
 import json
 import re
 import sys
@@ -365,6 +366,62 @@ def workspace_crate_names(
     return names
 
 
+def expected_title_prefix(version: str) -> str:
+    """Return required title prefix (`RomPilot <ver> Preview` for 0.x, `RomPilot <ver>` for >=1.x)."""
+    major = int(version.split(".", 1)[0])
+    return f"RomPilot {version} Preview" if major == 0 else f"RomPilot {version}"
+
+
+class _HtmlTitleParser(HTMLParser):
+    """Extract the first `<title>...</title>` element text while ignoring comments."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._in_title = False
+        self._chunks: list[str] = []
+        self.title: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() == "title" and self.title is None:
+            self._in_title = True
+            self._chunks = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "title" and self._in_title:
+            self._in_title = False
+            self.title = "".join(self._chunks).strip()
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self._chunks.append(data)
+
+
+def _validate_title(title: object, aligned_version: str, label: str) -> None:
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError(f"{label} must be a non-empty string")
+    major = int(aligned_version.split(".", 1)[0])
+    prefix = expected_title_prefix(aligned_version)
+    if not title.startswith(prefix) or (
+        len(title) > len(prefix) and (title[len(prefix)].isalnum() or title[len(prefix)] == ".")
+    ):
+        raise ValueError(f"{label}={title!r} must begin with {prefix!r}")
+    if major >= 1 and title[len(prefix) :].lstrip(" -—·:").lower().startswith("preview"):
+        raise ValueError(
+            f"{label}={title!r} must not retain 'Preview' when major version >= 1 ({aligned_version})"
+        )
+
+
+def _extract_html_title(html_path: Path) -> str:
+    if not html_path.is_file():
+        raise ValueError(f"Missing {html_path}")
+    parser = _HtmlTitleParser()
+    parser.feed(html_path.read_text(encoding="utf-8"))
+    parser.close()
+    if parser.title is None:
+        raise ValueError(f"{html_path} missing <title>...</title>")
+    return parser.title
+
+
 def check_repo_versions(
     repo_root: Path,
     tag: str | None = None,
@@ -373,6 +430,7 @@ def check_repo_versions(
     """Return the aligned X.Y.Z version string or raise ValueError on any mismatch."""
     cargo_path = repo_root / "Cargo.toml"
     tauri_path = repo_root / "apps" / "desktop" / "src-tauri" / "tauri.conf.json"
+    index_html_path = repo_root / "apps" / "desktop" / "index.html"
     pkg_path = repo_root / "apps" / "desktop" / "package.json"
     rp_manifest_path = repo_root / ".release-please-manifest.json"
     cargo_lock_path = repo_root / "Cargo.lock"
@@ -405,6 +463,21 @@ def check_repo_versions(
         raise ValueError(f"Version mismatch across manifests: {details}")
 
     aligned_version = next(iter(distinct))
+
+    app_cfg = tauri_data.get("app")
+    windows = app_cfg.get("windows") if isinstance(app_cfg, dict) else None
+    if not isinstance(windows, list) or not windows or not isinstance(windows[0], dict):
+        raise ValueError("apps/desktop/src-tauri/tauri.conf.json missing app.windows[0]")
+    _validate_title(
+        windows[0].get("title"),
+        aligned_version,
+        "apps/desktop/src-tauri/tauri.conf.json app.windows[0].title",
+    )
+    _validate_title(
+        _extract_html_title(index_html_path),
+        aligned_version,
+        "apps/desktop/index.html <title>",
+    )
 
     # Validate Cargo.lock workspace crate entries stay synchronized (--locked requires this).
     if not cargo_lock_path.is_file():
@@ -458,7 +531,15 @@ def check_repo_versions(
     return aligned_version
 
 
-def _write_fixture(root: Path, *, ver: str = "0.1.0", lock_ver: str = "0.1.0") -> None:
+def _write_fixture(
+    root: Path,
+    *,
+    ver: str = "0.1.0",
+    lock_ver: str = "0.1.0",
+    tauri_title: str | None = None,
+    html_title: str | None = None,
+) -> None:
+    default_title = f"{expected_title_prefix(ver)} — Read-Only Phone Scout"
     (root / "crates" / "transport").mkdir(parents=True, exist_ok=True)
     (root / "apps" / "desktop" / "src-tauri").mkdir(parents=True, exist_ok=True)
     (root / "Cargo.toml").write_text(
@@ -479,7 +560,23 @@ def _write_fixture(root: Path, *, ver: str = "0.1.0", lock_ver: str = "0.1.0") -
         encoding="utf-8",
     )
     (root / "apps" / "desktop" / "src-tauri" / "tauri.conf.json").write_text(
-        json.dumps({"productName": "RomPilot", "version": ver}),
+        json.dumps(
+            {
+                "productName": "RomPilot",
+                "version": ver,
+                "app": {"windows": [{"label": "main", "title": tauri_title if tauri_title is not None else default_title}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "apps" / "desktop" / "index.html").write_text(
+        "<!doctype html>\n"
+        '<html lang="en">\n'
+        "  <head>\n"
+        f"    <title>{html_title if html_title is not None else default_title}</title>\n"
+        "  </head>\n"
+        "  <body></body>\n"
+        "</html>\n",
         encoding="utf-8",
     )
     (root / "apps" / "desktop" / "package.json").write_text(
@@ -519,10 +616,25 @@ def _run_alignment_matrix(
     loader_name: str,
     toml_loader: Callable[[str], dict[str, object]],
 ) -> None:
+    _write_fixture(root, ver="0.0.1", lock_ver="0.0.1")
+    assert check_repo_versions(root, toml_loader=toml_loader) == "0.0.1"
+
     _write_fixture(root, ver="0.1.0", lock_ver="0.1.0")
     assert check_repo_versions(root, toml_loader=toml_loader) == "0.1.0"
     assert check_repo_versions(root, tag="v0.1.0", toml_loader=toml_loader) == "0.1.0"
     assert check_repo_versions(root, tag="v0.1.0-rc.1", toml_loader=toml_loader) == "0.1.0"
+
+    _write_fixture(root, ver="1.0.0", lock_ver="1.0.0")
+    assert check_repo_versions(root, toml_loader=toml_loader) == "1.0.0"
+    assert check_repo_versions(root, tag="v1.0.0", toml_loader=toml_loader) == "1.0.0"
+    _write_fixture(
+        root,
+        ver="1.0.0",
+        lock_ver="1.0.0",
+        tauri_title="RomPilot 1.0.0",
+        html_title="RomPilot 1.0.0",
+    )
+    assert check_repo_versions(root, toml_loader=toml_loader) == "1.0.0"
 
     for case_name, mutator in [
         (
@@ -553,6 +665,73 @@ def _run_alignment_matrix(
                 json.dumps({"version": "0.0.1", "packages": {"": {"version": "0.0.1"}}}),
                 encoding="utf-8",
             ),
+        ),
+        (
+            "stale_tauri_title",
+            lambda r: _write_fixture(
+                r,
+                ver="0.1.0",
+                lock_ver="0.1.0",
+                tauri_title="RomPilot 0.0.1 Preview — Read-Only Phone Scout",
+            ),
+        ),
+        (
+            "missing_preview_in_0x_tauri_title",
+            lambda r: _write_fixture(
+                r,
+                ver="0.1.0",
+                lock_ver="0.1.0",
+                tauri_title="RomPilot 0.1.0 — Read-Only Phone Scout",
+            ),
+        ),
+        (
+            "stale_html_title",
+            lambda r: _write_fixture(
+                r,
+                ver="0.1.0",
+                lock_ver="0.1.0",
+                html_title="RomPilot 0.0.1 Preview — Read-Only Phone Scout",
+            ),
+        ),
+        (
+            "missing_preview_in_0x_html_title",
+            lambda r: _write_fixture(
+                r,
+                ver="0.1.0",
+                lock_ver="0.1.0",
+                html_title="RomPilot 0.1.0 — Read-Only Phone Scout",
+            ),
+        ),
+        (
+            "missing_html_title_tag",
+            lambda r: (r / "apps" / "desktop" / "index.html").write_text(
+                "<!doctype html><html><head></head><body></body></html>\n",
+                encoding="utf-8",
+            ),
+        ),
+        (
+            "stale_preview_in_1x_tauri_title",
+            lambda r: _write_fixture(
+                r,
+                ver="1.0.0",
+                lock_ver="1.0.0",
+                tauri_title="RomPilot 1.0.0 Preview — Read-Only Phone Scout",
+            ),
+        ),
+        (
+            "stale_1x_html_title",
+            lambda r: _write_fixture(
+                r,
+                ver="1.0.0",
+                lock_ver="1.0.0",
+                html_title="RomPilot 0.9.0 Preview — Read-Only Phone Scout",
+            ),
+        ),
+        (
+            "missing_tauri_windows",
+            lambda r: (
+                r / "apps" / "desktop" / "src-tauri" / "tauri.conf.json"
+            ).write_text(json.dumps({"version": "0.1.0"}), encoding="utf-8"),
         ),
     ]:
         _write_fixture(root, ver="0.1.0", lock_ver="0.1.0")
@@ -648,13 +827,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.tag:
         print(
-            f"PASS: tag {args.tag} matches aligned Cargo.toml, tauri.conf.json, package.json, "
-            f".release-please-manifest.json, Cargo.lock, and package-lock.json ({aligned})."
+            f"PASS: tag {args.tag} matches aligned Cargo.toml, tauri.conf.json (version + title), "
+            f"index.html (<title>), package.json, .release-please-manifest.json, Cargo.lock, "
+            f"and package-lock.json ({aligned})."
         )
     else:
         print(
-            f"PASS: Cargo.toml, tauri.conf.json, package.json, .release-please-manifest.json, "
-            f"Cargo.lock, and package-lock.json all align at {aligned}."
+            f"PASS: Cargo.toml, tauri.conf.json (version + title), index.html (<title>), "
+            f"package.json, .release-please-manifest.json, Cargo.lock, and package-lock.json "
+            f"all align at {aligned}."
         )
     return 0
 

@@ -26,6 +26,7 @@ fn non_override_build_rejects_unknown_keys_even_when_policy_sets_allow_unpinned(
         bundle_version: 1,
         expires_at: None,
         recipes_json: "[]".to_string(),
+        brand_policies: Vec::new(),
         signature_hex: String::new(),
     };
     let sig = signer.sign(&bundle.signing_payload()).to_bytes();

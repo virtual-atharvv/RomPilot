@@ -2507,6 +2507,7 @@ version = "0.0.1"
 dependencies = [
  "executor",
  "inspect",
+ "planner",
  "probe",
  "registry",
  "serde",

@@ -13,7 +13,7 @@ for arg in "$@"; do
     esac
 done
 
-sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}
 bt=$sdk/build-tools/36.0.0
 jar=$sdk/platforms/android-36/android.jar
 
@@ -32,15 +32,24 @@ epoch_stamp=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null \
 
 rm -rf build
 mkdir -p build/classes build/dex build/stage
-javac --release 17 -classpath "$jar" -d build/classes src/dev/rompilot/scout/*.java
+javac --release 17 -encoding UTF-8 -classpath "$jar" -d build/classes src/dev/rompilot/scout/*.java
 find build/classes -exec touch -ht "$epoch_stamp" {} +
 "$bt/d8" --min-api 24 --lib "$jar" --output build/dex build/classes/dev/rompilot/scout/*.class
 find build/dex -exec touch -ht "$epoch_stamp" {} +
 
 cp AndroidManifest.xml build/stage/
 cp -R assets build/stage/
+if [ -d res ]; then
+    cp -R res build/stage/
+fi
 find build/stage -exec touch -ht "$epoch_stamp" {} +
-"$bt/aapt2" link -I "$jar" --manifest build/stage/AndroidManifest.xml -A build/stage/assets -o build/unsigned.apk
+if [ -d build/stage/res ]; then
+    "$bt/aapt2" compile --dir build/stage/res -o build/compiled-res.zip
+    touch -ht "$epoch_stamp" build/compiled-res.zip
+    "$bt/aapt2" link -I "$jar" --manifest build/stage/AndroidManifest.xml -A build/stage/assets -R build/compiled-res.zip -o build/unsigned.apk
+else
+    "$bt/aapt2" link -I "$jar" --manifest build/stage/AndroidManifest.xml -A build/stage/assets -o build/unsigned.apk
+fi
 (cd build/dex && zip -q -X ../unsigned.apk classes.dex)
 
 if [ "$unsigned" -eq 1 ]; then

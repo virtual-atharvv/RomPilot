@@ -134,6 +134,10 @@ jobs:
           TAURI_ARGS: ${{ matrix.args }}
         run: npm run tauri build -- $TAURI_ARGS
 
+      - name: Disable Spotlight indexing on macOS runner (avoid hdiutil DMG lock)
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
+
       # Apple signing/notarisation credentials scoped strictly to the bundler step after tests.
       - name: Build, sign, and notarise macOS release bundle
         if: runner.os == 'macOS'
@@ -148,7 +152,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/signing-meta"
-          npm run tauri build -- $TAURI_ARGS
+          for attempt in 1 2; do
+            npm run tauri build -- $TAURI_ARGS && break || [ "$attempt" -lt 2 ] || exit 1
+            echo "::warning::macOS tauri build attempt $attempt failed (possible transient hdiutil resource busy); retrying in 5s..."
+            sleep 5
+          done
           if [ -n "$APPLE_CERTIFICATE" ]; then
             app_path=$(find ../../target -type d -name "*.app" -path "*/release/bundle/macos/*" | head -n 1)
             dmg_path=$(find ../../target -type f -name "*.dmg" -path "*/release/bundle/dmg/*" | head -n 1)

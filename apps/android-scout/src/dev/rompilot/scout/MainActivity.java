@@ -139,12 +139,12 @@ public final class MainActivity extends Activity {
                 Scan.Result r = Scan.assess(p, attestedUnlocked(), battery(), Build.VERSION.SDK_INT, tsv);
                 String prefix = "hi".equals(activeLocale) ? hindiSummary(r.kind) + "\n\n"
                         : "es".equals(activeLocale) ? spanishSummary(r.kind) + "\n\n" : "";
-                text = prefix + render(p, r);
+                text = prefix + render(p, r, activeLocale);
                 shared = text + "\n\n```json\n" + Scan.reportJson(p, r) + "\n```\n";
                 if (r.match != null) url = "https://wiki.lineageos.org/devices/"
                         + r.match.slug.replace("_variant", "/variant") + "/";
             } catch (Exception e) {
-                text = "Scan failed: " + e.getMessage() + "\nDo not flash anything based on this.";
+                text = scanFailedText(activeLocale, e.getMessage());
                 shared = text;
             }
             String shown = text;
@@ -164,7 +164,7 @@ public final class MainActivity extends Activity {
         return value == null || value.isEmpty() ? "unknown" : value;
     }
 
-    private static String render(Map<String, String> p, Scan.Result r) {
+    private static String render(Map<String, String> p, Scan.Result r, String activeLocale) {
         StringBuilder s = new StringBuilder(r.headline).append("\n[").append(r.kind).append("]\n\n");
         s.append(propOrUnknown(p, "ro.product.manufacturer")).append(' ')
                 .append(propOrUnknown(p, "ro.product.model"))
@@ -172,11 +172,39 @@ public final class MainActivity extends Activity {
                 .append(propOrUnknown(p, "ro.build.version.release")).append('\n');
         for (String note : r.notes) s.append('\n').append(note);
         if (!r.todo.isEmpty()) {
-            s.append("\n\nBefore you flash:");
+            s.append("\n\n").append(beforeFlashHeading(activeLocale));
             for (int i = 0; i < r.todo.size(); i++) s.append('\n').append(i + 1).append(". ").append(r.todo.get(i));
         }
-        return s.append("\n\nSource: LineageOS wiki, CC BY-SA 3.0 (community data, not a verified recipe). "
-                + "This app only reads. It cannot flash and has no internet access.").toString();
+        return s.append("\n\n").append(attributionFooter(activeLocale)).toString();
+    }
+
+    private static String beforeFlashHeading(String activeLocale) {
+        if ("hi".equals(activeLocale)) return "फ़्लैश करने से पहले:";
+        if ("es".equals(activeLocale)) return "Antes de flashear:";
+        return "Before you flash:";
+    }
+
+    private static String attributionFooter(String activeLocale) {
+        if ("hi".equals(activeLocale)) {
+            return "स्रोत: LineageOS विकी, CC BY-SA 3.0 (सामुदायिक डेटा, सत्यापित रेसिपी नहीं)। "
+                    + "यह ऐप केवल पढ़ता है। यह फ़्लैश नहीं कर सकता और इसकी कोई इंटरनेट पहुँच नहीं है।";
+        }
+        if ("es".equals(activeLocale)) {
+            return "Fuente: wiki de LineageOS, CC BY-SA 3.0 (datos comunitarios, no es una receta verificada). "
+                    + "Esta app solo lee. No puede flashear y no tiene acceso a internet.";
+        }
+        return "Source: LineageOS wiki, CC BY-SA 3.0 (community data, not a verified recipe). "
+                + "This app only reads. It cannot flash and has no internet access.";
+    }
+
+    private static String scanFailedText(String activeLocale, String message) {
+        if ("hi".equals(activeLocale)) {
+            return "स्कैन विफल: " + message + "\nइसके आधार पर कुछ भी फ़्लैश न करें।";
+        }
+        if ("es".equals(activeLocale)) {
+            return "Error al escanear: " + message + "\nNo flashees nada basándote en esto.";
+        }
+        return "Scan failed: " + message + "\nDo not flash anything based on this.";
     }
 
     private static String hindiSummary(String kind) {

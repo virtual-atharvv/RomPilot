@@ -12,11 +12,12 @@ pub use key_loader::{LoadedSigningKey, MAX_PRIVATE_KEY_FILE_BYTES};
 
 use registry::{
     check_recipe_safety_invariants, lint_attestation_value, lint_brand_policy_value,
-    lint_recipe_value, parse_rfc3339_utc_components, validate_bundle_metadata,
-    validate_recipe_collection, validate_recipe_lint, validate_signing_metadata,
-    BootloaderUnlockMethod, BrandUnlockPolicy, CommunityAttestation, DeviceFamily, DeviceRecipe,
-    PinnedVerifyingKey, RecipeLintViolation, Registry, RegistryError, RegistryTrustPolicy,
-    SignedRegistryBundle, TrustTier, UnlockPolicy, VerifyingKey, REGISTRY_BUNDLE_SCHEMA_VERSION,
+    lint_recipe_value, parse_rfc3339_utc_components, validate_brand_policies,
+    validate_bundle_metadata, validate_recipe_collection, validate_recipe_lint,
+    validate_signing_metadata, BootloaderUnlockMethod, BrandUnlockPolicy, CommunityAttestation,
+    DeviceFamily, DeviceRecipe, PinnedVerifyingKey, RecipeLintViolation, Registry, RegistryError,
+    RegistryTrustPolicy, SignedRegistryBundle, TrustTier, UnlockPolicy, VerifyingKey,
+    REGISTRY_BUNDLE_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use sources::{
@@ -121,6 +122,28 @@ pub fn sign_registry_bundle(
     recipes: &[DeviceRecipe],
     key: &LoadedSigningKey,
 ) -> Result<SignedRegistryBundle, SignerError> {
+    sign_registry_bundle_with_brands(
+        key_id,
+        issued_at,
+        bundle_version,
+        expires_at,
+        recipes,
+        &[],
+        key,
+    )
+}
+
+/// Validates recipes, optional `brand_policies`, and metadata, signs `rompilot.registry.v1`
+/// offline, and round-trip verifies via `Registry::from_signed_bundle_with_policy`.
+pub fn sign_registry_bundle_with_brands(
+    key_id: &str,
+    issued_at: &str,
+    bundle_version: u64,
+    expires_at: Option<&str>,
+    recipes: &[DeviceRecipe],
+    brand_policies: &[BrandUnlockPolicy],
+    key: &LoadedSigningKey,
+) -> Result<SignedRegistryBundle, SignerError> {
     validate_bundle_metadata(key_id, issued_at, bundle_version, expires_at)?;
     validate_recipe_collection(recipes)?;
     for recipe in recipes {
@@ -134,6 +157,7 @@ pub fn sign_registry_bundle(
             return Err(SignerError::Registry(RegistryError::InvalidRecipe(joined)));
         }
     }
+    validate_brand_policies(brand_policies)?;
     let recipes_json = serde_json::to_string(recipes)?;
 
     let mut bundle = SignedRegistryBundle {
@@ -143,9 +167,10 @@ pub fn sign_registry_bundle(
         bundle_version,
         expires_at: expires_at.map(str::to_string),
         recipes_json,
+        brand_policies: brand_policies.to_vec(),
         signature_hex: String::new(),
     };
-    let payload = bundle.signing_payload();
+    let payload = bundle.canonical_signing_payload()?;
     bundle.signature_hex = key.sign_hex(&payload);
 
     let pub_hex = key.verifying_key_hex()?;
@@ -331,16 +356,26 @@ pub fn verify_signed_artifact(
                 allow_unpinned_custom_key: false,
             };
             let (reg, tier) = Registry::from_signed_bundle_with_policy(raw_json, None, &policy)?;
+            let details = if reg.brand_policies().is_empty() {
+                format!(
+                    "verified bundle_version={} with {} device recipe(s)",
+                    parsed.bundle_version,
+                    reg.recipes().len()
+                )
+            } else {
+                format!(
+                    "verified bundle_version={} with {} device recipe(s) and {} brand policy/policies",
+                    parsed.bundle_version,
+                    reg.recipes().len(),
+                    reg.brand_policies().len()
+                )
+            };
             Ok(VerificationSummary {
                 kind: "registry".to_string(),
                 schema_version: parsed.schema_version,
                 key_id: parsed.key_id,
                 trust_tier: tier,
-                details: format!(
-                    "verified bundle_version={} with {} device recipe(s)",
-                    parsed.bundle_version,
-                    reg.recipes().len()
-                ),
+                details,
             })
         }
         ArtifactKind::Update => {
@@ -497,6 +532,18 @@ pub struct DevicePageDetail {
     pub recipe: DeviceRecipe,
 }
 
+/// Brand unlock-policy entry emitted into `<out-dir>/brands.json` by `rompilot-signer export-pages`
+/// when a verified [`SignedRegistryBundle`] includes `brand_policies`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrandPageEntry {
+    pub bundle_key_id: String,
+    pub bundle_issued_at: String,
+    pub bundle_version: u64,
+    pub trust_tier: TrustTier,
+    #[serde(flatten)]
+    pub policy: BrandUnlockPolicy,
+}
+
 /// Summary report returned by `export_pages_from_bundle_json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportPagesReport {
@@ -504,6 +551,10 @@ pub struct ExportPagesReport {
     pub devices_count: usize,
     pub index_path: String,
     pub device_files: Vec<String>,
+    #[serde(default)]
+    pub brand_policies_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brands_path: Option<String>,
     pub key_id: String,
     pub bundle_version: u64,
     pub trust_tier: TrustTier,
@@ -862,35 +913,72 @@ pub fn lint_registry(
     Ok(report)
 }
 
-/// Collects, lint-validates, deduplicates, and canonically sorts all `*.json` recipe files in `dir`.
-pub fn bundle_registry_dir(dir: &Path) -> Result<Vec<DeviceRecipe>, SignerError> {
+fn load_json_objects_from_dir(
+    dir: &Path,
+    item_kind: &str,
+    empty_array_err: fn(String) -> RegistryError,
+) -> Result<Vec<serde_json::Value>, SignerError> {
     let files = collect_sorted_json_files(dir)?;
-    let mut recipes = Vec::new();
+    let mut values = Vec::new();
     for file_path in files {
         let raw = read_bounded_non_symlink_text(&file_path, MAX_INPUT_JSON_BYTES)?;
         let parsed: serde_json::Value = serde_json::from_str(&raw)?;
         match parsed {
             serde_json::Value::Array(items) => {
                 if items.is_empty() {
-                    return Err(SignerError::Registry(RegistryError::InvalidRecipe(
-                        format!(
-                            "recipe array in '{}' must not be empty",
-                            file_path.display()
-                        ),
-                    )));
+                    return Err(SignerError::Registry(empty_array_err(format!(
+                        "{item_kind} array in '{}' must not be empty",
+                        file_path.display()
+                    ))));
                 }
-                for item in items {
-                    recipes.push(validate_recipe_lint(&item)?);
-                }
+                values.extend(items);
             }
-            other => {
-                recipes.push(validate_recipe_lint(&other)?);
-            }
+            other => values.push(other),
         }
+    }
+    Ok(values)
+}
+
+/// Collects, lint-validates, deduplicates, and canonically sorts all `*.json` recipe files in `dir`.
+pub fn bundle_registry_dir(dir: &Path) -> Result<Vec<DeviceRecipe>, SignerError> {
+    let items = load_json_objects_from_dir(dir, "recipe", RegistryError::InvalidRecipe)?;
+    let mut recipes = Vec::with_capacity(items.len());
+    for item in items {
+        recipes.push(validate_recipe_lint(&item)?);
     }
     validate_recipe_collection(&recipes)?;
     recipes.sort_by(|a, b| a.codename.cmp(&b.codename));
     Ok(recipes)
+}
+
+/// Collects, lint-validates, deduplicates, and canonically sorts all `*.json` brand policy files in `dir`.
+pub fn bundle_brands_dir(dir: &Path) -> Result<Vec<BrandUnlockPolicy>, SignerError> {
+    let items = load_json_objects_from_dir(dir, "brand policy", RegistryError::InvalidBrandPolicy)?;
+    let mut policies = Vec::with_capacity(items.len());
+    for item in items {
+        let violations = lint_brand_policy_value(&item);
+        if !violations.is_empty() {
+            let joined = violations
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(SignerError::Registry(RegistryError::InvalidBrandPolicy(
+                joined,
+            )));
+        }
+        let policy: BrandUnlockPolicy = serde_json::from_value(item)?;
+        policy.validate()?;
+        policies.push(policy);
+    }
+    validate_brand_policies(&policies)?;
+    policies.sort_by(|a, b| {
+        a.brand
+            .to_ascii_lowercase()
+            .cmp(&b.brand.to_ascii_lowercase())
+            .then_with(|| a.brand.cmp(&b.brand))
+    });
+    Ok(policies)
 }
 
 /// Verifies `bundle_json` signature & policy FIRST via `Registry::from_signed_bundle_with_policy`
@@ -1012,11 +1100,42 @@ pub fn export_pages_from_bundle_json(
     let index_json = serde_json::to_string_pretty(&summaries)?;
     write_non_symlink_file(&index_path, &index_json)?;
 
+    let mut brand_policies = registry.brand_policies().to_vec();
+    let (brand_policies_count, brands_path) = if !brand_policies.is_empty() {
+        brand_policies.sort_by(|a, b| {
+            a.brand
+                .to_ascii_lowercase()
+                .cmp(&b.brand.to_ascii_lowercase())
+                .then_with(|| a.brand.cmp(&b.brand))
+        });
+        let brand_entries: Vec<BrandPageEntry> = brand_policies
+            .into_iter()
+            .map(|policy| BrandPageEntry {
+                bundle_key_id: bundle_key_id.clone(),
+                bundle_issued_at: bundle_issued_at.clone(),
+                bundle_version,
+                trust_tier,
+                policy,
+            })
+            .collect();
+        let brands_file_path = out_dir.join("brands.json");
+        let brands_json = serde_json::to_string_pretty(&brand_entries)?;
+        write_non_symlink_file(&brands_file_path, &brands_json)?;
+        (
+            brand_entries.len(),
+            Some(brands_file_path.display().to_string()),
+        )
+    } else {
+        (0, None)
+    };
+
     Ok(ExportPagesReport {
         out_dir: out_dir.display().to_string(),
         devices_count: summaries.len(),
         index_path: index_path.display().to_string(),
         device_files,
+        brand_policies_count,
+        brands_path,
         key_id: bundle_key_id,
         bundle_version,
         trust_tier,
@@ -1505,10 +1624,13 @@ mod tests {
         )
         .expect("signed bundle exports pages");
         assert_eq!(report.devices_count, 2);
+        assert_eq!(report.brand_policies_count, 0);
+        assert!(report.brands_path.is_none());
         assert_eq!(report.trust_tier, TrustTier::PinnedProductionKey);
         assert!(out_ok.join("devices.json").is_file());
         assert!(out_ok.join("bluejay.json").is_file());
         assert!(out_ok.join("kebab.json").is_file());
+        assert!(!out_ok.join("brands.json").exists());
 
         let index: Vec<DevicePageSummary> = serde_json::from_str(
             &fs::read_to_string(out_ok.join("devices.json")).expect("reads index"),
@@ -1556,6 +1678,151 @@ mod tests {
         )
         .is_err());
         assert!(!out_expired.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bundle_brands_dir_sign_and_export_pages_handles_brand_policies_and_fails_closed() {
+        let dir = temp_dir_for("brands-bundle-export");
+        let brands_dir = dir.join("brands");
+        let pages_dir = dir.join("pages");
+        let bad_pages_dir = dir.join("pages-tampered-brand");
+        fs::create_dir_all(&brands_dir).expect("brands dir");
+
+        let samsung = serde_json::json!({
+            "format_version": "1.0.0",
+            "brand": "samsung",
+            "display_name": "Samsung",
+            "status": "never_supported",
+            "unlock_method": "none",
+            "summary": "Samsung One UI 8+ removes OEM unlocking.",
+            "provenance": [{
+                "source_url": "https://docs.samsungknox.com/admin/knox-platform-for-enterprise/",
+                "retrieved_at": "2026-12-18"
+            }]
+        });
+        let huawei = serde_json::json!({
+            "format_version": "1.0.0",
+            "brand": "huawei",
+            "display_name": "Huawei",
+            "status": "discontinued",
+            "unlock_method": "none",
+            "summary": "Huawei discontinued official bootloader unlock codes in May 2018.",
+            "provenance": [{
+                "source_url": "https://consumer.huawei.com/en/community/details/Unlock-HUAWEI-bootloader/topicId-153194/",
+                "retrieved_at": "2026-12-18"
+            }]
+        });
+        fs::write(
+            brands_dir.join("samsung.json"),
+            serde_json::to_string_pretty(&samsung).expect("json"),
+        )
+        .expect("writes samsung");
+        fs::write(
+            brands_dir.join("huawei.json"),
+            serde_json::to_string_pretty(&huawei).expect("json"),
+        )
+        .expect("writes huawei");
+
+        let bundled_brands = bundle_brands_dir(&brands_dir).expect("brands bundle cleanly");
+        assert_eq!(bundled_brands.len(), 2);
+        assert_eq!(bundled_brands[0].brand, "huawei");
+        assert_eq!(bundled_brands[1].brand, "samsung");
+
+        let key = LoadedSigningKey::from_bytes_auto(&test_seed(0x88)).expect("key");
+        let pub_hex = key.verifying_key_hex().expect("pub hex");
+        let recipe = attested_or_provenanced_recipe("bluejay", "Pixel 6a");
+
+        let bundle = sign_registry_bundle_with_brands(
+            "rompilot-registry-prod-v1",
+            "2026-12-20T00:00:00Z",
+            2,
+            Some("2027-06-01T00:00:00Z"),
+            &[recipe],
+            &bundled_brands,
+            &key,
+        )
+        .expect("signs bundle with brands");
+        let bundle_json = bundle.to_pretty_json().expect("bundle json");
+
+        let summary = verify_signed_artifact(
+            ArtifactKind::Registry,
+            &bundle_json,
+            &VerifyOptions {
+                pubkey_hex: &pub_hex,
+                now_utc: Some("2026-12-20T12:00:00Z"),
+                current_app_version: None,
+                allow_prerelease: false,
+                expected_codename: None,
+                allowed_hosts: &[],
+                allowed_suffixes: &[],
+            },
+        )
+        .expect("verifies bundle with brand policies");
+        assert!(summary.details.contains("2 brand policy/policies"));
+
+        let export_report = export_pages_from_bundle_json(
+            &bundle_json,
+            &pub_hex,
+            &pages_dir,
+            Some("2026-12-20T12:00:00Z"),
+        )
+        .expect("exports pages with brands.json");
+        assert_eq!(export_report.devices_count, 1);
+        assert_eq!(export_report.brand_policies_count, 2);
+        assert!(export_report.brands_path.is_some());
+        assert!(pages_dir.join("devices.json").is_file());
+        assert!(pages_dir.join("bluejay.json").is_file());
+        assert!(pages_dir.join("brands.json").is_file());
+
+        let exported_raw = fs::read_to_string(pages_dir.join("brands.json")).expect("reads brands");
+        let exported_entries: Vec<BrandPageEntry> =
+            serde_json::from_str(&exported_raw).expect("parses BrandPageEntry");
+        assert_eq!(exported_entries.len(), 2);
+        assert_eq!(exported_entries[0].policy.brand, "huawei");
+        assert_eq!(exported_entries[1].policy.brand, "samsung");
+        assert_eq!(exported_entries[0].bundle_version, 2);
+        let exported_policies: Vec<BrandUnlockPolicy> =
+            serde_json::from_str(&exported_raw).expect("parses BrandUnlockPolicy");
+        assert_eq!(exported_policies, bundled_brands);
+
+        // Tampering with brand_policies fails closed without creating output files.
+        let tampered_brand_json = bundle_json.replace(
+            "Samsung One UI 8+ removes OEM unlocking.",
+            "Samsung allows all unlocks.",
+        );
+        assert!(export_pages_from_bundle_json(
+            &tampered_brand_json,
+            &pub_hex,
+            &bad_pages_dir,
+            Some("2026-12-20T12:00:00Z"),
+        )
+        .is_err());
+        assert!(!bad_pages_dir.exists());
+
+        // Invalid brand policy in brands_dir fails bundle_brands_dir.
+        let bad_brand = serde_json::json!({
+            "format_version": "1.0.0",
+            "brand": "invalid_http",
+            "display_name": "Invalid",
+            "status": "never_supported",
+            "unlock_method": "none",
+            "summary": "Insecure provenance url.",
+            "provenance": [{
+                "source_url": "http://insecure.example",
+                "retrieved_at": "2026-12-20"
+            }]
+        });
+        fs::write(
+            brands_dir.join("invalid.json"),
+            serde_json::to_string_pretty(&bad_brand).expect("json"),
+        )
+        .expect("writes bad brand");
+        assert!(matches!(
+            bundle_brands_dir(&brands_dir),
+            Err(SignerError::Registry(RegistryError::InvalidBrandPolicy(_)))
+        ));
 
         let _ = fs::remove_dir_all(&dir);
     }

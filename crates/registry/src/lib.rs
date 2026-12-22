@@ -409,6 +409,8 @@ pub struct SignedRegistryBundle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<String>,
     pub recipes_json: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brand_policies: Vec<BrandUnlockPolicy>,
     pub signature_hex: String,
 }
 
@@ -717,8 +719,12 @@ fn validate_partition_list(
 
 impl SignedRegistryBundle {
     /// Returns the unambiguously delimited domain-separated byte payload covered by `signature_hex`.
-    pub fn signing_payload(&self) -> Vec<u8> {
-        format!(
+    ///
+    /// Legacy bundles without `brand_policies` produce the exact 7-field v1.0.0 payload so
+    /// existing signatures continue verifying identically. When `brand_policies` is non-empty,
+    /// a domain-separated length-prefixed canonical JSON array is appended.
+    pub fn canonical_signing_payload(&self) -> Result<Vec<u8>, RegistryError> {
+        let mut payload = format!(
             "{}\n{}\n{}\n{}\n{}\n{}\n{}",
             self.schema_version,
             self.key_id,
@@ -727,8 +733,23 @@ impl SignedRegistryBundle {
             self.expires_at.as_deref().unwrap_or(""),
             self.recipes_json.len(),
             self.recipes_json
-        )
-        .into_bytes()
+        );
+        if !self.brand_policies.is_empty() {
+            let brands_json = serde_json::to_string(&self.brand_policies).map_err(|err| {
+                RegistryError::InvalidBundle(format!("failed to serialize brand policies: {err}"))
+            })?;
+            payload.push_str(&format!(
+                "\nbrand_policies\n{}\n{}",
+                brands_json.len(),
+                brands_json
+            ));
+        }
+        Ok(payload.into_bytes())
+    }
+
+    /// Returns the unambiguously delimited domain-separated byte payload covered by `signature_hex`.
+    pub fn signing_payload(&self) -> Vec<u8> {
+        self.canonical_signing_payload().unwrap_or_default()
     }
 
     /// Deserializes a JSON-encoded signed registry bundle.
@@ -766,10 +787,34 @@ impl SignedRegistryBundle {
         recipes: &[DeviceRecipe],
         signer: &EphemeralSigningKey,
     ) -> Result<Self, RegistryError> {
+        Self::sign_with_metadata_and_brands(
+            key_id,
+            issued_at,
+            bundle_version,
+            expires_at,
+            recipes,
+            &[],
+            signer,
+        )
+    }
+
+    /// Validates `recipes`, `brand_policies`, and metadata (`key_id`, RFC 3339 UTC
+    /// `issued_at`/`expires_at`, `bundle_version`), and signs the bundle offline.
+    #[cfg(any(test, feature = "test-signing"))]
+    pub fn sign_with_metadata_and_brands(
+        key_id: impl Into<String>,
+        issued_at: impl Into<String>,
+        bundle_version: u64,
+        expires_at: Option<String>,
+        recipes: &[DeviceRecipe],
+        brand_policies: &[BrandUnlockPolicy],
+        signer: &EphemeralSigningKey,
+    ) -> Result<Self, RegistryError> {
         let key_id = key_id.into();
         let issued_at = issued_at.into();
         validate_bundle_metadata(&key_id, &issued_at, bundle_version, expires_at.as_deref())?;
         validate_recipe_collection(recipes)?;
+        validate_brand_policies(brand_policies)?;
         let recipes_json = serde_json::to_string(recipes).map_err(|err| {
             RegistryError::InvalidBundle(format!("failed to serialize recipes: {err}"))
         })?;
@@ -781,9 +826,10 @@ impl SignedRegistryBundle {
             bundle_version,
             expires_at,
             recipes_json,
+            brand_policies: brand_policies.to_vec(),
             signature_hex: String::new(),
         };
-        let payload = bundle.signing_payload();
+        let payload = bundle.canonical_signing_payload()?;
         bundle.signature_hex = signer.sign_hex(&payload);
         Ok(bundle)
     }
@@ -802,6 +848,8 @@ pub struct Registry {
     bundle_version: Option<u64>,
     expires_at: Option<String>,
     recipes: Vec<DeviceRecipe>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    brand_policies: Vec<BrandUnlockPolicy>,
 }
 
 impl Default for Registry {
@@ -821,6 +869,7 @@ impl Registry {
             bundle_version: None,
             expires_at: None,
             recipes: Vec::new(),
+            brand_policies: Vec::new(),
         }
     }
 
@@ -835,6 +884,7 @@ impl Registry {
             bundle_version: None,
             expires_at: None,
             recipes,
+            brand_policies: Vec::new(),
         }
     }
 
@@ -868,7 +918,7 @@ impl Registry {
         )?;
 
         // Verify signature on raw untrusted payload BEFORE deserializing recipes_json.
-        let payload = bundle.signing_payload();
+        let payload = bundle.canonical_signing_payload()?;
         verifying_key
             .verify_hex(&payload, &bundle.signature_hex)
             .map_err(|_| RegistryError::UnverifiedSignature)?;
@@ -876,6 +926,7 @@ impl Registry {
         let recipes: Vec<DeviceRecipe> = serde_json::from_str(&bundle.recipes_json)
             .map_err(|err| RegistryError::InvalidRecipe(format!("invalid recipes JSON: {err}")))?;
         validate_recipe_collection(&recipes)?;
+        validate_brand_policies(&bundle.brand_policies)?;
 
         Ok(Self {
             signature_status: SignatureStatus::Verified,
@@ -885,6 +936,7 @@ impl Registry {
             bundle_version: Some(bundle.bundle_version),
             expires_at: bundle.expires_at.clone(),
             recipes,
+            brand_policies: bundle.brand_policies.clone(),
         })
     }
 
@@ -1076,6 +1128,14 @@ impl Registry {
     /// Returns the loaded recipes slice (empty unless verified).
     pub fn recipes(&self) -> &[DeviceRecipe] {
         &self.recipes
+    }
+
+    /// Returns the verified brand unlock policies slice (empty unless verified).
+    pub fn brand_policies(&self) -> &[BrandUnlockPolicy] {
+        if self.signature_status != SignatureStatus::Verified {
+            return &[];
+        }
+        &self.brand_policies
     }
 
     /// Finds an exact recipe match for `codename`, `model`, and optional `sku`.
@@ -2523,6 +2583,7 @@ mod tests {
     fn empty_registry_is_unverified_and_returns_none() {
         let registry = Registry::empty();
         assert_eq!(registry.signature_status(), SignatureStatus::Unverified);
+        assert!(registry.brand_policies().is_empty());
         assert!(registry
             .find_matching("sim-device", "RomPilot Sim Phone", Some("SIM-01"))
             .is_none());
@@ -2925,6 +2986,7 @@ mod tests {
             bundle_version: 2,
             expires_at: None,
             recipes_json: v2_raw_json,
+            brand_policies: Vec::new(),
             signature_hex: String::new(),
         };
         forged_v2_bundle.signature_hex = signer.sign_hex(&forged_v2_bundle.signing_payload());
@@ -3283,5 +3345,188 @@ mod tests {
             decoded_oneplus.unlock_method,
             BootloaderUnlockMethod::FastbootOemUnlock
         );
+    }
+
+    #[test]
+    fn signed_bundle_brand_policies_preserve_legacy_payload_and_fail_closed_on_tamper_or_invalid_policy(
+    ) {
+        let signer = ephemeral_test_signer(41);
+        let recipe = synthetic_recipe();
+        let recipes_json = serde_json::to_string(&[&recipe]).expect("recipes serialize");
+
+        // (a) Legacy bundle JSON omitting `brand_policies` produces exact 7-field signing bytes and verifies cleanly.
+        let legacy_signing_bytes = format!(
+            "{}\nlegacy-key\n2026-12-15T00:00:00Z\n1\n\n{}\n{}",
+            super::REGISTRY_BUNDLE_SCHEMA_VERSION,
+            recipes_json.len(),
+            recipes_json
+        )
+        .into_bytes();
+        let legacy_sig = signer.sign_hex(&legacy_signing_bytes);
+        let legacy_json = serde_json::json!({
+            "schema_version": super::REGISTRY_BUNDLE_SCHEMA_VERSION,
+            "key_id": "legacy-key",
+            "issued_at": "2026-12-15T00:00:00Z",
+            "bundle_version": 1,
+            "recipes_json": recipes_json,
+            "signature_hex": legacy_sig,
+        })
+        .to_string();
+        let parsed_legacy = SignedRegistryBundle::from_json(&legacy_json).expect("parses legacy");
+        assert!(parsed_legacy.brand_policies.is_empty());
+        assert_eq!(parsed_legacy.signing_payload(), legacy_signing_bytes);
+        let legacy_policy = RegistryTrustPolicy {
+            pinned_keys: vec![PinnedVerifyingKey {
+                key_id: "legacy-key".to_string(),
+                verifying_key_hex: signer.verifying_key().to_hex(),
+            }],
+            revoked_key_ids: Vec::new(),
+            min_bundle_version: 1,
+            min_issued_at_utc: None,
+            current_time_utc: Some("2026-12-16T00:00:00Z".to_string()),
+            allow_unpinned_custom_key: false,
+        };
+        let (legacy_reg, _) =
+            Registry::from_signed_bundle_with_policy(&legacy_json, None, &legacy_policy)
+                .expect("legacy bundle verifies");
+        assert!(legacy_reg.brand_policies().is_empty());
+
+        // Injecting a brand policy into a legacy bundle without re-signing fails closed.
+        let bundled_brands = super::bundled_brand_unlock_policies();
+        let mut injected = parsed_legacy;
+        injected.brand_policies = vec![bundled_brands[0].clone()];
+        let injected_json = injected.to_pretty_json().expect("serializes");
+        assert!(matches!(
+            Registry::from_signed_bundle_with_policy(&injected_json, None, &legacy_policy),
+            Err(RegistryError::UnverifiedSignature)
+        ));
+
+        // (b) Bundle signed with brand_policies signs, verifies, and exposes them on Registry.
+        let signed = SignedRegistryBundle::sign_with_metadata_and_brands(
+            "brand-key-01",
+            "2026-12-18T00:00:00Z",
+            2,
+            Some("2027-06-01T00:00:00Z".to_string()),
+            &[recipe],
+            &bundled_brands,
+            &signer,
+        )
+        .expect("bundle with brand_policies signs");
+        let signed_json = signed.to_pretty_json().expect("serializes");
+        let brand_policy_trust = RegistryTrustPolicy {
+            pinned_keys: vec![PinnedVerifyingKey {
+                key_id: "brand-key-01".to_string(),
+                verifying_key_hex: signer.verifying_key().to_hex(),
+            }],
+            revoked_key_ids: Vec::new(),
+            min_bundle_version: 1,
+            min_issued_at_utc: None,
+            current_time_utc: Some("2026-12-19T00:00:00Z".to_string()),
+            allow_unpinned_custom_key: false,
+        };
+        let (verified_reg, tier) =
+            Registry::from_signed_bundle_with_policy(&signed_json, None, &brand_policy_trust)
+                .expect("signed bundle with brand policies verifies");
+        assert_eq!(tier, TrustTier::PinnedProductionKey);
+        assert_eq!(verified_reg.brand_policies(), bundled_brands.as_slice());
+
+        // Tampering with brand_policies (value edit, reorder, or stripping) fails signature verification.
+        let mut tampered_summary = signed.clone();
+        tampered_summary.brand_policies[0].summary = "Tampered summary".to_string();
+        assert!(matches!(
+            Registry::from_signed_bundle_with_policy(
+                &tampered_summary.to_pretty_json().expect("serializes"),
+                None,
+                &brand_policy_trust
+            ),
+            Err(RegistryError::UnverifiedSignature)
+        ));
+
+        let mut stripped = signed.clone();
+        stripped.brand_policies.clear();
+        assert!(matches!(
+            Registry::from_signed_bundle_with_policy(
+                &stripped.to_pretty_json().expect("serializes"),
+                None,
+                &brand_policy_trust
+            ),
+            Err(RegistryError::UnverifiedSignature)
+        ));
+
+        let mut reordered = signed;
+        reordered.brand_policies.reverse();
+        assert!(matches!(
+            Registry::from_signed_bundle_with_policy(
+                &reordered.to_pretty_json().expect("serializes"),
+                None,
+                &brand_policy_trust
+            ),
+            Err(RegistryError::UnverifiedSignature)
+        ));
+
+        // Signed bundle containing an invalid BrandUnlockPolicy (http:// URL or duplicate brand) fails closed.
+        let mut bad_url_policy = bundled_brands[0].clone();
+        bad_url_policy.provenance[0].source_url = "http://insecure.example.com".to_string();
+        assert!(SignedRegistryBundle::sign_with_metadata_and_brands(
+            "brand-key-01",
+            "2026-12-18T00:00:00Z",
+            3,
+            None,
+            &[synthetic_recipe()],
+            std::slice::from_ref(&bad_url_policy),
+            &signer,
+        )
+        .is_err());
+
+        let mut forged_bad_brand_bundle = SignedRegistryBundle {
+            schema_version: super::REGISTRY_BUNDLE_SCHEMA_VERSION.to_string(),
+            key_id: "brand-key-01".to_string(),
+            issued_at: "2026-12-18T00:00:00Z".to_string(),
+            bundle_version: 3,
+            expires_at: None,
+            recipes_json: serde_json::to_string(&[synthetic_recipe()]).expect("serializes"),
+            brand_policies: vec![bad_url_policy],
+            signature_hex: String::new(),
+        };
+        forged_bad_brand_bundle.signature_hex = signer.sign_hex(
+            &forged_bad_brand_bundle
+                .canonical_signing_payload()
+                .expect("payload"),
+        );
+        assert!(matches!(
+            Registry::from_signed_bundle_with_policy(
+                &forged_bad_brand_bundle
+                    .to_pretty_json()
+                    .expect("serializes"),
+                None,
+                &brand_policy_trust
+            ),
+            Err(RegistryError::InvalidBrandPolicy(_))
+        ));
+
+        let dup_brand = bundled_brands[0].clone();
+        let mut forged_dup_bundle = SignedRegistryBundle {
+            schema_version: super::REGISTRY_BUNDLE_SCHEMA_VERSION.to_string(),
+            key_id: "brand-key-01".to_string(),
+            issued_at: "2026-12-18T00:00:00Z".to_string(),
+            bundle_version: 4,
+            expires_at: None,
+            recipes_json: serde_json::to_string(&[synthetic_recipe()]).expect("serializes"),
+            brand_policies: vec![dup_brand.clone(), dup_brand],
+            signature_hex: String::new(),
+        };
+        forged_dup_bundle.signature_hex = signer.sign_hex(
+            &forged_dup_bundle
+                .canonical_signing_payload()
+                .expect("payload"),
+        );
+        assert!(matches!(
+            Registry::from_signed_bundle_with_policy(
+                &forged_dup_bundle.to_pretty_json().expect("serializes"),
+                None,
+                &brand_policy_trust
+            ),
+            Err(RegistryError::InvalidBrandPolicy(_))
+        ));
     }
 }
