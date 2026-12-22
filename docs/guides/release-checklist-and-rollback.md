@@ -7,7 +7,7 @@
 ## 1. Pre-Release Eligibility & Branch Promotion (`pvt -> dev -> main`)
 
 ### Step 1: Version & Build-Safety Preflight (on `pvt`)
-- [ ] **Version alignment:** Confirm `[workspace.package].version` in [`Cargo.toml`](../../Cargo.toml) and `version` in [`apps/desktop/src-tauri/tauri.conf.json`](../../apps/desktop/src-tauri/tauri.conf.json) match the target base version `X.Y.Z`.
+- [ ] **Version alignment:** Confirm [`Cargo.toml`](../../Cargo.toml) (`[workspace.package].version`), [`apps/desktop/src-tauri/tauri.conf.json`](../../apps/desktop/src-tauri/tauri.conf.json), [`apps/desktop/package.json`](../../apps/desktop/package.json), [`.release-please-manifest.json`](../../.release-please-manifest.json), and lockfiles (`Cargo.lock`, `apps/desktop/package-lock.json`) all match `X.Y.Z` via `python3 -B scripts/check_version_alignment.py` (`cargo update --workspace --offline` syncs `Cargo.lock` locally; [`.github/workflows/release-please.yml`](../../.github/workflows/release-please.yml) automates this on the Release PR branch).
 - [ ] **Write isolation check:** Verify `apps/desktop/src-tauri/Cargo.toml` keeps `default = []` so standard GA/beta/nightly releases expose **`real_flash_enabled: false`** (*Writes Disabled*). Any `--features test-flash` test build must stay isolated to clearly labelled test releases and never replace default/GA artifacts.
 - [ ] **Local & CI validation gates pass on `pvt`:**
   - `cargo fmt --all --check`

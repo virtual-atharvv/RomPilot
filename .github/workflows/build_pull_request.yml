@@ -96,6 +96,8 @@ jobs:
           python3 -B scripts/generate_package_manifests.py --self-test
           python3 -B scripts/check_i18n_parity.py --self-test
           python3 -B scripts/check_i18n_parity.py
+          python3 -B scripts/check_version_alignment.py --self-test
+          python3 -B scripts/check_version_alignment.py
           python3 -B scripts/create_good_first_issues.py --self-test
           python3 -B scripts/create_good_first_issues.py --dry-run
           python3 -B scripts/test_telegram_channel_bot.py
@@ -169,7 +171,7 @@ jobs:
           openssl genpkey -algorithm ed25519 -out "$test_key"
           chmod 0400 "$test_key"
           pubkey_hex=$(cargo run --locked -p signer -- pubkey --key-file "$test_key")
-          cargo run --locked -p signer -- lint-registry --recipes-dir registry/recipes --brands-dir registry/brands
+          cargo run --locked -p signer -- lint-registry --recipes-dir registry/recipes --brands-dir registry/brands --attestations-dir registry/attestations
           cargo run --locked -p signer -- bundle-registry --dir registry/recipes --out "$bundled_array"
           cargo run --locked -p signer -- sign-registry \
             --key-file "$test_key" \

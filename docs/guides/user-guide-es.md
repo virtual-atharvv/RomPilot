@@ -38,6 +38,7 @@ Esta guía te lleva desde la descarga de RomPilot hasta leer el análisis de tu 
    ```
 4. **Aviso de Windows SmartScreen / macOS Gatekeeper:**
    - Las compilaciones `Nightly` y preliminares sin firmar activan avisos de Windows SmartScreen (*«Windows protegió tu PC»*, *Editor desconocido*) o de macOS Gatekeeper. Incluso los certificados de Windows recién firmados muestran avisos de SmartScreen mientras se construye reputación. **Solo** continúa tras un aviso de SmartScreen después de confirmar que tu hash `SHA256SUMS` y la atestación de GitHub coinciden.
+   - Las instrucciones paso a paso para cada sistema operativo (y qué *no* desactivar) están en [`install-notes-unsigned.md`](install-notes-unsigned.md).
 
 ---
 
