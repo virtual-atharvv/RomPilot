@@ -30,4 +30,4 @@ the app code is GPL-3.0-only like the rest of RomPilot.
 
 "Copy report" and "Share redacted report" give the on-screen text plus a JSON block in the desktop Scout's
 `rompilot.scout.v1` schema (no serial number or other identifier). Sharing only happens when you pick a target.
-English, Hindi, and Spanish (EN / HI / ES) one-line verdict summaries and button labels can be toggled in-app (selected automatically from Android's locale or via the language button); technical property details stay in English.
+English, Hindi, and Spanish (EN / HI / ES) one-line verdict summaries, section headings, attribution notices, and button labels can be toggled in-app (selected automatically from Android's locale or via the language button); technical property details stay in English.

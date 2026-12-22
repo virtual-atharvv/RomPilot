@@ -428,6 +428,36 @@ export interface TranslationDictionary {
   oracleStep5R4TierANotice: string;
   publicPageDescription: string;
   vaultVerifyDescription: string;
+  planRehearsalHeading: string;
+  planRehearsalDescription: string;
+  planRehearsalZeroWritesPill: string;
+  planRehearsalStockShaLabel: string;
+  planRehearsalRomShaLabel: string;
+  planRehearsalUseMatchedRomButton: string;
+  planRehearsalConsentLabel: string;
+  planRehearsalRunButton: string;
+  planRehearsalRunningButton: string;
+  planRehearsalRefusedPrefix: string;
+  planRehearsalStepsHeading: string;
+  planRehearsalDestructivePill: string;
+  planRehearsalNonDestructivePill: string;
+  planRehearsalUserActionPill: string;
+  vaultMediaHeading: string;
+  vaultMediaDescription: string;
+  vaultBackupRootLabel: string;
+  vaultTargetSerialLabel: string;
+  vaultFoldersGroupLabel: string;
+  vaultBackupRunButton: string;
+  vaultBackupRunningButton: string;
+  vaultVerifyManifestButton: string;
+  vaultBackupResultSummary: string;
+  vaultBackupAbsentFoldersNotice: string;
+  vaultRestoreSectionHeading: string;
+  vaultRestoreDisabledR2Notice: string;
+  vaultRestoreConfirmLabel: string;
+  vaultRestoreButton: string;
+  vaultRestoreRunningButton: string;
+  vaultRestoreSuccessNotice: string;
   familyPixelLabel: string;
   familyMotorolaLabel: string;
   familyOnePlusGlobalLabel: string;
@@ -1016,6 +1046,42 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'Builds a redacted per-codename Markdown summary page (06_STARTUP_PLAN.md) showing identity, brand unlock posture, and trust disclaimers without leaking identifiers.',
     vaultVerifyDescription:
       'Streams and hashes an explicit non-symlink file handle on disk (audited sha2).',
+    planRehearsalHeading: 'Rehearse Flash Plan (Zero Writes — v0.4 Preview)',
+    planRehearsalDescription:
+      'Simulates ordered planner steps and R4/S3/S4/S5/S12 safety gates against your scanned device and signed registry bundle with 0 device writes executed and zero USB subprocesses.',
+    planRehearsalZeroWritesPill: '{count} device writes executed',
+    planRehearsalStockShaLabel: 'Stock Restore SHA-256 (64-char hex, S4)',
+    planRehearsalRomShaLabel: 'ROM Archive SHA-256 (64-char hex, S3)',
+    planRehearsalUseMatchedRomButton: 'Use Selected Verified ROM SHA-256',
+    planRehearsalConsentLabel:
+      'I understand that unlocking the bootloader and flashing a custom ROM erases all apps, settings, and user files on this phone, and that RomPilot backs up media/shared files only (S12).',
+    planRehearsalRunButton: 'Rehearse Flash Plan (0 Writes)',
+    planRehearsalRunningButton: 'Rehearsing Plan…',
+    planRehearsalRefusedPrefix: 'Plan refused (fail-closed):',
+    planRehearsalStepsHeading: 'Ordered Plan Steps ({count}) — Codename {codename}',
+    planRehearsalDestructivePill: 'Destructive',
+    planRehearsalNonDestructivePill: 'Non-destructive',
+    planRehearsalUserActionPill: 'Requires User Confirmation',
+    vaultMediaHeading: 'Device Media Backup, Verification & Recovery (v0.3 Vault)',
+    vaultMediaDescription:
+      'Pulls shared folders under /sdcard/ read-only via adb pull and generates a SHA-256 manifest.json locally (0 device writes).',
+    vaultBackupRootLabel: 'Local Backup Root Directory (absolute path)',
+    vaultTargetSerialLabel: 'Target ADB Serial (optional)',
+    vaultFoldersGroupLabel: 'Shared Media Folders (/sdcard/)',
+    vaultBackupRunButton: 'Back Up Device Media (Read-Only Pull)',
+    vaultBackupRunningButton: 'Pulling & Hashing Media…',
+    vaultVerifyManifestButton: 'Verify Backup Manifest (SHA-256)',
+    vaultBackupResultSummary:
+      'Verified manifest written: {files} file(s), {size} total, {writes} device writes executed, app data included: false.',
+    vaultBackupAbsentFoldersNotice: 'Folders not present on device (skipped cleanly): {folders}',
+    vaultRestoreSectionHeading: 'Restore Verified Backup to Phone',
+    vaultRestoreDisabledR2Notice:
+      'Rule R2: Device writes are disabled in default and Nightly builds (real_flash_enabled: false). Media restore to /sdcard/ is only compiled and enabled in --features test-flash builds.',
+    vaultRestoreConfirmLabel:
+      'Confirm pushing SHA-256 verified media files back to /sdcard/ on the attached test phone with readback verification.',
+    vaultRestoreButton: 'Restore Verified Backup to Phone',
+    vaultRestoreRunningButton: 'Restoring & Verifying Readback…',
+    vaultRestoreSuccessNotice: 'Restored {count} verified media file(s) to /sdcard/. {note}',
     familyPixelLabel: 'Google Pixel',
     familyMotorolaLabel: 'Motorola',
     familyOnePlusGlobalLabel: 'OnePlus Global',
@@ -1607,6 +1673,42 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'बिना पहचानकर्ता लीक किए कोडनेम के अनुसार पहचान, ब्रांड अनलॉक स्थिति और भरोसा अस्वीकरण दर्शाने वाला गोपनीयता-शोधित Markdown सारांश पृष्ठ (06_STARTUP_PLAN.md) बनाता है।',
     vaultVerifyDescription:
       'डिस्क पर स्पष्ट गैर-सिमलिंक फ़ाइल हैंडल को स्ट्रीम कर हैश करता है (ऑडिटेड sha2)।',
+    planRehearsalHeading: 'फ़्लैश प्लान पूर्वाभ्यास (शून्य लेखन — v0.4 पूर्वावलोकन)',
+    planRehearsalDescription:
+      'आपके स्कैन किए गए डिवाइस और हस्ताक्षरित रजिस्ट्री बंडल पर क्रमबद्ध प्लानर चरणों व R4/S3/S4/S5/S12 सुरक्षा द्वारों का पूर्वाभ्यास करता है — 0 डिवाइस लेखन और शून्य USB सबप्रोसेस।',
+    planRehearsalZeroWritesPill: '{count} डिवाइस लेखन निष्पादित',
+    planRehearsalStockShaLabel: 'स्टॉक रीस्टोर SHA-256 (64-अक्षर हेक्स, S4)',
+    planRehearsalRomShaLabel: 'ROM आर्काइव SHA-256 (64-अक्षर हेक्स, S3)',
+    planRehearsalUseMatchedRomButton: 'चयनित सत्यापित ROM SHA-256 भरें',
+    planRehearsalConsentLabel:
+      'मैं समझता/समझती हूँ कि बूटलोडर अनलॉक करने और कस्टम ROM फ़्लैश करने से फ़ोन के सभी ऐप्स, सेटिंग्स व उपयोगकर्ता फ़ाइलें मिट जाती हैं, और RomPilot केवल मीडिया/साझा फ़ाइलों का बैकअप लेता है (S12)।',
+    planRehearsalRunButton: 'फ़्लैश प्लान पूर्वाभ्यास चलाएँ (0 लेखन)',
+    planRehearsalRunningButton: 'प्लान पूर्वाभ्यास जारी…',
+    planRehearsalRefusedPrefix: 'प्लान अस्वीकृत (फ़ेल-क्लोज़्ड):',
+    planRehearsalStepsHeading: 'क्रमबद्ध प्लान चरण ({count}) — कोडनेम {codename}',
+    planRehearsalDestructivePill: 'विनाशकारी',
+    planRehearsalNonDestructivePill: 'गैर-विनाशकारी',
+    planRehearsalUserActionPill: 'उपयोगकर्ता पुष्टि आवश्यक',
+    vaultMediaHeading: 'डिवाइस मीडिया बैकअप, सत्यापन और पुनर्स्थापना (v0.3 Vault)',
+    vaultMediaDescription:
+      'adb pull द्वारा /sdcard/ के साझा फ़ोल्डर केवल-पठन रूप में खींचता है और स्थानीय रूप से SHA-256 manifest.json बनाता है (0 डिवाइस लेखन)।',
+    vaultBackupRootLabel: 'स्थानीय बैकअप रूट निर्देशिका (पूर्ण पथ)',
+    vaultTargetSerialLabel: 'लक्ष्य ADB सीरियल (वैकल्पिक)',
+    vaultFoldersGroupLabel: 'साझा मीडिया फ़ोल्डर (/sdcard/)',
+    vaultBackupRunButton: 'डिवाइस मीडिया बैकअप लें (केवल-पठन पुल)',
+    vaultBackupRunningButton: 'मीडिया खींचा और हैश किया जा रहा है…',
+    vaultVerifyManifestButton: 'बैकअप मैनिफ़ेस्ट सत्यापित करें (SHA-256)',
+    vaultBackupResultSummary:
+      'सत्यापित मैनिफ़ेस्ट सहेजा गया: {files} फ़ाइल(एँ), कुल {size}, {writes} डिवाइस लेखन निष्पादित, ऐप डेटा शामिल: नहीं।',
+    vaultBackupAbsentFoldersNotice: 'डिवाइस पर अनुपस्थित फ़ोल्डर (साफ़ छोड़े गए): {folders}',
+    vaultRestoreSectionHeading: 'सत्यापित बैकअप फ़ोन पर पुनर्स्थापित करें',
+    vaultRestoreDisabledR2Notice:
+      'नियम R2: डिफ़ॉल्ट और Nightly बिल्ड में डिवाइस लेखन अक्षम है (real_flash_enabled: false)। /sdcard/ पर मीडिया पुनर्स्थापना केवल --features test-flash बिल्ड में सक्षम होती है।',
+    vaultRestoreConfirmLabel:
+      'संलग्न परीक्षण फ़ोन के /sdcard/ पर SHA-256 सत्यापित मीडिया फ़ाइलें रीडबैक सत्यापन के साथ भेजने की पुष्टि करें।',
+    vaultRestoreButton: 'सत्यापित बैकअप फ़ोन पर पुनर्स्थापित करें',
+    vaultRestoreRunningButton: 'पुनर्स्थापना और रीडबैक सत्यापन जारी…',
+    vaultRestoreSuccessNotice: '/sdcard/ पर {count} सत्यापित मीडिया फ़ाइल(एँ) पुनर्स्थापित की गईं। {note}',
     familyPixelLabel: 'Google Pixel',
     familyMotorolaLabel: 'Motorola',
     familyOnePlusGlobalLabel: 'OnePlus Global',
@@ -2160,6 +2262,42 @@ export const TRANSLATIONS: Record<UiLocale, TranslationDictionary> = {
       'Genera una página de resumen en Markdown redactada por codename (06_STARTUP_PLAN.md) que muestra identidad, postura de desbloqueo de marca y avisos de confianza sin filtrar identificadores.',
     vaultVerifyDescription:
       'Lee y calcula el hash de un descriptor de archivo explícito y sin enlaces simbólicos en disco (sha2 auditado).',
+    planRehearsalHeading: 'Ensayar plan de flasheo (cero escrituras — vista previa v0.4)',
+    planRehearsalDescription:
+      'Simula los pasos ordenados del planificador y las puertas de seguridad R4/S3/S4/S5/S12 sobre tu dispositivo escaneado y el registro firmado con 0 escrituras en el dispositivo y cero subprocesos USB.',
+    planRehearsalZeroWritesPill: '{count} escrituras ejecutadas en el dispositivo',
+    planRehearsalStockShaLabel: 'SHA-256 de restauración de stock (hex de 64 caracteres, S4)',
+    planRehearsalRomShaLabel: 'SHA-256 del archivo ROM (hex de 64 caracteres, S3)',
+    planRehearsalUseMatchedRomButton: 'Usar SHA-256 de la ROM verificada seleccionada',
+    planRehearsalConsentLabel:
+      'Entiendo que desbloquear el gestor de arranque y flashear una ROM personalizada borra todas las aplicaciones, ajustes y archivos del usuario en este teléfono, y que RomPilot solo respalda archivos multimedia y compartidos (S12).',
+    planRehearsalRunButton: 'Ensayar plan de flasheo (0 escrituras)',
+    planRehearsalRunningButton: 'Ensayando plan…',
+    planRehearsalRefusedPrefix: 'Plan rechazado (fallo cerrado):',
+    planRehearsalStepsHeading: 'Pasos ordenados del plan ({count}) — Codename {codename}',
+    planRehearsalDestructivePill: 'Destructivo',
+    planRehearsalNonDestructivePill: 'No destructivo',
+    planRehearsalUserActionPill: 'Requiere confirmación del usuario',
+    vaultMediaHeading: 'Respaldo, verificación y restauración multimedia del dispositivo (Vault v0.3)',
+    vaultMediaDescription:
+      'Extrae carpetas compartidas de /sdcard/ en solo lectura mediante adb pull y genera un archivo manifest.json con SHA-256 en local (0 escrituras en el dispositivo).',
+    vaultBackupRootLabel: 'Directorio raíz de respaldo local (ruta absoluta)',
+    vaultTargetSerialLabel: 'Número de serie ADB objetivo (opcional)',
+    vaultFoldersGroupLabel: 'Carpetas multimedia compartidas (/sdcard/)',
+    vaultBackupRunButton: 'Respaldar multimedia del dispositivo (extracción de solo lectura)',
+    vaultBackupRunningButton: 'Extrayendo y calculando hashes…',
+    vaultVerifyManifestButton: 'Verificar manifiesto de respaldo (SHA-256)',
+    vaultBackupResultSummary:
+      'Manifiesto verificado guardado: {files} archivo(s), {size} en total, {writes} escrituras en el dispositivo, datos de apps incluidos: no.',
+    vaultBackupAbsentFoldersNotice: 'Carpetas ausentes en el dispositivo (omitidas limpiamente): {folders}',
+    vaultRestoreSectionHeading: 'Restaurar respaldo verificado al teléfono',
+    vaultRestoreDisabledR2Notice:
+      'Regla R2: Las escrituras en el dispositivo están deshabilitadas en compilaciones predeterminadas y Nightly (real_flash_enabled: false). La restauración multimedia en /sdcard/ solo está habilitada en compilaciones --features test-flash.',
+    vaultRestoreConfirmLabel:
+      'Confirma el envío de los archivos multimedia verificados con SHA-256 de vuelta a /sdcard/ en el teléfono de prueba conectado con verificación de lectura posterior.',
+    vaultRestoreButton: 'Restaurar respaldo verificado al teléfono',
+    vaultRestoreRunningButton: 'Restaurando y verificando lectura…',
+    vaultRestoreSuccessNotice: 'Se restauraron {count} archivo(s) multimedia verificado(s) en /sdcard/. {note}',
     familyPixelLabel: 'Google Pixel',
     familyMotorolaLabel: 'Motorola',
     familyOnePlusGlobalLabel: 'OnePlus Global',

@@ -229,7 +229,31 @@ pub fn validate_gsi_expert_plan(
     Ok(())
 }
 
+/// Enforces Rule R4 and `roadmap.md` §7 Tier A physical hardware attestation before
+/// authorizing a production guided install.
+///
+/// Experimental or unattested Tier B recipes (`experimental == true`,
+/// `hardware_attested == false`, or `tested_units == 0`) remain eligible for `crates/sim`
+/// dry-run rehearsals and `--features test-flash` M5 reference-device test builds via
+/// [`build_verified_plan`] / [`build_verified_plan_for_trust`], but cannot authorize a
+/// production guided install.
+pub fn ensure_production_attested_recipe(recipe: &DeviceRecipe) -> Result<(), PlannerError> {
+    let att = &recipe.hardware_attestation;
+    if !att.experimental && att.hardware_attested && att.tested_units >= 1 {
+        Ok(())
+    } else {
+        Err(PlannerError::InvariantViolation(format!(
+            "R4: experimental or unattested recipe cannot authorize a production guided install (codename='{}', experimental={}, hardware_attested={}, tested_units={})",
+            recipe.codename, att.experimental, att.hardware_attested, att.tested_units
+        )))
+    }
+}
+
 /// Builds a [`FlashPlan`] after checking Oracle verification, S3/S4 digests, S5 battery, and S12 consent.
+///
+/// Permits Tier B (`experimental`) recipes for `crates/sim` dry-run rehearsals and M5 test-build
+/// validation. Production guided installs must use [`build_production_attested_plan_for_trust`]
+/// to enforce strict Rule R4 / §7 Tier A hardware attestation.
 pub fn build_verified_plan(
     profile: &DeviceProfile,
     assessment: &OracleAssessment,
@@ -248,6 +272,10 @@ pub fn build_verified_plan(
 }
 
 /// Builds a [`FlashPlan`] under amended invariant S3 (D-011), refusing `L0` and `L1` in guided mode.
+///
+/// Permits Tier B (`experimental`) recipes for `crates/sim` dry-run rehearsals and M5 test-build
+/// validation. Production guided installs must use [`build_production_attested_plan_for_trust`]
+/// to enforce strict Rule R4 / §7 Tier A hardware attestation.
 pub fn build_verified_plan_for_trust(
     profile: &DeviceProfile,
     assessment: &OracleAssessment,
@@ -315,6 +343,44 @@ pub fn build_verified_plan_for_trust(
     }
 
     build_plan(profile, &assessment.verdict)
+}
+
+/// Builds a strict Rule R4 / §7 Tier A [`FlashPlan`] for production guided installs.
+///
+/// Refuses unverified registries, non-`Supported` verdicts, and any recipe failing
+/// [`ensure_production_attested_recipe`] (`!experimental && hardware_attested && tested_units >= 1`)
+/// before delegating to [`build_verified_plan_for_trust`].
+pub fn build_production_attested_plan_for_trust(
+    profile: &DeviceProfile,
+    assessment: &OracleAssessment,
+    stock_sha256: &str,
+    rom_sha256: &str,
+    artifact_trust: TrustLevel,
+    erasure_consent_granted: bool,
+) -> Result<FlashPlan, PlannerError> {
+    ensure_guided_trust_level(artifact_trust)?;
+
+    if !assessment.registry_verified {
+        return Err(PlannerError::UnverifiedRegistry);
+    }
+    if !matches!(assessment.verdict, Verdict::Supported { .. }) {
+        return Err(PlannerError::NotSupported {
+            verdict_kind: assessment.verdict_kind.clone(),
+        });
+    }
+    let Some(recipe) = &assessment.matched_recipe else {
+        return Err(PlannerError::UnverifiedRegistry);
+    };
+    ensure_production_attested_recipe(recipe)?;
+
+    build_verified_plan_for_trust(
+        profile,
+        assessment,
+        stock_sha256,
+        rom_sha256,
+        artifact_trust,
+        erasure_consent_granted,
+    )
 }
 
 fn check_min_anti_rollback(
@@ -1062,6 +1128,174 @@ mod tests {
         assert!(matches!(
             build_verified_plan(&profile, &s8_assess, &stock_sha, &rom_sha, true),
             Err(PlannerError::InvariantViolation(_))
+        ));
+    }
+
+    #[test]
+    fn production_attested_plan_enforces_strict_rule_r4_tier_a_gate() {
+        let rom_sha = "a".repeat(64);
+        let stock_sha = "b".repeat(64);
+        let l2_sha = "c".repeat(64);
+        let base_recipe = |att: HardwareAttestation| DeviceRecipe {
+            codename: "sim-device".to_string(),
+            models: vec!["RomPilot Sim Phone".to_string()],
+            skus: vec!["SIM-01".to_string()],
+            roms: vec![RomEntry {
+                project: "SimOS".to_string(),
+                version: "24.0".to_string(),
+                sha256: rom_sha.clone(),
+                min_anti_rollback: Some(1),
+                archive_filename: None,
+                archive_bytes: None,
+                boot_partitions: Vec::new(),
+            }],
+            actions: vec![
+                RecipeActionKind::UnlockGuidance,
+                RecipeActionKind::FlashPartition,
+                RecipeActionKind::VerifyBoot,
+            ],
+            unlock_policy: UnlockPolicy::Allowed,
+            stock_restore: None,
+            family: DeviceFamily::Pixel,
+            unlock_method: BootloaderUnlockMethod::FastbootFlashingUnlock,
+            variant_constraints: VariantConstraints::default(),
+            hardware_attestation: att,
+            format_version: None,
+        };
+
+        let signer = EphemeralSigningKey::from_seed([0x51; 32]);
+        let profile = test_profile(Some(true));
+
+        // 1. Default experimental=true recipe yields Verdict::Supported (Tier B) and works for
+        //    rehearsal (`build_verified_plan_for_trust`), but MUST be refused by Rule R4 production gate.
+        let exp_recipe = base_recipe(HardwareAttestation::default());
+        assert!(matches!(
+            super::ensure_production_attested_recipe(&exp_recipe),
+            Err(PlannerError::InvariantViolation(ref msg))
+                if msg.starts_with("R4: experimental or unattested recipe cannot authorize a production guided install")
+        ));
+        let exp_bundle = SignedRegistryBundle::sign_with(
+            "planner-r4-exp",
+            "2026-12-20T00:00:00Z",
+            &[exp_recipe],
+            &signer,
+        )
+        .expect("exp bundle signs");
+        let exp_reg = Registry::from_signed_bundle(&exp_bundle, &signer.verifying_key())
+            .expect("exp bundle verifies");
+        let exp_assess = assess(&profile, &exp_reg);
+        assert!(matches!(exp_assess.verdict, Verdict::Supported { .. }));
+        assert!(super::build_verified_plan_for_trust(
+            &profile,
+            &exp_assess,
+            &stock_sha,
+            &rom_sha,
+            super::TrustLevel::L3Verified,
+            true
+        )
+        .is_ok());
+        assert!(matches!(
+            super::build_production_attested_plan_for_trust(
+                &profile,
+                &exp_assess,
+                &stock_sha,
+                &rom_sha,
+                super::TrustLevel::L3Verified,
+                true
+            ),
+            Err(PlannerError::InvariantViolation(ref msg))
+                if msg.starts_with("R4: experimental or unattested recipe cannot authorize a production guided install")
+        ));
+
+        // 2. tested_units == 0 or experimental == true even with hardware_attested == true must be refused.
+        let zero_units_recipe = base_recipe(HardwareAttestation {
+            experimental: false,
+            hardware_attested: true,
+            tested_units: 0,
+            notes: "invalid zero units".to_string(),
+        });
+        assert!(matches!(
+            super::ensure_production_attested_recipe(&zero_units_recipe),
+            Err(PlannerError::InvariantViolation(ref msg)) if msg.contains("R4:")
+        ));
+        let mut zero_assess = exp_assess.clone();
+        zero_assess.matched_recipe = Some(zero_units_recipe);
+        assert!(matches!(
+            super::build_production_attested_plan_for_trust(
+                &profile,
+                &zero_assess,
+                &stock_sha,
+                &rom_sha,
+                super::TrustLevel::L3Verified,
+                true
+            ),
+            Err(PlannerError::InvariantViolation(ref msg)) if msg.contains("R4:")
+        ));
+
+        let still_exp_recipe = base_recipe(HardwareAttestation {
+            experimental: true,
+            hardware_attested: true,
+            tested_units: 3,
+            notes: "tested but still marked experimental".to_string(),
+        });
+        assert!(matches!(
+            super::ensure_production_attested_recipe(&still_exp_recipe),
+            Err(PlannerError::InvariantViolation(ref msg)) if msg.contains("R4:")
+        ));
+
+        // 3. Tier A attested recipe (hardware_attested: true, experimental: false, tested_units >= 1)
+        //    is accepted for L3Verified and L2SourceMatched, while L1 / unverified / non-Supported still fail closed.
+        let tier_a_recipe = base_recipe(HardwareAttestation {
+            experimental: false,
+            hardware_attested: true,
+            tested_units: 1,
+            notes: "Attested Tier A test unit".to_string(),
+        });
+        assert!(super::ensure_production_attested_recipe(&tier_a_recipe).is_ok());
+
+        let tier_a_bundle = SignedRegistryBundle::sign_with(
+            "planner-r4-tier-a",
+            "2026-12-20T00:00:00Z",
+            &[tier_a_recipe],
+            &signer,
+        )
+        .expect("tier A bundle signs");
+        let tier_a_reg = Registry::from_signed_bundle(&tier_a_bundle, &signer.verifying_key())
+            .expect("tier A bundle verifies");
+        let tier_a_assess = assess(&profile, &tier_a_reg);
+        assert!(tier_a_assess.is_guided_flash_eligible());
+
+        let l3_plan = super::build_production_attested_plan_for_trust(
+            &profile,
+            &tier_a_assess,
+            &stock_sha,
+            &rom_sha,
+            super::TrustLevel::L3Verified,
+            true,
+        )
+        .expect("Tier A L3Verified plan succeeds");
+        assert!(validate_plan_invariants(&l3_plan).is_ok());
+
+        assert!(super::build_production_attested_plan_for_trust(
+            &profile,
+            &tier_a_assess,
+            &stock_sha,
+            &l2_sha,
+            super::TrustLevel::L2SourceMatched,
+            true,
+        )
+        .is_ok());
+
+        assert!(matches!(
+            super::build_production_attested_plan_for_trust(
+                &profile,
+                &tier_a_assess,
+                &stock_sha,
+                &l2_sha,
+                super::TrustLevel::L1FitsUnknownOrigin,
+                true,
+            ),
+            Err(PlannerError::TrustLevelBlocked { .. })
         ));
     }
 }

@@ -74,13 +74,141 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Build desktop with --features test-flash
+      # Run dependency install, frontend build, and Rust tests WITHOUT signing secrets in env.
+      - name: Verify web and test-flash Rust tests without signing secrets
         working-directory: apps/desktop
         run: |
           npm ci --ignore-scripts
           npm run build
           cargo test -p rompilot-desktop --features test-flash --locked
-          npm run tauri build -- --features test-flash
+
+      - name: Validate signing configuration before bundling
+        env:
+          REQUIRE_SIGNED_RELEASE: ${{ vars.REQUIRE_SIGNED_RELEASE }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            any_apple=0
+            all_apple=1
+            for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              if [ -n "${!name}" ]; then any_apple=1; else all_apple=0; fi
+            done
+            if [ "$any_apple" -eq 1 ] && [ "$all_apple" -eq 0 ]; then
+              echo "::error::Partial Apple signing/notarisation secrets configured; failing closed."
+              exit 1
+            fi
+            if [ "$REQUIRE_SIGNED_RELEASE" = "true" ] && [ "$all_apple" -eq 0 ]; then
+              echo "::error::REQUIRE_SIGNED_RELEASE=true but macOS signing/notarisation secrets are missing."
+              exit 1
+            fi
+            if [ "$all_apple" -eq 0 ]; then
+              echo "::warning::Apple signing/notarisation secrets absent; building unsigned test-flash macOS bundle."
+            fi
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            has_cert=0; has_pass=0
+            [ -z "$WINDOWS_CERTIFICATE_BASE64" ] || has_cert=1
+            [ -z "$WINDOWS_CERTIFICATE_PASSWORD" ] || has_pass=1
+            if [ "$has_cert" -ne "$has_pass" ]; then
+              echo "::error::Partial Windows Authenticode secrets configured; failing closed."
+              exit 1
+            fi
+            if [ "$REQUIRE_SIGNED_RELEASE" = "true" ] && [ "$has_cert" -eq 0 ]; then
+              echo "::error::REQUIRE_SIGNED_RELEASE=true but Windows Authenticode secrets are missing."
+              exit 1
+            fi
+            if [ "$has_cert" -eq 0 ]; then
+              echo "::warning::Windows Authenticode secrets absent; building unsigned test-flash Windows bundle."
+            fi
+          fi
+
+      - name: Build Tauri test-flash bundles (non-macOS)
+        if: runner.os != 'macOS'
+        working-directory: apps/desktop
+        run: npm run tauri build -- --features test-flash
+
+      - name: Disable Spotlight indexing on macOS runner (avoid hdiutil DMG lock)
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
+
+      # Apple signing/notarisation credentials scoped strictly to the bundler step after tests.
+      - name: Build, sign, and notarise macOS test-flash bundle
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/signing-meta"
+          for attempt in 1 2; do
+            npm run tauri build -- --features test-flash && break || [ "$attempt" -lt 2 ] || exit 1
+            echo "::warning::macOS tauri build attempt $attempt failed (possible transient hdiutil resource busy); retrying in 5s..."
+            sleep 5
+          done
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            app_path=$(find ../../target -type d -name "*.app" -path "*/release/bundle/macos/*" | head -n 1)
+            dmg_path=$(find ../../target -type f -name "*.dmg" -path "*/release/bundle/dmg/*" | head -n 1)
+            [ -n "$app_path" ] || { echo "::error::Signed .app bundle not found"; exit 1; }
+            codesign --verify --deep --strict --verbose=2 "$app_path"
+            spctl -a -t exec -vv "$app_path"
+            if [ -n "$dmg_path" ]; then
+              xcrun stapler validate "$dmg_path"
+            fi
+            echo "MACOS_SIGNED=true" > "$GITHUB_WORKSPACE/signing-meta/macos.env"
+          else
+            echo "MACOS_SIGNED=false" > "$GITHUB_WORKSPACE/signing-meta/macos.env"
+          fi
+
+      - name: Sign and verify Windows installers (when Authenticode secret is configured)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $metaDir = Join-Path $env:GITHUB_WORKSPACE "signing-meta"
+          New-Item -ItemType Directory -Force -Path $metaDir | Out-Null
+          $metaFile = Join-Path $metaDir "windows.env"
+          if ([string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE_BASE64)) {
+            Write-Host "Windows Authenticode certificate not configured; skipping signing."
+            Set-Content -Path $metaFile -Value "WINDOWS_SIGNED=false" -Encoding ascii
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "rompilot-signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $signtool) { throw "signtool.exe not found on Windows runner" }
+            $targets = Get-ChildItem -Path "target" -Recurse -Include "*.msi","*.exe" |
+              Where-Object { $_.FullName -match "release[\\/]bundle[\\/](msi|nsis)[\\/]" }
+            if (-not $targets) { throw "No Windows test-flash installers found to sign" }
+            foreach ($file in $targets) {
+              & $signtool sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_CERTIFICATE_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $file.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $($file.Name)" }
+              & $signtool verify /pa /all $file.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $($file.Name)" }
+            }
+            Set-Content -Path $metaFile -Value "WINDOWS_SIGNED=true" -Encoding ascii
+          } finally {
+            if (Test-Path $pfxPath) { Remove-Item -Force $pfxPath }
+          }
+
+      - name: Record Linux build metadata
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/signing-meta"
+          echo "LINUX_PROVENANCE=true" > "$GITHUB_WORKSPACE/signing-meta/linux.env"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -95,9 +223,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signing-meta-test-flash-${{ runner.os }}
+          path: signing-meta/*.env
+          if-no-files-found: error
+          retention-days: 7
+
+  # Requires 1 human approver configured on the `release-approval` GitHub Actions environment.
   publish-prerelease:
     needs: build
     runs-on: ubuntu-latest
+    environment: release-approval
     permissions:
       contents: write
       id-token: write
@@ -109,10 +246,17 @@ jobs:
           pattern: test-flash-*
           path: downloaded
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: signing-meta-test-flash-*
+          path: signing-meta
+          merge-multiple: true
 
       - name: Package test-flash artifacts and checksums
         env:
           TARGET_SHA: ${{ github.sha }}
+          REQUIRE_SIGNED_RELEASE: ${{ vars.REQUIRE_SIGNED_RELEASE }}
+          RELEASE_SIGNING_KEY: ${{ secrets.ROMPILOT_RELEASE_SIGNING_KEY }}
         run: |
           mkdir -p dist
           short_sha="${TARGET_SHA::7}"
@@ -135,6 +279,20 @@ jobs:
           [ "${#files[@]}" -gt 0 ] || { echo "::error::No test-flash artifacts found"; exit 1; }
           (cd dist && sha256sum -- * > SHA256SUMS)
 
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            key_file="${RUNNER_TEMP:-/tmp}/release-signing.pem"
+            trap 'rm -f "$key_file"' EXIT
+            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key_file"
+            chmod 600 "$key_file"
+            openssl pkeyutl -sign -rawin -inkey "$key_file" -in dist/SHA256SUMS -out dist/SHA256SUMS.sig
+            openssl pkey -in "$key_file" -pubout -out dist/ROMPILOT-RELEASE-PUBKEY.pem
+          elif [ "$REQUIRE_SIGNED_RELEASE" = "true" ]; then
+            echo "::error::REQUIRE_SIGNED_RELEASE=true but ROMPILOT_RELEASE_SIGNING_KEY secret is missing."
+            exit 1
+          else
+            echo "::warning::ROMPILOT_RELEASE_SIGNING_KEY absent; SHA256SUMS relies on GitHub build provenance attestation only."
+          fi
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
@@ -146,6 +304,12 @@ jobs:
           TARGET_SHA: ${{ github.sha }}
         run: |
           echo "::warning::Publishing clearly labelled opt-in test-flash prerelease (--prerelease --latest=false); never mark Latest or ship for general users."
+          MACOS_SIGNED="false"
+          WINDOWS_SIGNED="false"
+          HAS_CHECKSUM_SIG="false"
+          grep -q '^MACOS_SIGNED=true$' signing-meta/*.env 2>/dev/null && MACOS_SIGNED="true" || true
+          grep -q '^WINDOWS_SIGNED=true$' signing-meta/*.env 2>/dev/null && WINDOWS_SIGNED="true" || true
+          [ -f dist/SHA256SUMS.sig ] && HAS_CHECKSUM_SIG="true"
           short_sha="${TARGET_SHA::7}"
           tag="test-flash-${short_sha}"
           title="Test-Flash Build (Opt-In Hardware Test ONLY — DO NOT USE FOR PRODUCTION) [${short_sha}]"
@@ -156,6 +320,8 @@ jobs:
           >
           > Built with \`--features test-flash\` from commit \`${TARGET_SHA}\`. Standard \`default = []\` builds keep \`real_flash_enabled: false\`.
           > Only run on dedicated hardware-test units with a verified stock restore image on disk and full \`SHA256SUMS\` verification.
+          >
+          > **Signing status:** macOS signed & notarised: \`${MACOS_SIGNED}\` | Windows Authenticode: \`${WINDOWS_SIGNED}\` | Detached \`SHA256SUMS.sig\`: \`${HAS_CHECKSUM_SIG}\`
           EOF
           if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --repo "$GH_REPO" --clobber

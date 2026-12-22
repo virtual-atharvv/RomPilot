@@ -18,6 +18,7 @@ import type {
   PlanStep,
   PlatformToolsStatus,
   PublicDevicePageDto,
+  ReadOnlyFlashPlanPreviewDto,
   RehearsalFaultCaseResult,
   RuntimeModeDto,
   ScoutReport,
@@ -39,6 +40,8 @@ import type {
   Step5ProgressDto,
   UnlockPolicy,
   UsbFastbootSnapshotDto,
+  VaultBackupResultDto,
+  VaultBackupVerifyDto,
 } from './types';
 
 export const SIM_DEFAULT_PAIR_ENDPOINT = '192.168.50.10:37123';
@@ -733,6 +736,113 @@ export function buildOfflinePreviewPlan(): SimRehearsalPlanDto {
       ]),
     },
     consent_statement: REHEARSAL_CONSENT_STATEMENT,
+  };
+}
+
+export function buildOfflinePreviewFlashPlan(
+  profile: DeviceProfile,
+  stockSha256: string,
+  romSha256: string,
+  erasureConsentGranted: boolean,
+): ReadOnlyFlashPlanPreviewDto {
+  const previewOracle = buildOfflinePreviewOracle('unverified_registry');
+  const assessment: OracleAssessment = {
+    ...previewOracle.assessment,
+    headline: `Browser Preview Plan Rehearsal for ${profile.model} (${profile.codename})`,
+  };
+  const shaPattern = /^[0-9a-f]{64}$/i;
+  if (!erasureConsentGranted) {
+    return {
+      assessment,
+      signature_error: null,
+      loaded_recipes_count: 0,
+      trust_tier: null,
+      plan: null,
+      refusal_reason:
+        'Explicit plain-language data erasure consent is required before planning (S12).',
+      production_r4_eligible: false,
+      production_r4_reason:
+        'R4 (Tier B / Browser Preview): live Ed25519 signature verification and hardware attestation require the Tauri desktop runtime.',
+      read_only_rehearsal: true,
+      device_writes_executed: 0,
+    };
+  }
+  if (!shaPattern.test(stockSha256.trim()) || !shaPattern.test(romSha256.trim())) {
+    return {
+      assessment,
+      signature_error: null,
+      loaded_recipes_count: 0,
+      trust_tier: null,
+      plan: null,
+      refusal_reason: 'Missing or invalid 64-character SHA-256 digest for stock/ROM artifact (S3/S4).',
+      production_r4_eligible: false,
+      production_r4_reason:
+        'R4 (Tier B / Browser Preview): live Ed25519 signature verification and hardware attestation require the Tauri desktop runtime.',
+      read_only_rehearsal: true,
+      device_writes_executed: 0,
+    };
+  }
+  const basePlan = buildOfflinePreviewPlan().plan;
+  return {
+    assessment,
+    signature_error: null,
+    loaded_recipes_count: 0,
+    trust_tier: null,
+    plan: {
+      codename: profile.codename,
+      steps: basePlan.steps,
+    },
+    refusal_reason: null,
+    production_r4_eligible: false,
+    production_r4_reason:
+      'R4 (Tier B / Browser Preview): live Ed25519 signature verification and hardware attestation require the Tauri desktop runtime.',
+    read_only_rehearsal: true,
+    device_writes_executed: 0,
+  };
+}
+
+export function buildOfflinePreviewVaultBackup(folders: string[]): VaultBackupResultDto {
+  const chosen = folders.length > 0 ? folders : ['DCIM', 'Pictures', 'Documents', 'Download'];
+  const files = [
+    {
+      relative_path: `${chosen[0]}/sample_media_01.jpg`,
+      redacted_label: 'media_item_0001',
+      bytes: 122880,
+      sha256: '1'.repeat(64),
+    },
+    {
+      relative_path: `${chosen[chosen.length - 1]}/sample_doc_02.pdf`,
+      redacted_label: 'media_item_0002',
+      bytes: 81920,
+      sha256: '2'.repeat(64),
+    },
+  ];
+  return {
+    manifest: {
+      schema_version: 'rompilot.vault.backup.v1',
+      limitation_notice: VAULT_BACKUP_LIMITATION_NOTICE,
+      includes_app_data: false,
+      files,
+    },
+    file_count: files.length,
+    total_bytes: 204800,
+    folders_requested: chosen,
+    folders_absent_on_device: [],
+    limitation_notice: VAULT_BACKUP_LIMITATION_NOTICE,
+    device_writes_executed: 0,
+  };
+}
+
+export function buildOfflinePreviewVaultVerify(): VaultBackupVerifyDto {
+  const preview = buildOfflinePreviewVaultBackup(['DCIM', 'Download']);
+  return {
+    verified: true,
+    manifest: preview.manifest,
+    file_count: preview.file_count,
+    total_bytes: preview.total_bytes,
+    message:
+      'Browser Preview: sample Vault manifest rompilot.vault.backup.v1 verified (2 file(s), 204800 bytes). Live SHA-256 disk verification requires the Tauri desktop runtime.',
+    limitation_notice: VAULT_BACKUP_LIMITATION_NOTICE,
   };
 }
 

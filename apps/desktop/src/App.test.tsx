@@ -15,6 +15,7 @@ import App, {
   type PairingQrResponse,
   type PlatformToolsStatus,
   type PublicDevicePageDto,
+  type ReadOnlyFlashPlanPreviewDto,
   type RegistryCompatibilityReport,
   type RuntimeModeDto,
   type ScoutDiscoveryResponse,
@@ -24,6 +25,9 @@ import App, {
   type Step5ProgressDto,
   type Step5WriteExecutionDto,
   type UsbFastbootSnapshotDto,
+  type VaultBackupResultDto,
+  type VaultBackupVerifyDto,
+  type VaultRestoreResultDto,
   type VerifiedPublisherManifestDto,
   type VerifiedUpdatePlan,
 } from './App';
@@ -2440,5 +2444,444 @@ describe('App (Step 1 Stabilize UI)', () => {
         expected,
       );
     }
+  });
+
+  it('rehearses zero-write v0.4 flash plan with matched ROM quick-fill, S12 consent, R4 Tier B vs Tier A badges, and localized EN/HI/ES labels', async () => {
+    const romDigest = 'a'.repeat(64);
+    const stockDigest = 'b'.repeat(64);
+    let tierAEligible = false;
+
+    enableMockTauriRuntime({
+      discover_scout_devices: () => ({
+        devices: [
+          {
+            target: 'USBBLUE1',
+            display_target: '[REDACTED]',
+            state: 'Device',
+            product: 'bluejay',
+            model: 'Pixel 6a',
+            device: 'bluejay',
+            transport_mode: 'UsbAdb',
+            is_wireless: false,
+          },
+        ],
+        mdns_services: [],
+        m_dns_error_or_note: null,
+      }),
+      run_scout_scan: () => ({
+        report: {
+          schema_version: 'rompilot.scout.v1',
+          generated_by: 'RomPilot',
+          hardware_verified: true,
+          read_only_verified: true,
+          commands_executed: 8,
+          pairing_method: null,
+          target_display: '[REDACTED]',
+          profile: {
+            codename: 'bluejay',
+            model: 'Pixel 6a',
+            sku: 'GX7AS',
+            android_version: '16',
+            security_patch: '2026-11-05',
+            bootloader_unlocked: true,
+            battery_percent: 88,
+            ab_slots: true,
+            anti_rollback_index: 2,
+            transport_mode: 'UsbAdb',
+            properties: {},
+          },
+          warnings: [],
+          redacted: true,
+          verdict_kind: 'UnknownDevice',
+          verdict_reason: 'Unverified',
+          evidence: [],
+        },
+        json_export: '{}',
+        markdown_export: '#',
+      }),
+      evaluate_oracle_verdict: () => ({
+        assessment: {
+          verdict_kind: 'Supported',
+          headline: 'Supported: Pixel 6a (bluejay) matched recipe',
+          why_summary: 'Verified against pinned key.',
+          prerequisites: [],
+          next_steps: ['Proceed safely.'],
+          safety_notes: ['Invariant S1/S2 enforced.'],
+          registry_verified: true,
+          registry_key_id: 'prod-k1',
+          device_family: 'pixel',
+          unlock_method: 'fastboot_flashing_unlock',
+          hardware_attested: false,
+          experimental: true,
+          matched_recipe: {
+            codename: 'bluejay',
+            models: ['Pixel 6a'],
+            skus: ['GX7AS'],
+            family: 'pixel',
+            unlock_method: 'fastboot_flashing_unlock',
+            roms: [
+              {
+                project: 'LineageOS',
+                version: '24.0',
+                sha256: romDigest,
+                min_anti_rollback: 1,
+              },
+            ],
+            actions: ['UnlockGuidance', 'FlashPartition', 'VerifyBoot'],
+            unlock_policy: { kind: 'allowed' },
+          },
+          verdict: { Supported: { evidence: [] } },
+        },
+        signature_error: null,
+        loaded_recipes_count: 1,
+        trust_tier: 'PinnedProductionKey',
+      }),
+      preview_read_only_flash_plan: (args) => {
+        const consent = Boolean(args?.erasureConsentGranted);
+        expect(args?.stockSha256).toBe(stockDigest);
+        expect(args?.romSha256).toBe(romDigest);
+        const baseAssessment = {
+          verdict_kind: 'Supported',
+          headline: 'Supported: Pixel 6a (bluejay)',
+          why_summary: 'Verified.',
+          prerequisites: [],
+          next_steps: [],
+          safety_notes: [],
+          registry_verified: true,
+          registry_key_id: 'prod-k1',
+          matched_recipe: null,
+          hardware_attested: tierAEligible,
+          experimental: !tierAEligible,
+          verdict: { Supported: { evidence: [] } },
+        };
+        if (!consent) {
+          return {
+            assessment: baseAssessment,
+            signature_error: null,
+            loaded_recipes_count: 1,
+            trust_tier: 'PinnedProductionKey',
+            plan: null,
+            refusal_reason:
+              'explicit plain-language data erasure consent is required before planning (S12)',
+            production_r4_eligible: false,
+            production_r4_reason: 'R4: experimental recipe requires hardware attestation',
+            read_only_rehearsal: true,
+            device_writes_executed: 0,
+          } satisfies ReadOnlyFlashPlanPreviewDto;
+        }
+        return {
+          assessment: baseAssessment,
+          signature_error: null,
+          loaded_recipes_count: 1,
+          trust_tier: 'PinnedProductionKey',
+          plan: {
+            codename: 'bluejay',
+            steps: [
+              {
+                id: 'preflight',
+                action: 'VerifyPreflight',
+                preconditions: ['USB connection active', 'Battery >= 60%'],
+                postcondition: 'Preflight confirmed',
+                on_failure: 'Abort safely',
+                needs_user: false,
+                destructive: false,
+                interrupt_safe: true,
+              },
+              {
+                id: 'flash-verified-rom',
+                action: 'FlashVerifiedRom',
+                preconditions: ['Stock SHA-256 verified', 'S12 consent granted'],
+                postcondition: 'ROM flashed cleanly',
+                on_failure: 'Recover to stock',
+                needs_user: true,
+                destructive: true,
+                interrupt_safe: false,
+              },
+            ],
+          },
+          refusal_reason: null,
+          production_r4_eligible: tierAEligible,
+          production_r4_reason: tierAEligible
+            ? null
+            : 'R4: experimental or unattested recipe cannot authorize a production guided install',
+          read_only_rehearsal: true,
+          device_writes_executed: 0,
+        } satisfies ReadOnlyFlashPlanPreviewDto;
+      },
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: 'Selected' });
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Selected Device' }));
+    await screen.findByText('Commands Executed: 8');
+
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    const verdictPanel = document.getElementById('panel-verdict')!;
+
+    fireEvent.change(within(verdictPanel).getByLabelText('Signed Registry Bundle JSON'), {
+      target: { value: '{"schema_version":"rompilot.registry.v1"}' },
+    });
+    fireEvent.click(within(verdictPanel).getByRole('button', { name: 'Evaluate Scanned Device' }));
+    await within(verdictPanel).findByText('LineageOS 24.0');
+
+    // Quick-fill matched ROM SHA-256 and fill Stock SHA-256
+    fireEvent.click(
+      within(verdictPanel).getByRole('button', { name: 'Use Selected Verified ROM SHA-256' }),
+    );
+    expect(
+      (within(verdictPanel).getByLabelText('ROM Archive SHA-256 (64-char hex, S3)') as HTMLInputElement)
+        .value,
+    ).toBe(romDigest);
+    fireEvent.change(within(verdictPanel).getByLabelText('Stock Restore SHA-256 (64-char hex, S4)'), {
+      target: { value: stockDigest },
+    });
+
+    // Without S12 consent, rehearsal fails closed
+    fireEvent.click(within(verdictPanel).getByRole('button', { name: 'Rehearse Flash Plan (0 Writes)' }));
+    expect(await within(verdictPanel).findByText(/Plan refused \(fail-closed\):/i)).toBeInTheDocument();
+    expect(within(verdictPanel).getAllByText('0 device writes executed').length).toBeGreaterThanOrEqual(1);
+
+    // Grant S12 consent -> displays ordered steps and Tier B badge
+    fireEvent.click(within(verdictPanel).getByLabelText(/I understand that unlocking the bootloader/i));
+    fireEvent.click(within(verdictPanel).getByRole('button', { name: 'Rehearse Flash Plan (0 Writes)' }));
+    expect(
+      await within(verdictPanel).findByText('Ordered Plan Steps (2) — Codename bluejay'),
+    ).toBeInTheDocument();
+    expect(within(verdictPanel).getByText(/1\. preflight \(VerifyPreflight\)/i)).toBeInTheDocument();
+    expect(
+      within(verdictPanel).getByText(/2\. flash-verified-rom \(FlashVerifiedRom\)/i),
+    ).toBeInTheDocument();
+    expect(
+      within(verdictPanel).getAllByText(
+        'Tier B — Experimental / Unattested (Verdict Only per R4; Test Build Only)',
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Re-run with Tier A hardware-attested recipe
+    tierAEligible = true;
+    fireEvent.click(within(verdictPanel).getByRole('button', { name: 'Rehearse Flash Plan (0 Writes)' }));
+    expect(
+      await within(verdictPanel).findByText('Tier A — Hardware Attested (Guided Allowed)'),
+    ).toBeInTheDocument();
+
+    // Verify localized labels render cleanly in HI and ES
+    fireEvent.click(screen.getByRole('button', { name: 'हिन्दी' }));
+    expect(
+      within(verdictPanel).getByText('फ़्लैश प्लान पूर्वाभ्यास (शून्य लेखन — v0.4 पूर्वावलोकन)'),
+    ).toBeInTheDocument();
+    expect(
+      within(verdictPanel).getByText('डिवाइस मीडिया बैकअप, सत्यापन और पुनर्स्थापना (v0.3 Vault)'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Español' }));
+    expect(
+      within(verdictPanel).getByText('Ensayar plan de flasheo (cero escrituras — vista previa v0.4)'),
+    ).toBeInTheDocument();
+    expect(
+      within(verdictPanel).getByText('Respaldo, verificación y restauración multimedia del dispositivo (Vault v0.3)'),
+    ).toBeInTheDocument();
+  });
+
+  it('runs live Vault media backup and SHA-256 manifest verify with 0 writes and gates restore behind R2 and test-flash confirmation', async () => {
+    let realFlash = false;
+    let verifyShouldPass = true;
+    const backupNotice =
+      'Media and shared files only (/sdcard/DCIM, Pictures, Documents, Download). Android app data, system settings, accounts, and keystore secrets are NOT backed up. Bootloader unlocking erases all data on the phone.';
+
+    const installHandlers = () =>
+      enableMockTauriRuntime({
+        get_runtime_mode: () => baseRuntimeMode({ real_flash_enabled: realFlash }),
+        backup_device_media_to_vault: (args) => {
+          expect(args?.backupRootDir).toBe('/tmp/rompilot-vault-test');
+          expect(args?.targetSerial).toBe('USBVAULT01');
+          expect(args?.folders).toEqual(['DCIM', 'Documents', 'Download']);
+          return {
+            manifest: {
+              schema_version: 'rompilot.vault.backup.v1',
+              limitation_notice: backupNotice,
+              includes_app_data: false,
+              files: [
+                {
+                  relative_path: 'DCIM/Camera/IMG_001.jpg',
+                  redacted_label: 'media_item_0001',
+                  bytes: 4096,
+                  sha256: '1'.repeat(64),
+                },
+                {
+                  relative_path: 'Download/notes.pdf',
+                  redacted_label: 'media_item_0002',
+                  bytes: 2048,
+                  sha256: '2'.repeat(64),
+                },
+              ],
+            },
+            file_count: 2,
+            total_bytes: 6144,
+            folders_requested: ['DCIM', 'Documents', 'Download'],
+            folders_absent_on_device: ['Documents'],
+            limitation_notice: backupNotice,
+            device_writes_executed: 0,
+          } satisfies VaultBackupResultDto;
+        },
+        verify_local_backup_manifest: () =>
+          verifyShouldPass
+            ? ({
+                verified: true,
+                manifest: null,
+                file_count: 2,
+                total_bytes: 6144,
+                message: 'Vault SHA-256 manifest verified (2 file(s), 6144 bytes).',
+                limitation_notice: backupNotice,
+              } satisfies VaultBackupVerifyDto)
+            : ({
+                verified: false,
+                manifest: null,
+                file_count: 0,
+                total_bytes: 0,
+                message: 'Vault verification failed (fail-closed): integrity check failed for media_item_0001',
+                limitation_notice: backupNotice,
+              } satisfies VaultBackupVerifyDto),
+        restore_device_media_from_vault: (args) => {
+          expect(args?.backupRootDir).toBe('/tmp/rompilot-vault-test');
+          expect(args?.targetSerial).toBe('USBVAULT01');
+          return {
+            restored_files_count: 2,
+            limitation_notice: backupNotice,
+            note: 'Verified SHA-256 readback on /sdcard/ for 2 shared media file(s).',
+          } satisfies VaultRestoreResultDto;
+        },
+      });
+
+    // Part A: real_flash_enabled === false (default/Nightly build)
+    installHandlers();
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    const verdictPanel = document.getElementById('panel-verdict')!;
+
+    expect(within(verdictPanel).getByText(backupNotice)).toBeInTheDocument();
+    expect(
+      within(verdictPanel).getByText(/Rule R2: Device writes are disabled in default and Nightly builds/i),
+    ).toBeInTheDocument();
+    const disabledRestoreBtn = within(verdictPanel).getByRole('button', {
+      name: 'Restore Verified Backup to Phone',
+    });
+    expect(disabledRestoreBtn).toBeDisabled();
+
+    fireEvent.change(within(verdictPanel).getByLabelText('Local Backup Root Directory (absolute path)'), {
+      target: { value: '/tmp/rompilot-vault-test' },
+    });
+    fireEvent.change(within(verdictPanel).getByLabelText('Target ADB Serial (optional)'), {
+      target: { value: 'USBVAULT01' },
+    });
+    fireEvent.click(within(verdictPanel).getByLabelText('/sdcard/Pictures'));
+
+    fireEvent.click(
+      within(verdictPanel).getByRole('button', { name: 'Back Up Device Media (Read-Only Pull)' }),
+    );
+    expect(
+      await within(verdictPanel).findByText(
+        /Verified manifest written: 2 file\(s\), .* 0 device writes executed, app data included: false\./i,
+      ),
+    ).toBeInTheDocument();
+    expect(within(verdictPanel).getByText('media_item_0001')).toBeInTheDocument();
+    expect(
+      within(verdictPanel).getByText('Folders not present on device (skipped cleanly): Documents'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(verdictPanel).getByRole('button', { name: 'Verify Backup Manifest (SHA-256)' }),
+    );
+    expect(
+      await within(verdictPanel).findByText('Vault SHA-256 manifest verified (2 file(s), 6144 bytes).'),
+    ).toBeInTheDocument();
+
+    verifyShouldPass = false;
+    fireEvent.click(
+      within(verdictPanel).getByRole('button', { name: 'Verify Backup Manifest (SHA-256)' }),
+    );
+    expect(
+      await within(verdictPanel).findByText(/Vault verification failed \(fail-closed\):/i),
+    ).toBeInTheDocument();
+
+    unmount();
+
+    // Part B: real_flash_enabled === true (test-flash build)
+    realFlash = true;
+    installHandlers();
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    const flashPanel = document.getElementById('panel-verdict')!;
+
+    await waitFor(() => {
+      expect(
+        within(flashPanel).getByLabelText(/Confirm pushing SHA-256 verified media files back to \/sdcard\//i),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.change(within(flashPanel).getByLabelText('Local Backup Root Directory (absolute path)'), {
+      target: { value: '/tmp/rompilot-vault-test' },
+    });
+    fireEvent.change(within(flashPanel).getByLabelText('Target ADB Serial (optional)'), {
+      target: { value: 'USBVAULT01' },
+    });
+
+    const gatedRestoreBtn = within(flashPanel).getByRole('button', {
+      name: 'Restore Verified Backup to Phone',
+    });
+    expect(gatedRestoreBtn).toBeDisabled();
+
+    fireEvent.click(
+      within(flashPanel).getByLabelText(/Confirm pushing SHA-256 verified media files back to \/sdcard\//i),
+    );
+    expect(gatedRestoreBtn).toBeEnabled();
+    fireEvent.click(gatedRestoreBtn);
+
+    expect(
+      await within(flashPanel).findByText(/Restored 2 verified media file\(s\) to \/sdcard\//i),
+    ).toBeInTheDocument();
+  });
+
+  it('supports deterministic browser-preview fallback for v0.4 plan rehearsal and Vault media backup/verify without Tauri runtime', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText(/Developer Mode/i));
+    fireEvent.click(screen.getByRole('tab', { name: /Simulator \(Dev\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simulator (crates/sim)' }));
+    fireEvent.click(screen.getByRole('tab', { name: /1\. Connect & Scan/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run Simulator Scout Scan' }));
+    await screen.findAllByText(/RomPilot Sim Phone.*sim-device/i);
+
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    const verdictPanel = document.getElementById('panel-verdict')!;
+
+    fireEvent.change(within(verdictPanel).getByLabelText('Stock Restore SHA-256 (64-char hex, S4)'), {
+      target: { value: 'b'.repeat(64) },
+    });
+    fireEvent.change(within(verdictPanel).getByLabelText('ROM Archive SHA-256 (64-char hex, S3)'), {
+      target: { value: 'a'.repeat(64) },
+    });
+    fireEvent.click(within(verdictPanel).getByLabelText(/I understand that unlocking the bootloader/i));
+    fireEvent.click(within(verdictPanel).getByRole('button', { name: 'Rehearse Flash Plan (0 Writes)' }));
+
+    expect(
+      await within(verdictPanel).findByText(/Ordered Plan Steps \(5\)/i),
+    ).toBeInTheDocument();
+    expect(
+      within(verdictPanel).getByText(/Browser Preview.*live Ed25519 signature verification/i),
+    ).toBeInTheDocument();
+
+    fireEvent.change(within(verdictPanel).getByLabelText('Local Backup Root Directory (absolute path)'), {
+      target: { value: '/tmp/preview-vault' },
+    });
+    fireEvent.click(
+      within(verdictPanel).getByRole('button', { name: 'Back Up Device Media (Read-Only Pull)' }),
+    );
+    expect(await within(verdictPanel).findByText('media_item_0001')).toBeInTheDocument();
+
+    fireEvent.click(
+      within(verdictPanel).getByRole('button', { name: 'Verify Backup Manifest (SHA-256)' }),
+    );
+    expect(
+      await within(verdictPanel).findByText(/Browser Preview: sample Vault manifest/i),
+    ).toBeInTheDocument();
   });
 });
