@@ -26,6 +26,15 @@ updates:
       # typescript-eslint@8 declares peer typescript@">=4.8.4 <6.1.0"; defer TS 6+/7+ until supported.
       - dependency-name: typescript
         versions: [">= 6.0.0"]
+      # React 19 breaks 2/20 desktop Vitest suites (#142); defer major React upgrade to a dedicated migration PR.
+      - dependency-name: react
+        versions: [">= 19.0.0"]
+      - dependency-name: react-dom
+        versions: [">= 19.0.0"]
+      - dependency-name: "@types/react"
+        versions: [">= 19.0.0"]
+      - dependency-name: "@types/react-dom"
+        versions: [">= 19.0.0"]
     groups:
       react-ecosystem:
         patterns:
@@ -33,7 +42,7 @@ updates:
           - "react-dom"
           - "@types/react"
           - "@types/react-dom"
-          - "@testing-library/*"
+          - "@testing-library/react"
       eslint-tooling:
         patterns:
           - "eslint"
@@ -46,6 +55,7 @@ updates:
           - "@vitejs/*"
           - "vitest"
           - "jsdom"
+          - "@testing-library/jest-dom"
 
   - package-ecosystem: github-actions
     directory: /

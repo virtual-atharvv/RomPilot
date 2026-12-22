@@ -253,7 +253,10 @@ fn synthetic_samsung_and_realme_redaction_fixtures_verify_cleanly() {
             .map(String::as_str),
         Some("[REDACTED]")
     );
-    assert_eq!(samsung.to_pretty_json().expect("pretty json"), samsung_raw);
+    assert_eq!(
+        samsung.to_pretty_json().expect("pretty json"),
+        samsung_raw.replace("\r\n", "\n")
+    );
 
     // 2. Synthetic realme RMX5030 getprop redaction seed (inside fixtures/getprop/)
     let rmx_path = getprop_dir.join("valid-synthetic-realme-redaction.txt");
