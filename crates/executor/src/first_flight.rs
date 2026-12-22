@@ -321,6 +321,14 @@ impl FamilyInstallAdapter {
 }
 
 /// Configuration governing a v0.6 First Flight guided unlock & verified ROM installation.
+///
+/// Under Rule R2 and Rule R4 (`roadmap.md` §2, §6, §7), default/nightly desktop builds compile
+/// without device write capability (`test-flash` disabled), and production guided installs
+/// require a Tier A hardware-attested recipe (`planner::build_production_attested_plan_for_trust`).
+/// During M5 hardware gating in `--features test-flash` test builds (or `dry_run: true`
+/// rehearsals), [`execute_first_flight_install`] executes against Tier B `experimental: true`
+/// reference-device recipes under S1–S12 to prove the 5-restore and 20-install safety gates prior
+/// to Tier A promotion.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FirstFlightConfig {
     pub project: String,
@@ -501,6 +509,13 @@ pub enum FirstFlightOutcome {
 /// pauses with plain-language vendor instructions if OEM unlock or on-device unlock confirmation
 /// is missing, supports atomic `ExecutionJournal` resume across USB drops, and automatically
 /// rolls back via [`execute_lifeline_restore`] if any post-flash/boot verification fails.
+///
+/// # Tier B / M5 Test-Build Scope vs. Tier A Production (Rule R4)
+/// This executor deliberately accepts `experimental: true` (Tier B) recipes so M5
+/// `--features test-flash` test builds and simulator rehearsals can validate reference-device
+/// installs before physical attestation is recorded. Production guided-install planning in
+/// default builds remains gated on Tier A hardware attestation via
+/// [`planner::build_production_attested_plan_for_trust`] (Rule R4, `roadmap.md` §7).
 #[allow(clippy::too_many_arguments)]
 pub fn execute_first_flight_install(
     transport: &dyn Transport,

@@ -46,14 +46,25 @@ jobs:
             rustup target add aarch64-apple-darwin x86_64-apple-darwin
           fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Disable Spotlight indexing on macOS runner (avoid hdiutil DMG lock)
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
       - name: Test and build installers
         working-directory: apps/desktop
         run: |
           npm ci --ignore-scripts
           npm run build
           cargo test --workspace --locked
-          if [ "$RUNNER_OS" = "macOS" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            npm run tauri build -- --target universal-apple-darwin
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            tauri_args=""
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              tauri_args="--target universal-apple-darwin"
+            fi
+            for attempt in 1 2; do
+              npm run tauri build -- $tauri_args && break || [ "$attempt" -lt 2 ] || exit 1
+              echo "::warning::macOS tauri build attempt $attempt failed (possible transient hdiutil resource busy); retrying in 5s..."
+              sleep 5
+            done
           else
             npm run tauri build
           fi

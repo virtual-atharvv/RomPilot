@@ -30,6 +30,7 @@ use inspect::{
     inspect_staged_file, redacted_file_label, InspectLimits, InspectRequest, InspectionReport,
     OfficialSourceHashMatch, PairedRomContext, TrustLevel, VerifiedRegistryMatch,
 };
+use planner::{build_verified_plan_for_trust, ensure_production_attested_recipe, FlashPlan};
 use probe::{
     build_incident_triage_report, build_opt_in_diagnostics_bundle, discover_devices,
     discover_devices_dedup, discover_fastboot_devices, discover_mdns_services,
@@ -46,7 +47,8 @@ use registry::BootloaderUnlockMethod;
 use registry::DeviceFamily;
 use registry::{
     pinned_keys::{PRODUCTION_REGISTRY_PINNED_KEYS, PRODUCTION_UPDATE_PINNED_KEYS},
-    Registry, RegistryCompatibilityReport, RegistryTrustPolicy, TrustTier,
+    BrandUnlockPolicy, Registry, RegistryCompatibilityReport, RegistryTrustPolicy, SignatureStatus,
+    TrustTier,
 };
 use serde::{Deserialize, Serialize};
 #[cfg(any(test, feature = "dev-sim"))]
@@ -75,30 +77,37 @@ use sources::{
     VerifiedPublisherManifest, DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES,
     MAX_SOURCE_REDIRECT_HOPS,
 };
+#[cfg(any(test, feature = "test-flash"))]
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
 #[cfg(feature = "test-flash")]
 use transport::{
     launch_verified_update_installer, CommandOutput, CommandSpec, HostEnvironmentProvider,
-    ProcessTransport, SystemHostEnvironment, Transport, TransportError,
+    ProcessTransport, SystemHostEnvironment, Transport, TransportAction, TransportError,
 };
 #[cfg(not(feature = "test-flash"))]
 use transport::{
     launch_verified_update_installer, CommandOutput, CommandSpec, ProcessTransport, Transport,
-    TransportError,
+    TransportAction, TransportError,
 };
 use vault::{
-    check_platform_tools_status, install_platform_tools as install_platform_tools_core,
+    build_media_pull_spec, check_platform_tools_status, create_verified_backup,
+    install_platform_tools as install_platform_tools_core, open_regular_non_symlink_bounded,
     open_verified_for_flash, resumable_download_and_verify, stage_file_for_inspection,
-    stage_verified_update_download,
-    verify_signed_update_manifest as verify_signed_update_manifest_core, DownloadFetcher,
-    DownloadSpec, PlatformToolsStatus, ReqwestBlockingFetcher, StagedUpdateInstall, UpdatePlatform,
-    UpdateTrustPolicy, VerifiedUpdatePlan, BACKUP_LIMITATION_NOTICE, DEFAULT_ALLOWED_UPDATE_HOSTS,
+    stage_verified_update_download, validate_archive_member_path, verify_backup_on_disk,
+    verify_signed_update_manifest as verify_signed_update_manifest_core, ArchiveEntryKind,
+    BackupManifest, BackupSource, DownloadFetcher, DownloadSpec, PlatformToolsStatus,
+    ReqwestBlockingFetcher, StagedUpdateInstall, UpdatePlatform, UpdateTrustPolicy, VaultError,
+    VerifiedUpdatePlan, BACKUP_LIMITATION_NOTICE, DEFAULT_ALLOWED_UPDATE_HOSTS,
     PLATFORM_TOOLS_ALLOWED_HOSTS,
 };
+#[cfg(any(test, feature = "test-flash"))]
+use vault::{build_verified_media_restore_spec, restore_and_verify_backup, RestoreTarget};
 use verdict::{assess_with_brands, OracleAssessment};
 
 /// Process-wide ADR 0013 mutual-exclusion flag guarding active flash / stock recovery vs updater.
@@ -316,6 +325,54 @@ pub struct SourceDownloadResultDto {
     pub sha256: String,
     pub bytes: u64,
     pub resumed_from_bytes: u64,
+}
+
+/// Zero-write v0.4 Flash Plan Rehearsal DTO returned by `preview_read_only_flash_plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReadOnlyFlashPlanPreviewDto {
+    pub assessment: OracleAssessment,
+    pub signature_error: Option<String>,
+    pub loaded_recipes_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust_tier: Option<TrustTier>,
+    pub plan: Option<FlashPlan>,
+    pub refusal_reason: Option<String>,
+    pub production_r4_eligible: bool,
+    pub production_r4_reason: Option<String>,
+    pub read_only_rehearsal: bool,
+    pub device_writes_executed: u32,
+}
+
+/// Read-only Vault media pull + SHA-256 manifest response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VaultBackupResultDto {
+    pub manifest: BackupManifest,
+    pub file_count: usize,
+    pub total_bytes: u64,
+    pub folders_requested: Vec<String>,
+    pub folders_absent_on_device: Vec<String>,
+    pub limitation_notice: String,
+    pub device_writes_executed: u32,
+}
+
+/// Offline Vault manifest verification response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VaultBackupVerifyDto {
+    pub verified: bool,
+    pub manifest: Option<BackupManifest>,
+    pub file_count: usize,
+    pub total_bytes: u64,
+    pub message: String,
+    pub limitation_notice: String,
+}
+
+/// `test-flash`-only verified media recovery result.
+#[cfg(any(test, feature = "test-flash"))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VaultRestoreResultDto {
+    pub restored_files_count: usize,
+    pub limitation_notice: String,
+    pub note: String,
 }
 
 struct CountingTransport<T> {
@@ -1227,9 +1284,10 @@ enum RegistryBundleError {
     Validation(String),
 }
 
-fn resolve_signed_registry_bundle(
+fn resolve_signed_registry_bundle_with_policy(
     bundle_json: Option<&str>,
     verifying_key_hex: Option<&str>,
+    override_policy: Option<&RegistryTrustPolicy>,
 ) -> Result<(Registry, Option<TrustTier>), RegistryBundleError> {
     let raw_bundle = bundle_json.map(str::trim).filter(|s| !s.is_empty());
     let raw_key = verifying_key_hex.map(str::trim).filter(|s| !s.is_empty());
@@ -1251,8 +1309,13 @@ fn resolve_signed_registry_bundle(
 
     match raw_bundle {
         Some(bundle) => {
-            let now_utc = current_utc_rfc3339().map_err(RegistryBundleError::Clock)?;
-            let mut policy = RegistryTrustPolicy::production_pinned(Some(now_utc));
+            let mut policy = match override_policy {
+                Some(custom) => custom.clone(),
+                None => {
+                    let now_utc = current_utc_rfc3339().map_err(RegistryBundleError::Clock)?;
+                    RegistryTrustPolicy::production_pinned(Some(now_utc))
+                }
+            };
             let supplied_key = if cfg!(feature = "dev-key-override") {
                 policy.allow_unpinned_custom_key = raw_key.is_some();
                 raw_key
@@ -1275,20 +1338,51 @@ fn resolve_signed_registry_bundle(
     }
 }
 
-#[tauri::command]
-fn evaluate_oracle_verdict(
+/// Merges signed registry brand unlock policies ahead of bundled fallback policies,
+/// deduplicating case-insensitively by `BrandUnlockPolicy::brand`.
+fn merge_brand_policies(verified_registry: &Registry) -> Vec<BrandUnlockPolicy> {
+    let mut merged = Vec::new();
+    let mut seen_brands = BTreeSet::new();
+
+    if verified_registry.signature_status() == SignatureStatus::Verified
+        && verified_registry.trust_tier() != Some(TrustTier::CustomKeyUnpinned)
+    {
+        for policy in verified_registry.brand_policies() {
+            let key = policy.brand.trim().to_ascii_lowercase();
+            if seen_brands.insert(key) {
+                merged.push(policy.clone());
+            }
+        }
+    }
+
+    for policy in registry::bundled_brand_unlock_policies() {
+        let key = policy.brand.trim().to_ascii_lowercase();
+        if seen_brands.insert(key) {
+            merged.push(policy);
+        }
+    }
+
+    merged
+}
+
+fn evaluate_oracle_verdict_with_policy(
     profile: DeviceProfile,
     bundle_json: Option<String>,
     verifying_key_hex: Option<String>,
+    override_policy: Option<&RegistryTrustPolicy>,
 ) -> Result<OracleEvaluationDto, String> {
-    let brand_policies = registry::bundled_brand_unlock_policies();
-    match resolve_signed_registry_bundle(bundle_json.as_deref(), verifying_key_hex.as_deref()) {
+    match resolve_signed_registry_bundle_with_policy(
+        bundle_json.as_deref(),
+        verifying_key_hex.as_deref(),
+        override_policy,
+    ) {
         Ok((verified_registry, trust_tier)) => {
             let loaded_recipes_count = if trust_tier.is_some() {
                 verified_registry.recipes().len()
             } else {
                 0
             };
+            let brand_policies = merge_brand_policies(&verified_registry);
             let assessment = assess_with_brands(&profile, &verified_registry, &brand_policies);
             Ok(OracleEvaluationDto {
                 assessment,
@@ -1300,6 +1394,7 @@ fn evaluate_oracle_verdict(
         Err(RegistryBundleError::Clock(err)) => Err(err),
         Err(RegistryBundleError::Validation(msg)) => {
             let empty = Registry::empty();
+            let brand_policies = merge_brand_policies(&empty);
             let assessment = assess_with_brands(&profile, &empty, &brand_policies);
             Ok(OracleEvaluationDto {
                 assessment,
@@ -1309,6 +1404,136 @@ fn evaluate_oracle_verdict(
             })
         }
     }
+}
+
+#[tauri::command]
+fn evaluate_oracle_verdict(
+    profile: DeviceProfile,
+    bundle_json: Option<String>,
+    verifying_key_hex: Option<String>,
+) -> Result<OracleEvaluationDto, String> {
+    evaluate_oracle_verdict_with_policy(profile, bundle_json, verifying_key_hex, None)
+}
+
+fn preview_read_only_flash_plan_with_policy(
+    profile: DeviceProfile,
+    bundle_json: Option<String>,
+    verifying_key_hex: Option<String>,
+    stock_sha256: String,
+    rom_sha256: String,
+    erasure_consent_granted: bool,
+    override_policy: Option<&RegistryTrustPolicy>,
+) -> Result<ReadOnlyFlashPlanPreviewDto, String> {
+    match resolve_signed_registry_bundle_with_policy(
+        bundle_json.as_deref(),
+        verifying_key_hex.as_deref(),
+        override_policy,
+    ) {
+        Ok((verified_registry, trust_tier)) => {
+            let loaded_recipes_count = if trust_tier.is_some() {
+                verified_registry.recipes().len()
+            } else {
+                0
+            };
+            let brand_policies = merge_brand_policies(&verified_registry);
+            let assessment = assess_with_brands(&profile, &verified_registry, &brand_policies);
+            let artifact_trust = match trust_tier {
+                Some(TrustTier::PinnedProductionKey) if assessment.registry_verified => {
+                    TrustLevel::L3Verified
+                }
+                _ => TrustLevel::L1FitsUnknownOrigin,
+            };
+
+            let stock_hex = stock_sha256.trim().to_ascii_lowercase();
+            let rom_hex = rom_sha256.trim().to_ascii_lowercase();
+            let (plan, refusal_reason) = match build_verified_plan_for_trust(
+                &profile,
+                &assessment,
+                &stock_hex,
+                &rom_hex,
+                artifact_trust,
+                erasure_consent_granted,
+            ) {
+                Ok(plan) => (Some(plan), None),
+                Err(err) => (None, Some(err.to_string())),
+            };
+
+            let (production_r4_eligible, production_r4_reason) = if let Some(recipe) =
+                &assessment.matched_recipe
+            {
+                if trust_tier != Some(TrustTier::PinnedProductionKey)
+                    || !assessment.registry_verified
+                {
+                    (
+                            false,
+                            Some(
+                                "R4: production guided installs require a compiled-in pinned registry key."
+                                    .to_string(),
+                            ),
+                        )
+                } else {
+                    match ensure_production_attested_recipe(recipe) {
+                        Ok(()) => (true, None),
+                        Err(err) => (false, Some(err.to_string())),
+                    }
+                }
+            } else {
+                (false, None)
+            };
+
+            Ok(ReadOnlyFlashPlanPreviewDto {
+                assessment,
+                signature_error: None,
+                loaded_recipes_count,
+                trust_tier,
+                plan,
+                refusal_reason,
+                production_r4_eligible,
+                production_r4_reason,
+                read_only_rehearsal: true,
+                device_writes_executed: 0,
+            })
+        }
+        Err(RegistryBundleError::Clock(err)) => Err(err),
+        Err(RegistryBundleError::Validation(msg)) => {
+            let empty = Registry::empty();
+            let brand_policies = merge_brand_policies(&empty);
+            let assessment = assess_with_brands(&profile, &empty, &brand_policies);
+            Ok(ReadOnlyFlashPlanPreviewDto {
+                assessment,
+                signature_error: Some(msg.clone()),
+                loaded_recipes_count: 0,
+                trust_tier: None,
+                plan: None,
+                refusal_reason: Some(msg),
+                production_r4_eligible: false,
+                production_r4_reason: None,
+                read_only_rehearsal: true,
+                device_writes_executed: 0,
+            })
+        }
+    }
+}
+
+/// Zero-write v0.4 rehearsal planner preview using `crates/verdict` + `crates/planner`.
+#[tauri::command]
+fn preview_read_only_flash_plan(
+    profile: DeviceProfile,
+    bundle_json: Option<String>,
+    verifying_key_hex: Option<String>,
+    stock_sha256: String,
+    rom_sha256: String,
+    erasure_consent_granted: bool,
+) -> Result<ReadOnlyFlashPlanPreviewDto, String> {
+    preview_read_only_flash_plan_with_policy(
+        profile,
+        bundle_json,
+        verifying_key_hex,
+        stock_sha256,
+        rom_sha256,
+        erasure_consent_granted,
+        None,
+    )
 }
 
 /// Runs a synthetic v0.2 Oracle scenario in `crates/sim` with an ephemeral signed registry.
@@ -2747,7 +2972,7 @@ pub struct Step5WriteExecutionDto {
     pub needs_unlock_guidance: bool,
 }
 
-#[cfg(feature = "test-flash")]
+#[cfg(any(test, feature = "test-flash"))]
 fn step5_write_transport_for_data_root(
     data_root: Option<&Path>,
 ) -> Result<ProcessTransport, String> {
@@ -2823,9 +3048,10 @@ fn resolve_step5_registry(
     req: &Step5ExecutionRequest,
     require_verified: bool,
 ) -> Result<Registry, String> {
-    match resolve_signed_registry_bundle(
+    match resolve_signed_registry_bundle_with_policy(
         req.bundle_json.as_deref(),
         req.verifying_key_hex.as_deref(),
+        None,
     ) {
         Ok((reg, trust_tier)) => {
             if require_verified && trust_tier.is_none() {
@@ -3366,6 +3592,576 @@ async fn run_step5_expert_execution(
     .await
 }
 
+const ALLOWED_MEDIA_FOLDERS: [&str; 4] = ["DCIM", "Pictures", "Documents", "Download"];
+const MAX_VAULT_MEDIA_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+static VAULT_STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Read-only transport wrapper enforcing `!spec.is_read_only()` refusal for Vault media pulls.
+struct ReadOnlyBackupTransport<T = ProcessTransport> {
+    inner: T,
+}
+
+impl<T> ReadOnlyBackupTransport<T> {
+    fn new(inner: T) -> Self {
+        Self { inner }
+    }
+}
+
+impl<T: Transport> Transport for ReadOnlyBackupTransport<T> {
+    fn execute(&self, spec: &CommandSpec) -> Result<CommandOutput, TransportError> {
+        if !spec.is_read_only() {
+            return Err(TransportError::WriteCommandBlocked(format!(
+                "{} {:?} refused: read-only media transport blocks non-read-only operations",
+                spec.program(),
+                spec.action_kind()
+            )));
+        }
+        if spec.action_kind() != TransportAction::AdbPull && spec.validate_scout_safe().is_err() {
+            return Err(TransportError::WriteCommandBlocked(format!(
+                "{} {:?} refused: unallowlisted operation on read-only media transport",
+                spec.program(),
+                spec.action_kind()
+            )));
+        }
+        self.inner.execute(spec)
+    }
+}
+
+fn backup_transport_for_data_root(
+    data_root: Option<&Path>,
+) -> Result<ReadOnlyBackupTransport<ProcessTransport>, String> {
+    if let Some(root) = data_root {
+        if std::fs::symlink_metadata(root.join("platform-tools")).is_ok() {
+            let status = check_platform_tools_status(root).map_err(|err| err.to_string())?;
+            if !status.installed {
+                return Err(
+                    "Managed platform-tools failed verification. Reinstall them from the app."
+                        .to_string(),
+                );
+            }
+            return Ok(ReadOnlyBackupTransport::new(
+                ProcessTransport::with_lifeline_timeout()
+                    .with_platform_tools_dir(PathBuf::from(status.install_dir)),
+            ));
+        }
+    }
+    Ok(ReadOnlyBackupTransport::new(
+        ProcessTransport::with_lifeline_timeout(),
+    ))
+}
+
+fn resolve_media_folders(folders: Option<Vec<String>>) -> Result<Vec<String>, String> {
+    let Some(requested) = folders else {
+        return Ok(ALLOWED_MEDIA_FOLDERS
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect());
+    };
+    if requested.is_empty() {
+        return Err(
+            "Select at least one allowed media folder (DCIM, Pictures, Documents, Download)."
+                .to_string(),
+        );
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for raw in requested {
+        let trimmed = raw.trim();
+        let Some(&canonical) = ALLOWED_MEDIA_FOLDERS
+            .iter()
+            .find(|allowed| **allowed == trimmed)
+        else {
+            return Err(format!(
+                "Unsupported media folder '{trimmed}'. Only DCIM, Pictures, Documents, and Download under /sdcard/ are allowed."
+            ));
+        };
+        if seen.insert(canonical) {
+            out.push(canonical.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn validate_vault_root_dir(raw_path: &str, must_exist: bool) -> Result<PathBuf, String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err("Provide a non-empty directory path without '..' traversal.".to_string());
+    }
+    if trimmed.starts_with('-')
+        || trimmed.chars().any(|c| {
+            c == '\0' || c.is_control() || matches!(c, ';' | '|' | '$' | '`' | '<' | '>' | '"')
+        })
+        || trimmed.split(['/', '\\']).any(|seg| seg == "..")
+    {
+        return Err(
+            "Provide a clean directory path without '..' traversal or unsafe characters."
+                .to_string(),
+        );
+    }
+    let path = PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err("Provide an absolute directory path without '..' traversal.".to_string());
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Provide a clean directory path without '..' traversal.".to_string());
+    }
+
+    let mut probe = Some(path.as_path());
+    while let Some(cur) = probe {
+        let should_check = cur == path.as_path() || cur.components().count() > 2;
+        if should_check {
+            match std::fs::symlink_metadata(cur) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() {
+                        return Err(
+                            "Directory path must not reference or traverse a symbolic link."
+                                .to_string(),
+                        );
+                    }
+                    if !meta.file_type().is_dir() {
+                        return Err("Directory path component is not a directory.".to_string());
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => {
+                    return Err(format!("Failed inspecting target directory path: {err}"));
+                }
+            }
+        }
+        probe = cur.parent();
+    }
+
+    if must_exist {
+        let meta = std::fs::symlink_metadata(&path)
+            .map_err(|_| "Target Vault directory does not exist.".to_string())?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            return Err("Target Vault directory must be a real non-symlink directory.".to_string());
+        }
+    }
+
+    if let Ok(files_meta) = std::fs::symlink_metadata(path.join("files")) {
+        if files_meta.file_type().is_symlink() || !files_meta.file_type().is_dir() {
+            return Err(
+                "Vault files subdirectory must be a real non-symlink directory.".to_string(),
+            );
+        }
+    }
+    if let Ok(manifest_meta) = std::fs::symlink_metadata(path.join("manifest.json")) {
+        if manifest_meta.file_type().is_symlink() || !manifest_meta.file_type().is_file() {
+            return Err("Vault manifest.json must be a real non-symlink file.".to_string());
+        }
+    }
+
+    Ok(path)
+}
+
+fn ensure_no_symlinks_under_dir(dir: &Path) -> Result<(), String> {
+    let meta = match std::fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(format!("Failed inspecting Vault directory tree: {err}")),
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err("Vault directory tree contains an unexpected symlink or file.".to_string());
+    }
+    let entries = std::fs::read_dir(dir)
+        .map_err(|err| format!("Failed reading Vault directory tree: {err}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|err| format!("Failed enumerating Vault entry: {err}"))?;
+        let entry_path = entry.path();
+        let entry_meta = std::fs::symlink_metadata(&entry_path)
+            .map_err(|err| format!("Failed inspecting Vault entry metadata: {err}"))?;
+        if entry_meta.file_type().is_symlink() {
+            return Err("Vault directory tree rejected a symbolic link.".to_string());
+        }
+        if entry_meta.file_type().is_dir() {
+            ensure_no_symlinks_under_dir(&entry_path)?;
+        } else if !entry_meta.file_type().is_file() {
+            return Err("Vault directory tree contains a non-regular file.".to_string());
+        }
+    }
+    Ok(())
+}
+
+struct TempStagingDirGuard {
+    path: PathBuf,
+}
+
+impl TempStagingDirGuard {
+    fn create_under(parent: &Path, prefix: &str) -> Result<Self, String> {
+        let seq = VAULT_STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = parent.join(format!("{prefix}_{}_{}", std::process::id(), seq));
+        std::fs::create_dir_all(&dir)
+            .map_err(|err| format!("Failed creating Vault staging directory: {err}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        }
+        Ok(Self { path: dir })
+    }
+}
+
+impl Drop for TempStagingDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+struct StagedMediaBackupSource {
+    staging_root: PathBuf,
+    relative_files: Vec<String>,
+}
+
+impl StagedMediaBackupSource {
+    fn scan(staging_root: &Path) -> Result<Self, String> {
+        let mut relative_files = Vec::new();
+        Self::collect_recursive(staging_root, staging_root, &mut relative_files)?;
+        relative_files.sort();
+        Ok(Self {
+            staging_root: staging_root.to_path_buf(),
+            relative_files,
+        })
+    }
+
+    fn collect_recursive(root: &Path, current: &Path, out: &mut Vec<String>) -> Result<(), String> {
+        let meta = std::fs::symlink_metadata(current)
+            .map_err(|err| format!("Failed inspecting staged media folder: {err}"))?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            return Err("Staged media pull tree rejected a symlink or non-directory.".to_string());
+        }
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(current)
+            .map_err(|err| format!("Failed reading staged media folder: {err}"))?
+            .map(|entry| {
+                entry
+                    .map(|item| item.path())
+                    .map_err(|err| format!("Failed enumerating staged media entry: {err}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        entries.sort();
+
+        for path in entries {
+            let item_meta = std::fs::symlink_metadata(&path)
+                .map_err(|err| format!("Failed inspecting staged media file: {err}"))?;
+            if item_meta.file_type().is_symlink() {
+                return Err("Staged media pull rejected a symbolic link.".to_string());
+            }
+            if item_meta.file_type().is_dir() {
+                Self::collect_recursive(root, &path, out)?;
+            } else if item_meta.file_type().is_file() {
+                let rel = path
+                    .strip_prefix(root)
+                    .map_err(|_| "Staged media entry escaped staging root.".to_string())?;
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                validate_archive_member_path(&rel_str, ArchiveEntryKind::RegularFile)
+                    .map_err(|err| err.to_string())?;
+                out.push(rel_str);
+            } else {
+                return Err("Staged media pull rejected a non-regular file.".to_string());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl BackupSource for StagedMediaBackupSource {
+    fn list_relative_files(&self) -> Result<Vec<String>, VaultError> {
+        Ok(self.relative_files.clone())
+    }
+
+    fn read_file_bytes(&self, relative_path: &str) -> Result<Vec<u8>, VaultError> {
+        let rel = validate_archive_member_path(relative_path, ArchiveEntryKind::RegularFile)?;
+        let full = self.staging_root.join(rel);
+        let (mut file, len) =
+            open_regular_non_symlink_bounded(&full, Some(MAX_VAULT_MEDIA_FILE_BYTES))?;
+        let mut buf = Vec::with_capacity(len as usize);
+        file.read_to_end(&mut buf)?;
+        Ok(buf)
+    }
+}
+
+fn is_remote_folder_missing_stderr(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    let missing_marker =
+        lower.contains("does not exist") || lower.contains("no such file or directory");
+    let device_error = lower.contains("no devices")
+        || lower.contains("unauthorized")
+        || lower.contains("offline")
+        || lower.contains("more than one device");
+    missing_marker && !device_error
+}
+
+fn backup_device_media_with_transport(
+    target_serial: Option<&str>,
+    backup_root_dir: &str,
+    folders: Option<Vec<String>>,
+    transport: &dyn Transport,
+) -> Result<VaultBackupResultDto, String> {
+    let vault_root = validate_vault_root_dir(backup_root_dir, false)?;
+    let folders_requested = resolve_media_folders(folders)?;
+    let clean_target = target_serial.map(str::trim).filter(|s| !s.is_empty());
+
+    let root_existed_before = vault_root.exists();
+    std::fs::create_dir_all(&vault_root)
+        .map_err(|err| format!("Failed creating target Vault directory: {err}"))?;
+    let canonical_root = std::fs::canonicalize(&vault_root)
+        .map_err(|err| format!("Failed resolving target Vault directory: {err}"))?;
+    let staging = TempStagingDirGuard::create_under(&canonical_root, ".staging_media")?;
+
+    let mut folders_absent_on_device = Vec::new();
+    for folder in &folders_requested {
+        let local_dest = staging.path.join(folder);
+        let spec = build_media_pull_spec(clean_target, folder, &local_dest)
+            .map_err(|err| redact_local_path_in_error(&err.to_string(), &canonical_root))?;
+        match transport.execute(&spec) {
+            Ok(_) => {}
+            Err(TransportError::NonZeroExit { stderr, .. })
+                if is_remote_folder_missing_stderr(&stderr) =>
+            {
+                folders_absent_on_device.push(folder.clone());
+            }
+            Err(err) => {
+                if !root_existed_before {
+                    drop(staging);
+                    let _ = std::fs::remove_dir(&canonical_root);
+                }
+                return Err(format!(
+                    "Read-only media pull failed for /sdcard/{folder}: {}",
+                    redact_local_path_in_error(&err.to_string(), &canonical_root)
+                ));
+            }
+        }
+    }
+
+    let source = StagedMediaBackupSource::scan(&staging.path)?;
+    let files_dir = canonical_root.join("files");
+    if let Ok(meta) = std::fs::symlink_metadata(&files_dir) {
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            return Err(
+                "Vault files subdirectory must be a real non-symlink directory.".to_string(),
+            );
+        }
+        ensure_no_symlinks_under_dir(&files_dir)?;
+        std::fs::remove_dir_all(&files_dir)
+            .map_err(|err| format!("Failed refreshing Vault files directory: {err}"))?;
+    }
+
+    let manifest = create_verified_backup(&source, &canonical_root)
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), &canonical_root))?;
+    let file_count = manifest.files.len();
+    let total_bytes = manifest.files.iter().map(|entry| entry.bytes).sum();
+
+    Ok(VaultBackupResultDto {
+        manifest,
+        file_count,
+        total_bytes,
+        folders_requested,
+        folders_absent_on_device,
+        limitation_notice: BACKUP_LIMITATION_NOTICE.to_string(),
+        device_writes_executed: 0,
+    })
+}
+
+/// Pulls shared media folders (`/sdcard/DCIM|Pictures|Documents|Download`) read-only via `adb pull`
+/// and writes a SHA-256 verified Vault manifest locally (zero phone writes).
+#[tauri::command]
+async fn backup_device_media_to_vault(
+    app: tauri::AppHandle,
+    target_serial: Option<String>,
+    backup_root_dir: String,
+    folders: Option<Vec<String>>,
+) -> Result<VaultBackupResultDto, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    run_blocking(move || {
+        let transport = backup_transport_for_data_root(Some(&data_root))?;
+        backup_device_media_with_transport(
+            target_serial.as_deref(),
+            &backup_root_dir,
+            folders,
+            &transport,
+        )
+    })
+    .await
+}
+
+fn verify_local_backup_manifest_core(
+    backup_root_dir: &str,
+) -> Result<VaultBackupVerifyDto, String> {
+    let vault_root = validate_vault_root_dir(backup_root_dir, true)?;
+    ensure_no_symlinks_under_dir(&vault_root.join("files"))?;
+
+    match verify_backup_on_disk(&vault_root) {
+        Ok(manifest) => {
+            let file_count = manifest.files.len();
+            let total_bytes = manifest.files.iter().map(|entry| entry.bytes).sum();
+            Ok(VaultBackupVerifyDto {
+                verified: true,
+                manifest: Some(manifest),
+                file_count,
+                total_bytes,
+                message: format!(
+                    "Vault SHA-256 manifest verified ({file_count} file(s), {total_bytes} bytes)."
+                ),
+                limitation_notice: BACKUP_LIMITATION_NOTICE.to_string(),
+            })
+        }
+        Err(err) => {
+            let redacted = redact_local_path_in_error(&err.to_string(), &vault_root);
+            Ok(VaultBackupVerifyDto {
+                verified: false,
+                manifest: None,
+                file_count: 0,
+                total_bytes: 0,
+                message: format!("Vault verification failed (fail-closed): {redacted}"),
+                limitation_notice: BACKUP_LIMITATION_NOTICE.to_string(),
+            })
+        }
+    }
+}
+
+/// Verifies a local Vault `manifest.json` and every backed-up file's size and SHA-256 off-thread.
+#[tauri::command]
+async fn verify_local_backup_manifest(
+    backup_root_dir: String,
+) -> Result<VaultBackupVerifyDto, String> {
+    run_blocking(move || verify_local_backup_manifest_core(&backup_root_dir)).await
+}
+
+#[cfg(any(test, feature = "test-flash"))]
+struct AdbMediaRestoreTarget<'a> {
+    transport: &'a dyn Transport,
+    target_serial: Option<&'a str>,
+    vault_root: &'a Path,
+    readback_root: &'a Path,
+    entries_by_rel: BTreeMap<String, (String, u64)>,
+}
+
+#[cfg(any(test, feature = "test-flash"))]
+impl RestoreTarget for AdbMediaRestoreTarget<'_> {
+    fn write_restored_file(&mut self, relative_path: &str, bytes: &[u8]) -> Result<(), VaultError> {
+        let (expected_sha, expected_bytes) = self
+            .entries_by_rel
+            .get(relative_path)
+            .ok_or_else(|| {
+                VaultError::BackupVerificationFailed(format!(
+                    "unlisted manifest path '{relative_path}'"
+                ))
+            })?
+            .clone();
+        if bytes.len() as u64 != expected_bytes {
+            return Err(VaultError::TruncatedFile {
+                expected: expected_bytes,
+                actual: bytes.len() as u64,
+            });
+        }
+        let rel = validate_archive_member_path(relative_path, ArchiveEntryKind::RegularFile)?;
+        let local_source = self.vault_root.join("files").join(rel);
+        let spec = build_verified_media_restore_spec(
+            self.target_serial,
+            &local_source,
+            &expected_sha,
+            expected_bytes,
+            relative_path,
+        )?;
+        self.transport.execute(&spec)?;
+        Ok(())
+    }
+
+    fn read_restored_file(&self, relative_path: &str) -> Result<Vec<u8>, VaultError> {
+        let (_, expected_bytes) = self
+            .entries_by_rel
+            .get(relative_path)
+            .ok_or_else(|| {
+                VaultError::BackupVerificationFailed(format!(
+                    "unlisted readback path '{relative_path}'"
+                ))
+            })?
+            .clone();
+        let rel = validate_archive_member_path(relative_path, ArchiveEntryKind::RegularFile)?;
+        let readback_path = self.readback_root.join(rel);
+        if let Some(parent) = readback_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if std::fs::symlink_metadata(&readback_path).is_ok() {
+            let _ = std::fs::remove_file(&readback_path);
+        }
+        let spec = build_media_pull_spec(self.target_serial, relative_path, &readback_path)?;
+        self.transport.execute(&spec)?;
+
+        let (mut file, actual_len) =
+            open_regular_non_symlink_bounded(&readback_path, Some(expected_bytes))?;
+        let mut buf = Vec::with_capacity(actual_len as usize);
+        file.read_to_end(&mut buf)?;
+        let _ = std::fs::remove_file(&readback_path);
+        Ok(buf)
+    }
+}
+
+#[cfg(any(test, feature = "test-flash"))]
+fn restore_device_media_with_transport(
+    target_serial: Option<&str>,
+    backup_root_dir: &str,
+    transport: &dyn Transport,
+) -> Result<VaultRestoreResultDto, String> {
+    let vault_root = validate_vault_root_dir(backup_root_dir, true)?;
+    ensure_no_symlinks_under_dir(&vault_root.join("files"))?;
+    let canonical_root = std::fs::canonicalize(&vault_root)
+        .map_err(|err| format!("Failed resolving Vault directory: {err}"))?;
+    let clean_target = target_serial.map(str::trim).filter(|s| !s.is_empty());
+
+    let manifest = verify_backup_on_disk(&canonical_root)
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), &canonical_root))?;
+    let mut entries_by_rel = BTreeMap::new();
+    for entry in &manifest.files {
+        entries_by_rel.insert(
+            entry.relative_path.clone(),
+            (entry.sha256.clone(), entry.bytes),
+        );
+    }
+
+    let readback_guard = TempStagingDirGuard::create_under(&canonical_root, ".readback_verify")?;
+    let mut target_adapter = AdbMediaRestoreTarget {
+        transport,
+        target_serial: clean_target,
+        vault_root: &canonical_root,
+        readback_root: &readback_guard.path,
+        entries_by_rel,
+    };
+
+    let restored_files_count = restore_and_verify_backup(&canonical_root, &mut target_adapter)
+        .map_err(|err| redact_local_path_in_error(&err.to_string(), &canonical_root))?;
+
+    Ok(VaultRestoreResultDto {
+        restored_files_count,
+        limitation_notice: BACKUP_LIMITATION_NOTICE.to_string(),
+        note: format!(
+            "Verified SHA-256 readback on /sdcard/ for {restored_files_count} shared media file(s). App data, settings, accounts, and keystore secrets are excluded."
+        ),
+    })
+}
+
+/// Transfers SHA-256-verified Vault media back to `/sdcard/` and verifies readback (`test-flash` only).
+#[cfg(any(test, feature = "test-flash"))]
+#[cfg_attr(all(test, not(feature = "test-flash")), allow(dead_code))]
+#[tauri::command]
+async fn restore_device_media_from_vault(
+    app: tauri::AppHandle,
+    target_serial: Option<String>,
+    backup_root_dir: String,
+) -> Result<VaultRestoreResultDto, String> {
+    let data_root = resolve_app_data_root(&app)?;
+    let flash_lock = ActiveFlashLockGuard::try_acquire()?;
+    run_blocking(move || {
+        let _flash_lock = flash_lock;
+        let transport = step5_write_transport_for_data_root(Some(&data_root))?;
+        restore_device_media_with_transport(target_serial.as_deref(), &backup_root_dir, &transport)
+    })
+    .await
+}
+
 #[cfg(all(any(test, feature = "dev-sim"), not(feature = "test-flash")))]
 fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.invoke_handler(tauri::generate_handler![
@@ -3383,9 +4179,12 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         import_scout_report,
         import_raw_getprop_dump,
         evaluate_oracle_verdict,
+        preview_read_only_flash_plan,
         run_sim_oracle_scenario,
         run_sim_vault_check,
         verify_local_artifact_sha256,
+        backup_device_media_to_vault,
+        verify_local_backup_manifest,
         inspect_local_artifact,
         search_official_rom_sources,
         verify_telegram_publisher_manifest,
@@ -3433,9 +4232,13 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         import_scout_report,
         import_raw_getprop_dump,
         evaluate_oracle_verdict,
+        preview_read_only_flash_plan,
         run_sim_oracle_scenario,
         run_sim_vault_check,
         verify_local_artifact_sha256,
+        backup_device_media_to_vault,
+        verify_local_backup_manifest,
+        restore_device_media_from_vault,
         inspect_local_artifact,
         search_official_rom_sources,
         verify_telegram_publisher_manifest,
@@ -3486,7 +4289,11 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         import_scout_report,
         import_raw_getprop_dump,
         evaluate_oracle_verdict,
+        preview_read_only_flash_plan,
         verify_local_artifact_sha256,
+        backup_device_media_to_vault,
+        verify_local_backup_manifest,
+        restore_device_media_from_vault,
         inspect_local_artifact,
         search_official_rom_sources,
         verify_telegram_publisher_manifest,
@@ -3525,7 +4332,10 @@ fn configure_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
         import_scout_report,
         import_raw_getprop_dump,
         evaluate_oracle_verdict,
+        preview_read_only_flash_plan,
         verify_local_artifact_sha256,
+        backup_device_media_to_vault,
+        verify_local_backup_manifest,
         inspect_local_artifact,
         search_official_rom_sources,
         verify_telegram_publisher_manifest,
@@ -4529,12 +5339,26 @@ mod tests {
             "run_step5_stock_recovery",
             "run_step5_guided_execution",
             "run_step5_expert_execution",
+            "restore_device_media_from_vault",
         ] {
             assert!(
                 !default_handler_block.contains(forbidden_cmd),
                 "default invoke_handler must omit {forbidden_cmd}"
             );
         }
+
+        let dev_sim_no_flash_marker = "#[cfg(all(any(test, feature = \"dev-sim\"), not(feature = \"test-flash\")))]\nfn configure_invoke_handler";
+        let dev_start = desktop_lib
+            .find(dev_sim_no_flash_marker)
+            .expect("dev-sim without test-flash configure_invoke_handler block must exist");
+        let dev_after = &desktop_lib[dev_start..];
+        let dev_end = dev_after
+            .find("\n#[cfg(all(any(test, feature = \"dev-sim\"), feature = \"test-flash\"))]")
+            .expect("dev-sim block ends before test-flash block");
+        assert!(
+            !dev_after[..dev_end].contains("restore_device_media_from_vault"),
+            "dev-sim not(test-flash) invoke_handler must omit restore_device_media_from_vault"
+        );
     }
 
     struct UsbDiscoveryAndScanMock {
@@ -6020,5 +6844,658 @@ mod tests {
         assert_eq!(verified_path_samsung_a16.verdict_kind, "UnlockBlocked");
         assert_ne!(verified_path_samsung_a16.verdict_kind, "Supported");
         assert!(!verified_path_samsung_a16.is_guided_flash_eligible());
+    }
+
+    #[test]
+    fn signed_bundle_brand_policy_overrides_bundled_fallback_in_oracle_and_plan_preview() {
+        use probe::DeviceProfile;
+        use registry::{
+            BrandPolicyStatus, BrandProvenance, BrandUnlockPolicy, EphemeralSigningKey,
+            PinnedVerifyingKey, Registry, RegistryTrustPolicy, SignedRegistryBundle, TrustTier,
+        };
+        use std::collections::BTreeMap;
+
+        let bundled_count = registry::bundled_brand_unlock_policies().len();
+        assert!(bundled_count >= 6);
+
+        let custom_xiaomi = BrandUnlockPolicy {
+            format_version: Some("1.0.0".to_string()),
+            brand: "Xiaomi".to_string(),
+            display_name: "Xiaomi (Signed Override)".to_string(),
+            aliases: vec!["Redmi".to_string(), "POCO".to_string()],
+            status: BrandPolicyStatus::NeverSupported,
+            unlock_method: "vendor_blocked".to_string(),
+            summary: "Signed bundle override: Xiaomi policy tightened to NeverSupported."
+                .to_string(),
+            os_scope: None,
+            carrier_restrictions: Vec::new(),
+            prerequisites: Vec::new(),
+            notes: "Signed bundle precedence check".to_string(),
+            provenance: vec![BrandProvenance {
+                source_url: "https://trust.mi.com/unlock".to_string(),
+                retrieved_at: "2026-12-20".to_string(),
+                fact: Some("Signed bundle override".to_string()),
+                retrieval_note: None,
+            }],
+        };
+        let custom_fairphone = BrandUnlockPolicy {
+            format_version: Some("1.0.0".to_string()),
+            brand: "Fairphone".to_string(),
+            display_name: "Fairphone".to_string(),
+            aliases: Vec::new(),
+            status: BrandPolicyStatus::RestrictedApproval,
+            unlock_method: "oem_code_portal".to_string(),
+            summary: "Signed bundle brand addition requiring portal unlock code.".to_string(),
+            os_scope: None,
+            carrier_restrictions: Vec::new(),
+            prerequisites: vec!["Request Fairphone bootloader unlock code.".to_string()],
+            notes: "Added via signed registry bundle".to_string(),
+            provenance: vec![BrandProvenance {
+                source_url: "https://support.fairphone.com/".to_string(),
+                retrieved_at: "2026-12-20".to_string(),
+                fact: Some("Fairphone unlock portal".to_string()),
+                retrieval_note: None,
+            }],
+        };
+
+        let signer = EphemeralSigningKey::from_seed([0x31u8; 32]);
+        let bundle = SignedRegistryBundle::sign_with_metadata_and_brands(
+            "brand-merge-k1",
+            "2026-12-01T00:00:00Z",
+            1,
+            Some("2099-01-01T00:00:00Z".to_string()),
+            &[],
+            &[custom_xiaomi.clone(), custom_fairphone],
+            &signer,
+        )
+        .expect("signed bundle with brand policies");
+        let bundle_json = bundle.to_pretty_json().expect("bundle json");
+
+        let pinned_policy = RegistryTrustPolicy {
+            pinned_keys: vec![PinnedVerifyingKey {
+                key_id: "brand-merge-k1".to_string(),
+                verifying_key_hex: signer.verifying_key().to_hex(),
+            }],
+            current_time_utc: Some("2026-12-22T00:00:00Z".to_string()),
+            ..RegistryTrustPolicy::default()
+        };
+
+        let (verified_reg, tier) =
+            Registry::from_signed_bundle_with_policy(&bundle_json, None, &pinned_policy)
+                .expect("pinned verification succeeds");
+        assert_eq!(tier, TrustTier::PinnedProductionKey);
+
+        let merged = super::merge_brand_policies(&verified_reg);
+        assert_eq!(merged.len(), bundled_count + 1);
+        assert_eq!(merged[0].brand, "Xiaomi");
+        assert_eq!(merged[0].status, BrandPolicyStatus::NeverSupported);
+        assert_eq!(merged[1].brand, "Fairphone");
+        assert_eq!(
+            merged
+                .iter()
+                .filter(|p| p.brand.eq_ignore_ascii_case("xiaomi"))
+                .count(),
+            1
+        );
+
+        let mut props = BTreeMap::new();
+        props.insert("ro.product.brand".to_string(), "Xiaomi".to_string());
+        props.insert("ro.product.manufacturer".to_string(), "Xiaomi".to_string());
+        let xiaomi_profile = DeviceProfile {
+            codename: "mondrian".to_string(),
+            model: "POCO F5 Pro".to_string(),
+            sku: None,
+            android_version: Some("15".to_string()),
+            security_patch: Some("2026-10-05".to_string()),
+            bootloader_unlocked: Some(false),
+            battery_percent: Some(85),
+            ab_slots: Some(true),
+            anti_rollback_index: None,
+            transport_mode: TransportMode::UsbAdb,
+            properties: props.clone(),
+        };
+
+        let dto = super::evaluate_oracle_verdict_with_policy(
+            xiaomi_profile.clone(),
+            Some(bundle_json.clone()),
+            None,
+            Some(&pinned_policy),
+        )
+        .expect("oracle evaluation succeeds");
+        assert_eq!(dto.trust_tier, Some(TrustTier::PinnedProductionKey));
+        assert_eq!(dto.assessment.verdict_kind, "UnlockBlocked");
+        assert!(dto
+            .assessment
+            .why_summary
+            .contains("Signed bundle override"));
+
+        let mut fp_props = BTreeMap::new();
+        fp_props.insert("ro.product.brand".to_string(), "Fairphone".to_string());
+        let fairphone_profile = DeviceProfile {
+            codename: "fp5".to_string(),
+            model: "FP5".to_string(),
+            sku: None,
+            android_version: Some("15".to_string()),
+            security_patch: Some("2026-10-05".to_string()),
+            bootloader_unlocked: Some(false),
+            battery_percent: Some(85),
+            ab_slots: Some(true),
+            anti_rollback_index: None,
+            transport_mode: TransportMode::UsbAdb,
+            properties: fp_props,
+        };
+        let fp_dto = super::evaluate_oracle_verdict_with_policy(
+            fairphone_profile,
+            Some(bundle_json.clone()),
+            None,
+            Some(&pinned_policy),
+        )
+        .expect("fairphone evaluation succeeds");
+        assert_eq!(fp_dto.assessment.verdict_kind, "NeedsPrerequisite");
+        assert!(fp_dto
+            .assessment
+            .prerequisites
+            .iter()
+            .any(|item| item.contains("Fairphone bootloader unlock code")));
+
+        // Production policy (no pinned key) rejects the test key and falls back to bundled Xiaomi policy.
+        let unpinned_prod = evaluate_oracle_verdict(xiaomi_profile, Some(bundle_json), None)
+            .expect("unpinned bundle fails closed cleanly");
+        assert!(unpinned_prod.signature_error.is_some());
+        assert_eq!(unpinned_prod.assessment.verdict_kind, "NeedsPrerequisite");
+    }
+
+    #[test]
+    fn preview_read_only_flash_plan_enforces_r4_s12_s3_and_zero_writes() {
+        use probe::DeviceProfile;
+        use registry::{
+            BootloaderUnlockMethod, DeviceFamily, DeviceRecipe, EphemeralSigningKey,
+            HardwareAttestation, PinnedVerifyingKey, RecipeActionKind, RegistryTrustPolicy,
+            RomEntry, SignedRegistryBundle, StockPartitionImage, StockRestoreSpec, TrustTier,
+            UnlockPolicy, VariantConstraints,
+        };
+        use std::collections::BTreeMap;
+
+        let rom_sha = "a".repeat(64);
+        let stock_sha = "b".repeat(64);
+
+        let build_bundle_for = |att: HardwareAttestation| {
+            let recipe = DeviceRecipe {
+                format_version: Some("1.0.0".to_string()),
+                codename: "bluejay".to_string(),
+                models: vec!["Pixel 6a".to_string()],
+                skus: vec!["GX7AS".to_string()],
+                roms: vec![RomEntry {
+                    project: "LineageOS".to_string(),
+                    version: "24.0".to_string(),
+                    sha256: rom_sha.clone(),
+                    min_anti_rollback: Some(1),
+                    archive_filename: Some("lineage-24.0-bluejay.zip".to_string()),
+                    archive_bytes: Some(1024),
+                    boot_partitions: Vec::new(),
+                }],
+                actions: vec![
+                    RecipeActionKind::UnlockGuidance,
+                    RecipeActionKind::FlashPartition,
+                    RecipeActionKind::VerifyBoot,
+                ],
+                unlock_policy: UnlockPolicy::Allowed,
+                stock_restore: Some(StockRestoreSpec {
+                    version: "STOCK-1.0".to_string(),
+                    min_anti_rollback: Some(1),
+                    archive_sha256: stock_sha.clone(),
+                    archive_bytes: 2048,
+                    target_slot: Some("a".to_string()),
+                    partitions: vec![StockPartitionImage {
+                        partition: "boot".to_string(),
+                        image_filename: "boot.img".to_string(),
+                        sha256: stock_sha.clone(),
+                        bytes: 2048,
+                        allow_critical_partition: false,
+                    }],
+                }),
+                family: DeviceFamily::Pixel,
+                unlock_method: BootloaderUnlockMethod::FastbootFlashingUnlock,
+                variant_constraints: VariantConstraints::default(),
+                hardware_attestation: att,
+            };
+            let signer = EphemeralSigningKey::from_seed([0x44u8; 32]);
+            let bundle = SignedRegistryBundle::sign_with_metadata(
+                "rehearsal-k1",
+                "2026-12-01T00:00:00Z",
+                1,
+                Some("2099-01-01T00:00:00Z".to_string()),
+                &[recipe],
+                &signer,
+            )
+            .expect("sign rehearsal bundle")
+            .to_pretty_json()
+            .expect("serialize bundle");
+            let policy = RegistryTrustPolicy {
+                pinned_keys: vec![PinnedVerifyingKey {
+                    key_id: "rehearsal-k1".to_string(),
+                    verifying_key_hex: signer.verifying_key().to_hex(),
+                }],
+                current_time_utc: Some("2026-12-22T00:00:00Z".to_string()),
+                ..RegistryTrustPolicy::default()
+            };
+            (bundle, signer.verifying_key().to_hex(), policy)
+        };
+
+        let profile = DeviceProfile {
+            codename: "bluejay".to_string(),
+            model: "Pixel 6a".to_string(),
+            sku: Some("GX7AS".to_string()),
+            android_version: Some("16".to_string()),
+            security_patch: Some("2026-11-05".to_string()),
+            bootloader_unlocked: Some(true),
+            battery_percent: Some(85),
+            ab_slots: Some(true),
+            anti_rollback_index: Some(2),
+            transport_mode: TransportMode::UsbAdb,
+            properties: BTreeMap::new(),
+        };
+
+        // 1. Tier B (experimental/unattested): rehearsal works with S12 consent, R4 flags production_r4_eligible=false.
+        let (tier_b_bundle, tier_b_key, tier_b_policy) =
+            build_bundle_for(HardwareAttestation::default());
+
+        let locked_profile = DeviceProfile {
+            bootloader_unlocked: Some(false),
+            ..profile.clone()
+        };
+        let locked_refusal = super::preview_read_only_flash_plan_with_policy(
+            locked_profile,
+            Some(tier_b_bundle.clone()),
+            None,
+            stock_sha.clone(),
+            rom_sha.clone(),
+            true,
+            Some(&tier_b_policy),
+        )
+        .expect("locked bootloader fails closed cleanly");
+        assert!(locked_refusal.plan.is_none());
+        assert_eq!(locked_refusal.assessment.verdict_kind, "NeedsPrerequisite");
+        assert_eq!(locked_refusal.device_writes_executed, 0);
+
+        let no_consent = super::preview_read_only_flash_plan_with_policy(
+            profile.clone(),
+            Some(tier_b_bundle.clone()),
+            None,
+            stock_sha.clone(),
+            rom_sha.clone(),
+            false,
+            Some(&tier_b_policy),
+        )
+        .expect("rehearsal preview succeeds");
+        assert!(no_consent.plan.is_none());
+        assert!(no_consent
+            .refusal_reason
+            .as_deref()
+            .is_some_and(|msg| msg.contains("S12") || msg.contains("consent")));
+        assert!(!no_consent.production_r4_eligible);
+        assert!(no_consent
+            .production_r4_reason
+            .as_deref()
+            .is_some_and(|msg| msg.contains("R4")));
+        assert!(no_consent.read_only_rehearsal);
+        assert_eq!(no_consent.device_writes_executed, 0);
+
+        let wrong_rom_sha = super::preview_read_only_flash_plan_with_policy(
+            profile.clone(),
+            Some(tier_b_bundle.clone()),
+            None,
+            stock_sha.clone(),
+            "c".repeat(64),
+            true,
+            Some(&tier_b_policy),
+        )
+        .expect("wrong rom sha fails closed cleanly");
+        assert!(wrong_rom_sha.plan.is_none());
+        assert!(wrong_rom_sha
+            .refusal_reason
+            .as_deref()
+            .is_some_and(|msg| msg.contains("not listed")));
+        assert_eq!(wrong_rom_sha.device_writes_executed, 0);
+
+        let low_battery_profile = DeviceProfile {
+            battery_percent: Some(40),
+            ..profile.clone()
+        };
+        let low_battery = super::preview_read_only_flash_plan_with_policy(
+            low_battery_profile,
+            Some(tier_b_bundle.clone()),
+            None,
+            stock_sha.clone(),
+            rom_sha.clone(),
+            true,
+            Some(&tier_b_policy),
+        )
+        .expect("low battery fails closed cleanly");
+        assert!(low_battery.plan.is_none());
+        assert_eq!(low_battery.assessment.verdict_kind, "NeedsPrerequisite");
+        assert_eq!(low_battery.device_writes_executed, 0);
+
+        let tier_b_ok = super::preview_read_only_flash_plan_with_policy(
+            profile.clone(),
+            Some(tier_b_bundle.clone()),
+            None,
+            stock_sha.clone(),
+            rom_sha.clone(),
+            true,
+            Some(&tier_b_policy),
+        )
+        .expect("tier b rehearsal succeeds");
+        assert_eq!(tier_b_ok.trust_tier, Some(TrustTier::PinnedProductionKey));
+        assert!(tier_b_ok.plan.is_some());
+        assert_eq!(tier_b_ok.plan.as_ref().map(|p| p.steps.len()), Some(4));
+        assert!(tier_b_ok.refusal_reason.is_none());
+        assert!(!tier_b_ok.production_r4_eligible);
+        assert!(tier_b_ok
+            .production_r4_reason
+            .as_deref()
+            .is_some_and(|msg| msg.contains("R4")));
+        assert!(tier_b_ok.read_only_rehearsal);
+        assert_eq!(tier_b_ok.device_writes_executed, 0);
+
+        // 2. Tier A attested recipe passes both rehearsal AND R4 production eligibility.
+        let (tier_a_bundle, _tier_a_key, tier_a_policy) = build_bundle_for(HardwareAttestation {
+            experimental: false,
+            hardware_attested: true,
+            tested_units: 2,
+            notes: "2 physical units verified".to_string(),
+        });
+        let tier_a_ok = super::preview_read_only_flash_plan_with_policy(
+            profile.clone(),
+            Some(tier_a_bundle),
+            None,
+            stock_sha.clone(),
+            rom_sha.clone(),
+            true,
+            Some(&tier_a_policy),
+        )
+        .expect("tier a rehearsal succeeds");
+        assert!(tier_a_ok.plan.is_some());
+        assert!(tier_a_ok.production_r4_eligible);
+        assert!(tier_a_ok.production_r4_reason.is_none());
+        assert_eq!(tier_a_ok.device_writes_executed, 0);
+
+        // 3. Unpinned / custom key / untrusted bundle never builds a plan (S3 / R1 fail-closed).
+        let prod_rejected = super::preview_read_only_flash_plan(
+            profile,
+            Some(tier_b_bundle),
+            Some(tier_b_key),
+            stock_sha,
+            rom_sha,
+            true,
+        )
+        .expect("untrusted bundle returns refused preview dto");
+        assert!(prod_rejected.plan.is_none());
+        assert!(prod_rejected.refusal_reason.is_some());
+        assert!(!prod_rejected.production_r4_eligible);
+        assert_eq!(prod_rejected.device_writes_executed, 0);
+    }
+
+    #[test]
+    fn vault_media_backup_verify_and_test_flash_restore_roundtrip_and_tamper_rejection() {
+        use std::collections::BTreeMap;
+        use std::sync::{Arc, Mutex};
+        use transport::TransportProgram;
+        use vault::{Sha256, BACKUP_LIMITATION_NOTICE};
+
+        // 1. ReadOnlyBackupTransport refuses every non-read-only command before executing.
+        let ro_transport = super::ReadOnlyBackupTransport::new(UsbDiscoveryAndScanMock {
+            adb_devices_stdout: String::new(),
+            disconnect_on_battery: false,
+            commands: Arc::new(Mutex::new(Vec::new())),
+        });
+        let push_spec =
+            CommandSpec::adb_push(None, "/tmp/photo.jpg", "/sdcard/DCIM/photo.jpg").expect("push");
+        assert!(matches!(
+            ro_transport.execute(&push_spec),
+            Err(TransportError::WriteCommandBlocked(_))
+        ));
+        let flash_spec =
+            CommandSpec::fastboot_flash_image(None, "boot", "/tmp/boot.img", false).expect("flash");
+        assert!(matches!(
+            ro_transport.execute(&flash_spec),
+            Err(TransportError::WriteCommandBlocked(_))
+        ));
+
+        // 2. Folder validation & deduplication fail closed on unknown or empty lists.
+        assert_eq!(
+            super::resolve_media_folders(None).expect("default folders"),
+            vec![
+                "DCIM".to_string(),
+                "Pictures".to_string(),
+                "Documents".to_string(),
+                "Download".to_string(),
+            ]
+        );
+        assert_eq!(
+            super::resolve_media_folders(Some(vec![
+                "DCIM".to_string(),
+                "DCIM".to_string(),
+                "Download".to_string(),
+            ]))
+            .expect("dedup folders"),
+            vec!["DCIM".to_string(), "Download".to_string()]
+        );
+        assert!(super::resolve_media_folders(Some(Vec::new())).is_err());
+        assert!(super::resolve_media_folders(Some(vec!["Android".to_string()])).is_err());
+        assert!(super::resolve_media_folders(Some(vec!["../etc".to_string()])).is_err());
+
+        // 3. Path validation rejects empty, relative, traversal, and symlink escape.
+        let base_dir = std::env::temp_dir().join(format!("rp-vault-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base_dir);
+        std::fs::create_dir_all(&base_dir).expect("create base temp dir");
+        assert!(super::validate_vault_root_dir("", false).is_err());
+        assert!(super::validate_vault_root_dir("relative/backup", false).is_err());
+        assert!(super::validate_vault_root_dir("/tmp/../escape", false).is_err());
+
+        #[cfg(unix)]
+        {
+            let real_dir = base_dir.join("real_target");
+            let sym_dir = base_dir.join("sym_escape");
+            std::fs::create_dir_all(&real_dir).expect("real dir");
+            std::os::unix::fs::symlink(&real_dir, &sym_dir).expect("symlink");
+            assert!(
+                super::validate_vault_root_dir(sym_dir.to_str().expect("utf8"), false).is_err()
+            );
+            assert!(super::validate_vault_root_dir(
+                sym_dir.join("nested").to_str().expect("utf8"),
+                false
+            )
+            .is_err());
+        }
+
+        // 4. Mock phone storage supporting adb pull & adb push + readback verification.
+        struct MockPhoneMediaTransport {
+            phone_files: Mutex<BTreeMap<String, Vec<u8>>>,
+            absent_folders: Vec<String>,
+            commands_log: Mutex<Vec<CommandSpec>>,
+            corrupt_readback_rel: Mutex<Option<String>>,
+        }
+
+        impl Transport for MockPhoneMediaTransport {
+            fn execute(&self, spec: &CommandSpec) -> Result<CommandOutput, TransportError> {
+                self.commands_log.lock().expect("lock").push(spec.clone());
+                let refs: Vec<&str> = spec.args().iter().map(String::as_str).collect();
+                let (action_slice, offset) = if refs.first().copied() == Some("-s") {
+                    (&refs[2..], 2usize)
+                } else {
+                    (refs.as_slice(), 0usize)
+                };
+                match (spec.program(), action_slice) {
+                    (TransportProgram::Adb, ["pull", remote, local]) => {
+                        let _ = offset;
+                        assert!(spec.is_read_only());
+                        let rel = remote.strip_prefix("/sdcard/").expect("under /sdcard/");
+                        if self.absent_folders.iter().any(|f| f == rel) {
+                            return Err(TransportError::NonZeroExit {
+                                program: "adb".to_string(),
+                                code: 1,
+                                stderr: format!(
+                                    "adb: error: remote object '{remote}' does not exist"
+                                ),
+                            });
+                        }
+                        let store = self.phone_files.lock().expect("lock");
+                        if let Some(exact_bytes) = store.get(rel) {
+                            let local_path = std::path::Path::new(local);
+                            if let Some(parent) = local_path.parent() {
+                                std::fs::create_dir_all(parent).expect("create pull parent");
+                            }
+                            let mut to_write = exact_bytes.clone();
+                            if self.corrupt_readback_rel.lock().expect("lock").as_deref()
+                                == Some(rel)
+                            {
+                                to_write[0] ^= 0xff;
+                            }
+                            std::fs::write(local_path, to_write).expect("write pulled file");
+                            return Ok(CommandOutput {
+                                status_code: 0,
+                                stdout: "1 file pulled.".to_string(),
+                                stderr: String::new(),
+                            });
+                        }
+                        let prefix = format!("{rel}/");
+                        let local_root = std::path::Path::new(local);
+                        std::fs::create_dir_all(local_root).expect("create folder dir");
+                        for (file_rel, bytes) in store.iter() {
+                            if let Some(sub) = file_rel.strip_prefix(&prefix) {
+                                let dest = local_root.join(sub);
+                                if let Some(parent) = dest.parent() {
+                                    std::fs::create_dir_all(parent).expect("parent");
+                                }
+                                std::fs::write(dest, bytes).expect("write file");
+                            }
+                        }
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: "pulled".to_string(),
+                            stderr: String::new(),
+                        })
+                    }
+                    (TransportProgram::Adb, ["push", local, remote]) => {
+                        assert!(!spec.is_read_only());
+                        let rel = remote
+                            .strip_prefix("/sdcard/")
+                            .expect("under /sdcard/")
+                            .to_string();
+                        let bytes = std::fs::read(local).expect("read pushed file");
+                        self.phone_files.lock().expect("lock").insert(rel, bytes);
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: "1 file pushed.".to_string(),
+                            stderr: String::new(),
+                        })
+                    }
+                    _ => Err(TransportError::WriteCommandBlocked(
+                        "unexpected mock command".to_string(),
+                    )),
+                }
+            }
+        }
+
+        let mut initial_phone_files = BTreeMap::new();
+        let photo_bytes = b"JPEG_MEDIA_BYTES_001".to_vec();
+        let pdf_bytes = b"DOWNLOAD_PDF_BYTES_002".to_vec();
+        initial_phone_files.insert("DCIM/Camera/IMG_001.jpg".to_string(), photo_bytes.clone());
+        initial_phone_files.insert("Download/notes.pdf".to_string(), pdf_bytes.clone());
+
+        let mock_phone = MockPhoneMediaTransport {
+            phone_files: Mutex::new(initial_phone_files),
+            absent_folders: vec!["Pictures".to_string()],
+            commands_log: Mutex::new(Vec::new()),
+            corrupt_readback_rel: Mutex::new(None),
+        };
+        let vault_dir = base_dir.join("vault_backup");
+        let vault_dir_str = vault_dir.to_str().expect("utf8 path").to_string();
+
+        // Wrap mock in ReadOnlyBackupTransport to prove backup executes ONLY read-only pulls!
+        let ro_wrapped = super::ReadOnlyBackupTransport::new(mock_phone);
+        let backup_res = super::backup_device_media_with_transport(
+            Some("USBVAULT01"),
+            &vault_dir_str,
+            None,
+            &ro_wrapped,
+        )
+        .expect("read-only media backup succeeds");
+        assert_eq!(backup_res.device_writes_executed, 0);
+        assert_eq!(backup_res.file_count, 2);
+        assert_eq!(
+            backup_res.total_bytes,
+            (photo_bytes.len() + pdf_bytes.len()) as u64
+        );
+        assert!(!backup_res.manifest.includes_app_data);
+        assert_eq!(backup_res.limitation_notice, BACKUP_LIMITATION_NOTICE);
+        assert_eq!(
+            backup_res.folders_absent_on_device,
+            vec!["Pictures".to_string()]
+        );
+        assert!(ro_wrapped
+            .inner
+            .commands_log
+            .lock()
+            .expect("lock")
+            .iter()
+            .all(CommandSpec::is_read_only));
+
+        // 5. Local manifest verification passes, and tampering rejects fail-closed.
+        let verified =
+            super::verify_local_backup_manifest_core(&vault_dir_str).expect("verify returns dto");
+        assert!(verified.verified);
+        assert_eq!(verified.file_count, 2);
+
+        // Simulate wipe of phone before restore, then test-flash restore + readback verification.
+        ro_wrapped.inner.phone_files.lock().expect("lock").clear();
+        let restored = super::restore_device_media_with_transport(
+            Some("USBVAULT01"),
+            &vault_dir_str,
+            &ro_wrapped.inner,
+        )
+        .expect("test-flash restore succeeds with readback verification");
+        assert_eq!(restored.restored_files_count, 2);
+        assert_eq!(restored.limitation_notice, BACKUP_LIMITATION_NOTICE);
+        assert_eq!(
+            ro_wrapped
+                .inner
+                .phone_files
+                .lock()
+                .expect("lock")
+                .get("DCIM/Camera/IMG_001.jpg"),
+            Some(&photo_bytes)
+        );
+
+        // Corrupted readback fails closed!
+        *ro_wrapped.inner.corrupt_readback_rel.lock().expect("lock") =
+            Some("DCIM/Camera/IMG_001.jpg".to_string());
+        assert!(super::restore_device_media_with_transport(
+            Some("USBVAULT01"),
+            &vault_dir_str,
+            &ro_wrapped.inner
+        )
+        .is_err());
+        *ro_wrapped.inner.corrupt_readback_rel.lock().expect("lock") = None;
+
+        // Tamper local backed-up file -> both verify_local_backup_manifest and restore fail closed!
+        let backed_up_file = vault_dir.join("files/DCIM/Camera/IMG_001.jpg");
+        std::fs::write(&backed_up_file, b"TAMPERED_BYTES_00001").expect("tamper file");
+        let tampered_verify = super::verify_local_backup_manifest_core(&vault_dir_str)
+            .expect("tamper returns fail-closed verify dto");
+        assert!(!tampered_verify.verified);
+        assert_ne!(
+            Sha256::digest_hex(b"TAMPERED_BYTES_00001"),
+            Sha256::digest_hex(&photo_bytes)
+        );
+        assert!(super::restore_device_media_with_transport(
+            Some("USBVAULT01"),
+            &vault_dir_str,
+            &ro_wrapped.inner
+        )
+        .is_err());
+
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

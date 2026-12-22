@@ -2,10 +2,11 @@
 
 use registry::{validate_recipe_lint, DeviceRecipe};
 use signer::{
-    bundle_registry_dir, export_pages_from_bundle_json, format_pinned_key_rust_snippet,
-    lint_registry, parse_update_channel, read_bounded_non_symlink_text, sign_publisher_manifest,
-    sign_registry_bundle, sign_update_manifest, verify_signed_artifact, write_non_symlink_file,
-    ArtifactKind, LoadedSigningKey, SignerError, VerifyOptions, MAX_INPUT_JSON_BYTES,
+    bundle_brands_dir, bundle_registry_dir, export_pages_from_bundle_json,
+    format_pinned_key_rust_snippet, lint_registry, parse_update_channel,
+    read_bounded_non_symlink_text, sign_publisher_manifest, sign_registry_bundle_with_brands,
+    sign_update_manifest, verify_signed_artifact, write_non_symlink_file, ArtifactKind,
+    LoadedSigningKey, SignerError, VerifyOptions, MAX_INPUT_JSON_BYTES,
 };
 use sources::{PublisherPayload, DEFAULT_SOURCE_DOWNLOAD_HOSTS, DEFAULT_SOURCE_DOWNLOAD_SUFFIXES};
 use std::collections::BTreeMap;
@@ -27,12 +28,12 @@ USAGE:
     [--brands-dir <DIR>] [--attestations-dir <DIR>]
 
   rompilot-signer bundle-registry \\
-    --dir <DIR> [--key-file <PATH|-> --key-id <ID> --issued-at <RFC3339_UTC> \\
+    --dir <DIR> [--brands-dir <DIR>] [--key-file <PATH|-> --key-id <ID> --issued-at <RFC3339_UTC> \\
     [--bundle-version <N>=1] [--expires-at <RFC3339_UTC>]] [--out <PATH>]
 
   rompilot-signer sign-registry \\
     --key-file <PATH|-> --key-id <ID> --issued-at <RFC3339_UTC> \\
-    (--recipes <JSON_PATH|-> | --recipes-dir <DIR>) [--lint] \\
+    (--recipes <JSON_PATH|-> | --recipes-dir <DIR>) [--brands-dir <DIR>] [--lint] \\
     [--bundle-version <N>=1] [--expires-at <RFC3339_UTC>] [--out <PATH>]
 
   rompilot-signer sign-update \\
@@ -265,13 +266,18 @@ fn run(raw_args: Vec<String>) -> Result<(), SignerError> {
                     None => 1,
                 };
                 let expires_at = parsed.singles.get("--expires-at").map(String::as_str);
+                let brand_policies = match parsed.singles.get("--brands-dir").map(String::as_str) {
+                    Some(brands_dir) => bundle_brands_dir(Path::new(brands_dir))?,
+                    None => Vec::new(),
+                };
                 let key = load_key_arg(key_file)?;
-                let bundle = sign_registry_bundle(
+                let bundle = sign_registry_bundle_with_brands(
                     key_id,
                     issued_at,
                     bundle_version,
                     expires_at,
                     &recipes,
+                    &brand_policies,
                     &key,
                 )?;
                 let pretty = bundle.to_pretty_json()?;
@@ -282,6 +288,7 @@ fn run(raw_args: Vec<String>) -> Result<(), SignerError> {
                     "--issued-at",
                     "--bundle-version",
                     "--expires-at",
+                    "--brands-dir",
                 ] {
                     if parsed.singles.contains_key(forbidden) {
                         return Err(SignerError::Usage(format!(
@@ -305,6 +312,10 @@ fn run(raw_args: Vec<String>) -> Result<(), SignerError> {
             let expires_at = parsed.singles.get("--expires-at").map(String::as_str);
             let out_path = parsed.singles.get("--out").map(String::as_str);
             let strict_lint = parsed.flags.iter().any(|f| f == "--lint");
+            let brand_policies = match parsed.singles.get("--brands-dir").map(String::as_str) {
+                Some(brands_dir) => bundle_brands_dir(Path::new(brands_dir))?,
+                None => Vec::new(),
+            };
 
             let (key, recipes): (LoadedSigningKey, Vec<DeviceRecipe>) = match (
                 parsed.singles.get("--recipes"),
@@ -352,12 +363,13 @@ fn run(raw_args: Vec<String>) -> Result<(), SignerError> {
                     ));
                 }
             };
-            let bundle = sign_registry_bundle(
+            let bundle = sign_registry_bundle_with_brands(
                 key_id,
                 issued_at,
                 bundle_version,
                 expires_at,
                 &recipes,
+                &brand_policies,
                 &key,
             )?;
             let pretty = bundle.to_pretty_json()?;
@@ -939,6 +951,69 @@ mod tests {
         .expect("export-pages succeeds");
         assert!(pages_dir.join("devices.json").is_file());
         assert!(pages_dir.join("bluejay.json").is_file());
+        assert!(!pages_dir.join("brands.json").exists());
+
+        // bundle-registry with --brands-dir without --key-file fails cleanly.
+        assert!(run(vec![
+            s("bundle-registry"),
+            s("--dir"),
+            recipes_dir.display().to_string(),
+            s("--brands-dir"),
+            brands_dir.display().to_string(),
+        ])
+        .is_err());
+
+        // bundle-registry with --brands-dir + --key-file includes brand_policies and export-pages writes brands.json.
+        let brands_bundle_out = dir.join("brands-bundle.json");
+        let brands_pages_dir = dir.join("pages-with-brands");
+        run(vec![
+            s("bundle-registry"),
+            s("--dir"),
+            recipes_dir.display().to_string(),
+            s("--brands-dir"),
+            brands_dir.display().to_string(),
+            s("--key-file"),
+            key_path.display().to_string(),
+            s("--key-id"),
+            s("rompilot-registry-prod-v1"),
+            s("--issued-at"),
+            s("2026-12-18T00:00:00Z"),
+            s("--out"),
+            brands_bundle_out.display().to_string(),
+        ])
+        .expect("bundle-registry with --brands-dir succeeds");
+        run(vec![
+            s("verify"),
+            s("--kind"),
+            s("registry"),
+            s("--input"),
+            brands_bundle_out.display().to_string(),
+            s("--pubkey-hex"),
+            pub_hex.clone(),
+        ])
+        .expect("verify signed bundle with brands succeeds");
+        run(vec![
+            s("export-pages"),
+            s("--bundle"),
+            brands_bundle_out.display().to_string(),
+            s("--pubkey-hex"),
+            pub_hex.clone(),
+            s("--out-dir"),
+            brands_pages_dir.display().to_string(),
+            s("--current-utc"),
+            s("2026-12-18T12:00:00Z"),
+        ])
+        .expect("export-pages with brands succeeds");
+        assert!(brands_pages_dir.join("devices.json").is_file());
+        assert!(brands_pages_dir.join("bluejay.json").is_file());
+        assert!(brands_pages_dir.join("brands.json").is_file());
+        let exported_brands: Vec<registry::BrandUnlockPolicy> = serde_json::from_str(
+            &std::fs::read_to_string(brands_pages_dir.join("brands.json"))
+                .expect("reads brands.json"),
+        )
+        .expect("parses brands.json");
+        assert_eq!(exported_brands.len(), 1);
+        assert_eq!(exported_brands[0].brand, "vivo");
 
         // Tampered bundle must fail closed in export-pages CLI.
         let tampered_path = dir.join("tampered-bundle.json");

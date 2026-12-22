@@ -3,8 +3,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { CheckCircleIcon, CopyIcon, ShieldCheckIcon } from '../components/Icons';
 import { formatI18n, t, type UiLocale } from '../i18n';
 import {
+  buildOfflinePreviewFlashPlan,
   buildOfflinePreviewOracle,
   buildOfflinePreviewPublicDevicePage,
+  buildOfflinePreviewVaultBackup,
+  buildOfflinePreviewVaultVerify,
   copyTextToClipboard,
   exportTextFile,
   formatBytesDisplay,
@@ -24,12 +27,18 @@ import type {
   OracleEvaluationDto,
   OracleViewState,
   PublicDevicePageDto,
+  ReadOnlyFlashPlanPreviewDto,
   RegistryCompatibilityReport,
   RuntimeModeDto,
   ScoutScanViewState,
   StagedUpdateInstallDto,
+  VaultBackupResultDto,
+  VaultBackupVerifyDto,
+  VaultRestoreResultDto,
   VerifiedUpdatePlan,
 } from '../types';
+
+const ALLOWED_VAULT_FOLDERS = ['DCIM', 'Pictures', 'Documents', 'Download'] as const;
 
 export interface VerdictScreenProps {
   locale: UiLocale;
@@ -125,11 +134,31 @@ export function VerdictScreen({
   const [oracleError, setOracleError] = useState<string | null>(null);
   const [isOracleBusy, setIsOracleBusy] = useState(false);
 
+  const [rehearsalStockShaInput, setRehearsalStockShaInput] = useState('');
+  const [rehearsalRomShaInput, setRehearsalRomShaInput] = useState('');
+  const [rehearsalConsent, setRehearsalConsent] = useState(false);
+  const [selectedRomIdx, setSelectedRomIdx] = useState(0);
+  const [planPreview, setPlanPreview] = useState<ReadOnlyFlashPlanPreviewDto | null>(null);
+  const [planPreviewError, setPlanPreviewError] = useState<string | null>(null);
+  const [isRehearsingPlan, setIsRehearsingPlan] = useState(false);
+
   const [artifactPathInput, setArtifactPathInput] = useState('');
   const [artifactShaInput, setArtifactShaInput] = useState('');
   const [artifactVerifyResult, setArtifactVerifyResult] = useState<ArtifactVerifyDto | null>(null);
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [isVaultBusy, setIsVaultBusy] = useState(false);
+
+  const [backupRootInput, setBackupRootInput] = useState('');
+  const [backupTargetInput, setBackupTargetInput] = useState('');
+  const [selectedBackupFolders, setSelectedBackupFolders] = useState<string[]>([
+    ...ALLOWED_VAULT_FOLDERS,
+  ]);
+  const [vaultBackupResult, setVaultBackupResult] = useState<VaultBackupResultDto | null>(null);
+  const [vaultVerifyResult, setVaultVerifyResult] = useState<VaultBackupVerifyDto | null>(null);
+  const [vaultRestoreResult, setVaultRestoreResult] = useState<VaultRestoreResultDto | null>(null);
+  const [confirmVaultRestore, setConfirmVaultRestore] = useState(false);
+  const [vaultMediaError, setVaultMediaError] = useState<string | null>(null);
+  const [isVaultMediaBusy, setIsVaultMediaBusy] = useState(false);
 
   const [gaManifestUrlInput, setGaManifestUrlInput] = useState('');
   const [gaManifestInput, setGaManifestInput] = useState('');
@@ -158,6 +187,14 @@ export function VerdictScreen({
     setOracleCopyStatus(null);
     setPublicPage(null);
     setPublicPageStatus(null);
+    setPlanPreview(null);
+    setPlanPreviewError(null);
+    setRehearsalConsent(false);
+    setVaultBackupResult(null);
+    setVaultVerifyResult(null);
+    setVaultRestoreResult(null);
+    setConfirmVaultRestore(false);
+    setVaultMediaError(null);
   }
 
   async function handleExportPublicDevicePage() {
@@ -233,6 +270,147 @@ export function VerdictScreen({
       setOracleError(`Oracle evaluation failed: ${toErrorMessage(error)}`);
     } finally {
       setIsOracleBusy(false);
+    }
+  }
+
+  async function handleRehearseFlashPlan() {
+    if (!scanResult) {
+      setPlanPreviewError('Run a Scout device scan first.');
+      return;
+    }
+    setIsRehearsingPlan(true);
+    setPlanPreviewError(null);
+    if (!hasTauriRuntime()) {
+      setPlanPreview(
+        buildOfflinePreviewFlashPlan(
+          scanResult.data.report.profile,
+          rehearsalStockShaInput,
+          rehearsalRomShaInput,
+          rehearsalConsent,
+        ),
+      );
+      setIsRehearsingPlan(false);
+      return;
+    }
+    try {
+      const dto = await invoke<ReadOnlyFlashPlanPreviewDto>('preview_read_only_flash_plan', {
+        profile: scanResult.data.report.profile,
+        bundleJson: bundleJsonInput.trim() || null,
+        verifyingKeyHex: verifyingKeyInput.trim() || null,
+        stockSha256: rehearsalStockShaInput.trim(),
+        romSha256: rehearsalRomShaInput.trim(),
+        erasureConsentGranted: rehearsalConsent,
+      });
+      setPlanPreview(dto);
+    } catch (error: unknown) {
+      setPlanPreview(null);
+      setPlanPreviewError(`Zero-write plan rehearsal failed: ${toErrorMessage(error)}`);
+    } finally {
+      setIsRehearsingPlan(false);
+    }
+  }
+
+  function handleToggleBackupFolder(folder: string, checked: boolean) {
+    setSelectedBackupFolders((prev) => {
+      if (checked) {
+        return ALLOWED_VAULT_FOLDERS.filter((item) => item === folder || prev.includes(item));
+      }
+      return prev.filter((item) => item !== folder);
+    });
+  }
+
+  async function handleBackupDeviceMedia() {
+    setVaultMediaError(null);
+    setVaultVerifyResult(null);
+    setVaultRestoreResult(null);
+    const trimmedRoot = backupRootInput.trim();
+    if (!trimmedRoot) {
+      setVaultMediaError('Provide a clean absolute backup root directory.');
+      return;
+    }
+    if (selectedBackupFolders.length === 0) {
+      setVaultMediaError('Select at least one allowed /sdcard/ media folder.');
+      return;
+    }
+    setIsVaultMediaBusy(true);
+    if (!hasTauriRuntime()) {
+      setVaultBackupResult(buildOfflinePreviewVaultBackup(selectedBackupFolders));
+      setIsVaultMediaBusy(false);
+      return;
+    }
+    try {
+      const dto = await invoke<VaultBackupResultDto>('backup_device_media_to_vault', {
+        targetSerial: backupTargetInput.trim() || null,
+        backupRootDir: trimmedRoot,
+        folders: selectedBackupFolders,
+      });
+      setVaultBackupResult(dto);
+    } catch (error: unknown) {
+      setVaultBackupResult(null);
+      setVaultMediaError(`Media backup failed (0 device writes): ${toErrorMessage(error)}`);
+    } finally {
+      setIsVaultMediaBusy(false);
+    }
+  }
+
+  async function handleVerifyBackupManifest() {
+    setVaultMediaError(null);
+    const trimmedRoot = backupRootInput.trim();
+    if (!trimmedRoot) {
+      setVaultMediaError('Provide the local backup root directory containing manifest.json.');
+      return;
+    }
+    setIsVaultMediaBusy(true);
+    if (!hasTauriRuntime()) {
+      setVaultVerifyResult(buildOfflinePreviewVaultVerify());
+      setIsVaultMediaBusy(false);
+      return;
+    }
+    try {
+      const dto = await invoke<VaultBackupVerifyDto>('verify_local_backup_manifest', {
+        backupRootDir: trimmedRoot,
+      });
+      setVaultVerifyResult(dto);
+    } catch (error: unknown) {
+      setVaultVerifyResult(null);
+      setVaultMediaError(`Backup manifest verification failed: ${toErrorMessage(error)}`);
+    } finally {
+      setIsVaultMediaBusy(false);
+    }
+  }
+
+  async function handleRestoreDeviceMedia() {
+    if (!runtimeInfo.real_flash_enabled) {
+      setVaultMediaError(t(locale, 'vaultRestoreDisabledR2Notice'));
+      return;
+    }
+    if (!confirmVaultRestore) {
+      setVaultMediaError('Explicit confirmation checkbox is required before pushing media to /sdcard/.');
+      return;
+    }
+    const trimmedRoot = backupRootInput.trim();
+    if (!trimmedRoot) {
+      setVaultMediaError('Provide the verified local backup root directory.');
+      return;
+    }
+    setVaultMediaError(null);
+    setVaultRestoreResult(null);
+    if (!hasTauriRuntime()) {
+      setVaultMediaError('Device media restore requires the Tauri test-flash desktop runtime.');
+      return;
+    }
+    setIsVaultMediaBusy(true);
+    try {
+      const dto = await invoke<VaultRestoreResultDto>('restore_device_media_from_vault', {
+        targetSerial: backupTargetInput.trim() || null,
+        backupRootDir: trimmedRoot,
+      });
+      setVaultRestoreResult(dto);
+    } catch (error: unknown) {
+      setVaultRestoreResult(null);
+      setVaultMediaError(`Verified media restore refused/failed: ${toErrorMessage(error)}`);
+    } finally {
+      setIsVaultMediaBusy(false);
     }
   }
 
@@ -816,6 +994,208 @@ export function VerdictScreen({
             </div>
           )}
         </div>
+
+        <div className="subblock panel-block">
+          <div className="section-header-row">
+            <h3>{t(locale, 'planRehearsalHeading')}</h3>
+            <span className="pill pill-safe">
+              {formatI18n(locale, 'planRehearsalZeroWritesPill', {
+                count: planPreview?.device_writes_executed ?? 0,
+              })}
+            </span>
+          </div>
+          <p className="panel-hint">{t(locale, 'planRehearsalDescription')}</p>
+
+          {(() => {
+            const matchedRoms = oracleView?.dto.assessment.matched_recipe?.roms ?? [];
+            const activeRom = matchedRoms[selectedRomIdx] ?? matchedRoms[0] ?? null;
+            return (
+              <div className="pairing-form" style={{ marginTop: '0.65rem' }}>
+                <label className="field-label" htmlFor="rehearsal-stock-sha">
+                  {t(locale, 'planRehearsalStockShaLabel')}
+                  <input
+                    id="rehearsal-stock-sha"
+                    type="text"
+                    className="text-input"
+                    value={rehearsalStockShaInput}
+                    onChange={(e) => setRehearsalStockShaInput(e.target.value)}
+                    placeholder="64 lowercase hex characters"
+                  />
+                </label>
+
+                <label className="field-label" htmlFor="rehearsal-rom-sha">
+                  {t(locale, 'planRehearsalRomShaLabel')}
+                  <input
+                    id="rehearsal-rom-sha"
+                    type="text"
+                    className="text-input"
+                    value={rehearsalRomShaInput}
+                    onChange={(e) => setRehearsalRomShaInput(e.target.value)}
+                    placeholder="64 lowercase hex characters"
+                  />
+                </label>
+
+                {matchedRoms.length > 0 && activeRom && (
+                  <div className="actions-row">
+                    {matchedRoms.length > 1 && (
+                      <select
+                        aria-label="Matched ROM"
+                        className="text-input"
+                        value={String(selectedRomIdx)}
+                        onChange={(e) => setSelectedRomIdx(Number(e.target.value))}
+                      >
+                        {matchedRoms.map((rom, idx) => (
+                          <option key={`${rom.project}-${rom.version}-${idx}`} value={idx}>
+                            {rom.project} {rom.version}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      className="secondary-button button-sm"
+                      onClick={() => setRehearsalRomShaInput(activeRom.sha256)}
+                    >
+                      {t(locale, 'planRehearsalUseMatchedRomButton')}
+                    </button>
+                  </div>
+                )}
+
+                <label
+                  className="notice notice-preview"
+                  htmlFor="rehearsal-erasure-consent"
+                  style={{
+                    display: 'flex',
+                    gap: '0.55rem',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    id="rehearsal-erasure-consent"
+                    type="checkbox"
+                    checked={rehearsalConsent}
+                    onChange={(e) => setRehearsalConsent(e.target.checked)}
+                  />
+                  <span>{t(locale, 'planRehearsalConsentLabel')}</span>
+                </label>
+
+                <div className="actions-row">
+                  <button
+                    type="button"
+                    className="primary-button"
+                    disabled={isRehearsingPlan || !scanResult}
+                    onClick={() => void handleRehearseFlashPlan()}
+                  >
+                    {isRehearsingPlan
+                      ? t(locale, 'planRehearsalRunningButton')
+                      : t(locale, 'planRehearsalRunButton')}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div aria-live="polite" style={{ marginTop: '0.75rem' }}>
+            {planPreviewError && (
+              <p className="notice notice-error" role="alert">
+                {planPreviewError}
+              </p>
+            )}
+
+            {planPreview && (
+              <div>
+                <div className="pills-row">
+                  <span className="pill pill-safe">
+                    {formatI18n(locale, 'planRehearsalZeroWritesPill', {
+                      count: planPreview.device_writes_executed,
+                    })}
+                  </span>
+                  <span className="pill">
+                    {formatI18n(locale, 'oracleVerdictPill', {
+                      kind: planPreview.assessment.verdict_kind,
+                    })}
+                  </span>
+                  <span
+                    className={
+                      planPreview.production_r4_eligible ? 'pill pill-safe' : 'pill pill-warn'
+                    }
+                  >
+                    {planPreview.production_r4_eligible
+                      ? t(locale, 'oracleTierABadge')
+                      : t(locale, 'oracleTierBBadge')}
+                  </span>
+                  {planPreview.trust_tier && (
+                    <span className="pill">
+                      {t(locale, 'oracleTrustTierLabel')}{' '}
+                      {planPreview.trust_tier === 'PinnedProductionKey'
+                        ? t(locale, 'oracleTrustTierPinned')
+                        : t(locale, 'oracleTrustTierUnpinned')}
+                    </span>
+                  )}
+                </div>
+
+                {planPreview.production_r4_reason && (
+                  <p className="notice notice-preview" style={{ marginTop: '0.55rem' }}>
+                    {planPreview.production_r4_reason}
+                  </p>
+                )}
+
+                {planPreview.signature_error && (
+                  <p className="notice notice-error" role="alert" style={{ marginTop: '0.55rem' }}>
+                    {t(locale, 'oracleSignatureErrorPrefix')} {planPreview.signature_error}
+                  </p>
+                )}
+
+                {planPreview.refusal_reason && (
+                  <p className="notice notice-error" role="alert" style={{ marginTop: '0.55rem' }}>
+                    {t(locale, 'planRehearsalRefusedPrefix')} {planPreview.refusal_reason}
+                  </p>
+                )}
+
+                {planPreview.plan && (
+                  <div style={{ marginTop: '0.75rem' }}>
+                    <h4>
+                      {formatI18n(locale, 'planRehearsalStepsHeading', {
+                        count: planPreview.plan.steps.length,
+                        codename: planPreview.plan.codename,
+                      })}
+                    </h4>
+                    <ol className="evidence-list">
+                      {planPreview.plan.steps.map((step, idx) => (
+                        <li key={step.id} style={{ marginBottom: '0.55rem' }}>
+                          <div className="pills-row" style={{ marginTop: 0 }}>
+                            <strong>
+                              {idx + 1}. {step.id} ({step.action})
+                            </strong>
+                            <span className={step.destructive ? 'pill pill-warn' : 'pill pill-safe'}>
+                              {step.destructive
+                                ? t(locale, 'planRehearsalDestructivePill')
+                                : t(locale, 'planRehearsalNonDestructivePill')}
+                            </span>
+                            <span className={step.interrupt_safe ? 'pill pill-safe' : 'pill'}>
+                              {step.interrupt_safe
+                                ? t(locale, 'step5InterruptSafePill')
+                                : t(locale, 'step5NonInterruptSafePill')}
+                            </span>
+                            {step.needs_user && (
+                              <span className="pill">{t(locale, 'planRehearsalUserActionPill')}</span>
+                            )}
+                          </div>
+                          <div className="panel-hint" style={{ marginTop: '0.25rem' }}>
+                            <div>Pre: {step.preconditions.join('; ')}</div>
+                            <div>Post: {step.postcondition}</div>
+                            <div>On failure: {step.on_failure}</div>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       </section>
 
       <section className="card" aria-labelledby="vault-heading">
@@ -1087,6 +1467,183 @@ export function VerdictScreen({
               <div style={{ marginTop: '0.7rem' }}>
                 <p className="notice notice-tauri">{gaRegistryCompat.summary}</p>
               </div>
+            )}
+          </div>
+        </div>
+
+        <div className="subblock panel-block" style={{ marginTop: '1rem' }}>
+          <h3>{t(locale, 'vaultMediaHeading')}</h3>
+          <p className="panel-hint">{t(locale, 'vaultMediaDescription')}</p>
+
+          <div className="pairing-form" style={{ marginTop: '0.65rem' }}>
+            <label className="field-label" htmlFor="vault-backup-root">
+              {t(locale, 'vaultBackupRootLabel')}
+              <input
+                id="vault-backup-root"
+                type="text"
+                className="text-input"
+                value={backupRootInput}
+                onChange={(e) => setBackupRootInput(e.target.value)}
+                placeholder="/home/user/RomPilotBackups/device-01"
+              />
+            </label>
+
+            <label className="field-label" htmlFor="vault-backup-target">
+              {t(locale, 'vaultTargetSerialLabel')}
+              <input
+                id="vault-backup-target"
+                type="text"
+                className="text-input"
+                value={backupTargetInput}
+                onChange={(e) => setBackupTargetInput(e.target.value)}
+                placeholder="Optional USB/Wi-Fi ADB target"
+              />
+            </label>
+
+            <div role="group" aria-label={t(locale, 'vaultFoldersGroupLabel')}>
+              <span className="field-label">{t(locale, 'vaultFoldersGroupLabel')}</span>
+              <div className="pills-row" style={{ marginTop: '0.35rem' }}>
+                {ALLOWED_VAULT_FOLDERS.map((folder) => {
+                  const checked = selectedBackupFolders.includes(folder);
+                  return (
+                    <label key={folder} className="dev-toggle-chip">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => handleToggleBackupFolder(folder, e.target.checked)}
+                      />
+                      <span>/sdcard/{folder}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="actions-row" style={{ marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={isVaultMediaBusy}
+                onClick={() => void handleBackupDeviceMedia()}
+              >
+                {isVaultMediaBusy
+                  ? t(locale, 'vaultBackupRunningButton')
+                  : t(locale, 'vaultBackupRunButton')}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={isVaultMediaBusy}
+                onClick={() => void handleVerifyBackupManifest()}
+              >
+                {t(locale, 'vaultVerifyManifestButton')}
+              </button>
+            </div>
+          </div>
+
+          <div aria-live="polite" style={{ marginTop: '0.7rem' }}>
+            {vaultMediaError && (
+              <p className="notice notice-error" role="alert">
+                {vaultMediaError}
+              </p>
+            )}
+
+            {vaultBackupResult && (
+              <div className="notice notice-live" style={{ marginTop: '0.55rem' }}>
+                <p style={{ margin: 0 }}>
+                  {formatI18n(locale, 'vaultBackupResultSummary', {
+                    files: vaultBackupResult.file_count,
+                    size: formatBytesDisplay(vaultBackupResult.total_bytes),
+                    writes: vaultBackupResult.device_writes_executed,
+                  })}
+                </p>
+                {vaultBackupResult.folders_absent_on_device.length > 0 && (
+                  <p className="panel-hint" style={{ marginTop: '0.35rem', marginBottom: 0 }}>
+                    {formatI18n(locale, 'vaultBackupAbsentFoldersNotice', {
+                      folders: vaultBackupResult.folders_absent_on_device.join(', '),
+                    })}
+                  </p>
+                )}
+                {vaultBackupResult.manifest.files.length > 0 && (
+                  <ul className="evidence-list" style={{ marginTop: '0.45rem' }}>
+                    {vaultBackupResult.manifest.files.map((entry) => (
+                      <li key={entry.relative_path}>
+                        <code>{entry.redacted_label}</code> · {formatBytesDisplay(entry.bytes)} ·{' '}
+                        <code>{shortDigest(entry.sha256)}</code>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {vaultVerifyResult && (
+              <div
+                className={vaultVerifyResult.verified ? 'notice notice-live' : 'notice notice-error'}
+                role={vaultVerifyResult.verified ? undefined : 'alert'}
+                style={{ marginTop: '0.55rem' }}
+              >
+                <p style={{ margin: 0 }}>{vaultVerifyResult.message}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="subblock" style={{ marginTop: '0.85rem' }}>
+            <h4>{t(locale, 'vaultRestoreSectionHeading')}</h4>
+            {!runtimeInfo.real_flash_enabled ? (
+              <>
+                <p className="notice notice-preview">{t(locale, 'vaultRestoreDisabledR2Notice')}</p>
+                <div className="actions-row" style={{ marginTop: '0.45rem' }}>
+                  <button type="button" className="secondary-button" disabled>
+                    {t(locale, 'vaultRestoreButton')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <label
+                  className="notice notice-preview"
+                  htmlFor="vault-restore-confirm"
+                  style={{
+                    display: 'flex',
+                    gap: '0.55rem',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    id="vault-restore-confirm"
+                    type="checkbox"
+                    checked={confirmVaultRestore}
+                    disabled={isVaultMediaBusy}
+                    onChange={(e) => setConfirmVaultRestore(e.target.checked)}
+                  />
+                  <span>{t(locale, 'vaultRestoreConfirmLabel')}</span>
+                </label>
+                <div className="actions-row" style={{ marginTop: '0.55rem' }}>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    disabled={
+                      !confirmVaultRestore || isVaultMediaBusy || !backupRootInput.trim()
+                    }
+                    onClick={() => void handleRestoreDeviceMedia()}
+                  >
+                    {isVaultMediaBusy
+                      ? t(locale, 'vaultRestoreRunningButton')
+                      : t(locale, 'vaultRestoreButton')}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {vaultRestoreResult && (
+              <p className="notice notice-live" style={{ marginTop: '0.6rem' }}>
+                {formatI18n(locale, 'vaultRestoreSuccessNotice', {
+                  count: vaultRestoreResult.restored_files_count,
+                  note: vaultRestoreResult.note,
+                })}
+              </p>
             )}
           </div>
         </div>

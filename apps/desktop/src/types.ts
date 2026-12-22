@@ -966,3 +966,55 @@ export interface LocalCheckMetrics {
   refusal_reasons: Record<string, number>;
   summary: string;
 }
+
+export interface ReadOnlyFlashPlanPreviewDto {
+  assessment: OracleAssessment;
+  signature_error: string | null;
+  loaded_recipes_count: number;
+  trust_tier?: TrustTier | null;
+  plan: FlashPlan | null;
+  refusal_reason: string | null;
+  production_r4_eligible: boolean;
+  production_r4_reason: string | null;
+  read_only_rehearsal: boolean;
+  device_writes_executed: number;
+}
+
+export interface BackupFileEntry {
+  relative_path: string;
+  redacted_label: string;
+  bytes: number;
+  sha256: string;
+}
+
+export interface BackupManifest {
+  schema_version: string;
+  limitation_notice: string;
+  includes_app_data: boolean;
+  files: BackupFileEntry[];
+}
+
+export interface VaultBackupResultDto {
+  manifest: BackupManifest;
+  file_count: number;
+  total_bytes: number;
+  folders_requested: string[];
+  folders_absent_on_device: string[];
+  limitation_notice: string;
+  device_writes_executed: number;
+}
+
+export interface VaultBackupVerifyDto {
+  verified: boolean;
+  manifest: BackupManifest | null;
+  file_count: number;
+  total_bytes: number;
+  message: string;
+  limitation_notice: string;
+}
+
+export interface VaultRestoreResultDto {
+  restored_files_count: number;
+  limitation_notice: string;
+  note: string;
+}
