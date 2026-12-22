@@ -224,17 +224,26 @@ impl SignedPublisherManifest {
             .find(|entry| entry.key_id == self.key_id);
         let (verifying_key, trust_tier) = match pinned_entry {
             Some(pinned) => {
-                let vk = VerifyingKey::from_hex(&pinned.verifying_key_hex)
+                let vk = VerifyingKey::from_hex(pinned.verifying_key_hex.trim())
                     .map_err(|_| SourceError::UntrustedPublisherKey(self.key_id.clone()))?;
+                if let Some(supplied) = supplied_verifying_key_hex {
+                    let supplied_vk = VerifyingKey::from_hex(supplied.trim())
+                        .map_err(|_| SourceError::UntrustedPublisherKey(self.key_id.clone()))?;
+                    if supplied_vk != vk {
+                        return Err(SourceError::UntrustedPublisherKey(self.key_id.clone()));
+                    }
+                }
                 (vk, TrustTier::PinnedProductionKey)
             }
             None => {
-                if !policy.allow_unpinned_custom_key {
+                if !(cfg!(any(test, feature = "dev-key-override"))
+                    && policy.allow_unpinned_custom_key)
+                {
                     return Err(SourceError::UntrustedPublisherKey(self.key_id.clone()));
                 }
                 let supplied = supplied_verifying_key_hex
                     .ok_or_else(|| SourceError::UntrustedPublisherKey(self.key_id.clone()))?;
-                let vk = VerifyingKey::from_hex(supplied)
+                let vk = VerifyingKey::from_hex(supplied.trim())
                     .map_err(|_| SourceError::UntrustedPublisherKey(self.key_id.clone()))?;
                 (vk, TrustTier::CustomKeyUnpinned)
             }
@@ -806,5 +815,95 @@ mod tests {
                     == bad.to_ascii_lowercase().contains("t.me/s/")
             );
         }
+    }
+
+    #[test]
+    fn pinned_key_rejects_conflicting_supplied_key_and_unpinned_requires_policy_opt_in() {
+        let pinned_signer = EphemeralSigningKey::from_seed([0x81; 32]);
+        let other_signer = EphemeralSigningKey::from_seed([0x82; 32]);
+        let pinned_hex = pinned_signer.verifying_key().to_hex();
+        let other_hex = other_signer.verifying_key().to_hex();
+
+        let payload = PublisherPayload {
+            codename: "bluejay".to_string(),
+            project: "LineageOS-Maintainer".to_string(),
+            version: "24.0-unofficial".to_string(),
+            android: Some("17".to_string()),
+            download_url: "https://sourceforge.net/projects/crdroid/files/bluejay/rom.zip/download"
+                .to_string(),
+            sha256: "c".repeat(64),
+            bytes: 1_200_000_000,
+            published_at: "2026-12-15T12:00:00Z".to_string(),
+            maintainer_claim: None,
+        };
+        let manifest = SignedPublisherManifest::sign_with(
+            "maintainer-bluejay-k1",
+            "maintainer-alice",
+            "@rompilot_maintainer",
+            "2026-12-15T12:00:00Z",
+            "2026-12-30T12:00:00Z",
+            &payload,
+            &pinned_signer,
+        )
+        .expect("publisher manifest signs");
+
+        let pinned_policy = PublisherTrustPolicy {
+            pinned_keys: vec![PinnedVerifyingKey {
+                key_id: "maintainer-bluejay-k1".to_string(),
+                verifying_key_hex: pinned_hex.clone(),
+            }],
+            publisher_bindings: Vec::new(),
+            revoked_key_ids: Default::default(),
+            current_utc: Some("2026-12-16T00:00:00Z".to_string()),
+            allow_unpinned_custom_key: false,
+            allowed_download_hosts: DEFAULT_SOURCE_DOWNLOAD_HOSTS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            allowed_download_host_suffixes: DEFAULT_SOURCE_DOWNLOAD_SUFFIXES
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+        };
+
+        // Matching supplied key passes with PinnedProductionKey tier.
+        let matching = manifest
+            .verify_with_policy(Some(&pinned_hex), &pinned_policy, Some("bluejay"))
+            .expect("matching supplied key succeeds");
+        assert_eq!(matching.trust_tier, TrustTier::PinnedProductionKey);
+
+        // Conflicting or malformed supplied key is rejected on pinned key_id.
+        assert!(matches!(
+            manifest.verify_with_policy(Some(&other_hex), &pinned_policy, Some("bluejay")),
+            Err(SourceError::UntrustedPublisherKey(ref kid)) if kid == "maintainer-bluejay-k1"
+        ));
+        assert!(matches!(
+            manifest.verify_with_policy(Some("not-hex"), &pinned_policy, Some("bluejay")),
+            Err(SourceError::UntrustedPublisherKey(ref kid)) if kid == "maintainer-bluejay-k1"
+        ));
+
+        // Unpinned key fails when allow_unpinned_custom_key is false, and succeeds in unit test
+        // mode (cfg!(any(test, feature = "dev-key-override"))) when allow_unpinned_custom_key is true.
+        let unpinned_manifest = SignedPublisherManifest::sign_with(
+            "unpinned-dev-k1",
+            "maintainer-bob",
+            "@bob_builds",
+            "2026-12-15T12:00:00Z",
+            "2026-12-30T12:00:00Z",
+            &payload,
+            &other_signer,
+        )
+        .expect("unpinned manifest signs");
+        assert!(matches!(
+            unpinned_manifest.verify_with_policy(Some(&other_hex), &pinned_policy, Some("bluejay")),
+            Err(SourceError::UntrustedPublisherKey(ref kid)) if kid == "unpinned-dev-k1"
+        ));
+
+        let mut override_policy = pinned_policy;
+        override_policy.allow_unpinned_custom_key = true;
+        let verified_unpinned = unpinned_manifest
+            .verify_with_policy(Some(&other_hex), &override_policy, Some("bluejay"))
+            .expect("unit-test/dev-override policy accepts unpinned key with CustomKeyUnpinned");
+        assert_eq!(verified_unpinned.trust_tier, TrustTier::CustomKeyUnpinned);
     }
 }

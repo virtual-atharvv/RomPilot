@@ -71,7 +71,12 @@ def verify_report(**overrides) -> dict:
 
 class TelegramChannelBotTests(unittest.TestCase):
     def setUp(self) -> None:
-        self._env = mock.patch.dict(os.environ, {}, clear=True)
+        preserved_tmp = {
+            key: os.environ[key]
+            for key in ("TMPDIR", "TEMP", "TMP")
+            if key in os.environ
+        }
+        self._env = mock.patch.dict(os.environ, preserved_tmp, clear=True)
         self._env.start()
         self.addCleanup(self._env.stop)
         self._tmp = tempfile.TemporaryDirectory()

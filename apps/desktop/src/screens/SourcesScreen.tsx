@@ -8,7 +8,7 @@ import {
   SearchIcon,
   ShieldCheckIcon,
 } from '../components/Icons';
-import { t, type UiLocale } from '../i18n';
+import { formatI18n, t, type UiLocale } from '../i18n';
 import {
   copyTextToClipboard,
   formatBytesDisplay,
@@ -320,7 +320,7 @@ export function SourcesScreen({
               htmlFor="telegram-publisher-key"
               style={{ marginTop: '0.55rem' }}
             >
-              Optional Dev-Override Publisher Key (64 hex chars; rejected in release)
+              {t(locale, 'sourcesDevPublisherKeyLabel')}
               <input
                 id="telegram-publisher-key"
                 type="text"
@@ -379,7 +379,7 @@ export function SourcesScreen({
                   onClick={() => void handleDownloadAndSendToCheck(verifiedManifest.verified.build)}
                   disabled={downloadingUrl !== null}
                 >
-                  Download &amp; Verify via Step 3
+                  {t(locale, 'sourcesDownloadVerifyStep3Button')}
                 </button>
               </div>
             </div>
@@ -392,11 +392,19 @@ export function SourcesScreen({
       {searchReport && (
         <div style={{ marginTop: '1rem' }} aria-live="polite">
           <div className="pills-row" style={{ marginTop: 0 }}>
-            <span className="pill">Codename: {searchReport.codename}</span>
-            <span className="pill pill-safe">Discovered Builds: {searchReport.total_builds}</span>
+            <span className="pill">
+              {formatI18n(locale, 'sourcesCodenamePill', { codename: searchReport.codename })}
+            </span>
+            <span className="pill pill-safe">
+              {formatI18n(locale, 'sourcesDiscoveredBuildsPill', {
+                count: searchReport.total_builds,
+              })}
+            </span>
             {searchReport.unavailable_sources > 0 && (
               <span className="pill pill-warn">
-                Unavailable Sources: {searchReport.unavailable_sources}
+                {formatI18n(locale, 'sourcesUnavailableSourcesPill', {
+                  count: searchReport.unavailable_sources,
+                })}
               </span>
             )}
           </div>
@@ -408,10 +416,12 @@ export function SourcesScreen({
                   <div className="pairing-panel" key={conn.source_id}>
                     <div className="section-header-row">
                       <h3>{conn.source_name}</h3>
-                      <span className="badge badge-warn">Unavailable</span>
+                      <span className="badge badge-warn">
+                        {t(locale, 'sourcesUnavailableBadge')}
+                      </span>
                     </div>
                     <p className="notice notice-error" role="alert" style={{ marginTop: '0.5rem' }}>
-                      Source unavailable (never shown as &ldquo;no ROM&rdquo;): {conn.reason}
+                      {t(locale, 'sourcesUnavailableReasonPrefix')} {conn.reason}
                     </p>
                   </div>
                 );
@@ -424,12 +434,12 @@ export function SourcesScreen({
                       <h3>{conn.source_name}</h3>
                       <span className="pill">
                         <ExternalLinkIcon size={12} />
-                        <span>Official Installer Link</span>
+                        <span>{t(locale, 'sourcesOfficialInstallerPill')}</span>
                       </span>
                     </div>
                     <p className="panel-hint">{conn.summary}</p>
                     <p className="qr-meta">
-                      Installer URL:{' '}
+                      {t(locale, 'sourcesInstallerUrlLabel')}{' '}
                       <a href={conn.installer_url} target="_blank" rel="noreferrer noopener">
                         <code>{conn.installer_url}</code>
                       </a>
@@ -448,14 +458,18 @@ export function SourcesScreen({
                     <span className={conn.builds.length > 0 ? 'pill pill-safe' : 'pill'}>
                       {conn.builds.length > 0 && <CheckCircleIcon size={12} />}
                       <span>
-                        {conn.builds.length} build(s)
-                        {conn.cached ? ' · cached' : ''}
+                        {formatI18n(locale, 'sourcesBuildsCountLabel', {
+                          count: conn.builds.length,
+                        })}
+                        {conn.cached ? ` ${t(locale, 'sourcesCachedSuffix')}` : ''}
                       </span>
                     </span>
                   </div>
                   {conn.builds.length === 0 ? (
                     <p className="panel-hint" style={{ marginBottom: 0 }}>
-                      Upstream feed responded cleanly with 0 listed builds for {searchReport.codename}.
+                      {formatI18n(locale, 'sourcesZeroBuildsHint', {
+                        codename: searchReport.codename,
+                      })}
                     </p>
                   ) : (
                     <ul className="build-card-list">
@@ -466,7 +480,13 @@ export function SourcesScreen({
                               {b.project} {b.version}
                             </strong>
                             <div className="pills-row" style={{ marginTop: 0 }}>
-                              {b.android && <span className="pill">Android {b.android}</span>}
+                              {b.android && (
+                                <span className="pill">
+                                  {formatI18n(locale, 'sourcesAndroidBadge', {
+                                    version: b.android,
+                                  })}
+                                </span>
+                              )}
                               {b.size !== null && (
                                 <span className="pill">{formatBytesDisplay(b.size)}</span>
                               )}
@@ -478,7 +498,7 @@ export function SourcesScreen({
                           <div className="build-sha-row">
                             <span>SHA-256:</span>
                             <code title={b.sha256 ?? undefined}>
-                              {b.sha256 ? shortDigest(b.sha256) : 'Not provided in feed'}
+                              {b.sha256 ? shortDigest(b.sha256) : t(locale, 'sourcesShaNotProvided')}
                             </code>
                             {b.sha256 && (
                               <button
@@ -514,7 +534,7 @@ export function SourcesScreen({
                                     })
                                   }
                                 >
-                                  Use Hash in Drop &amp; Check
+                                  {t(locale, 'sourcesUseHashButton')}
                                 </button>
                               )}
                               {b.sha256 && b.size && (
@@ -525,8 +545,8 @@ export function SourcesScreen({
                                   onClick={() => void handleDownloadAndSendToCheck(b)}
                                 >
                                   {downloadingUrl === b.url
-                                    ? 'Downloading & Hashing...'
-                                    : 'Download & Inspect'}
+                                    ? t(locale, 'sourcesDownloadingHashingButton')
+                                    : t(locale, 'sourcesDownloadInspectButton')}
                                 </button>
                               )}
                             </div>
@@ -536,7 +556,9 @@ export function SourcesScreen({
                                   className="panel-hint"
                                   style={{ marginTop: 0, marginBottom: '0.35rem', fontWeight: 600 }}
                                 >
-                                  Companion Recovery / Boot Images ({b.auxiliary_files.length})
+                                  {formatI18n(locale, 'sourcesAuxHeading', {
+                                    count: b.auxiliary_files.length,
+                                  })}
                                 </p>
                                 <ul className="evidence-list">
                                   {b.auxiliary_files.map((aux) => (
@@ -573,7 +595,7 @@ export function SourcesScreen({
                                                 })
                                               }
                                             >
-                                              Use Aux Hash ({aux.filename})
+                                              {t(locale, 'sourcesUseAuxHashButton')} ({aux.filename})
                                             </button>
                                             <button
                                               type="button"
@@ -606,8 +628,10 @@ export function SourcesScreen({
                                               }
                                             >
                                               {downloadingUrl === aux.url
-                                                ? `Downloading ${aux.filename}...`
-                                                : `Download & Inspect (${aux.filename})`}
+                                                ? formatI18n(locale, 'sourcesDownloadingFileButton', {
+                                                    filename: aux.filename,
+                                                  })
+                                                : `${t(locale, 'sourcesDownloadInspectButton')} (${aux.filename})`}
                                             </button>
                                             <button
                                               type="button"

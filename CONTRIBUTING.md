@@ -7,7 +7,7 @@
 **Contents:** [Ground rules](#ground-rules) | [Ways to help](#ways-to-help) | [Setup](#setup) | [Workflow](#workflow) | [Testing](#testing) | [Safety-critical changes](#safety-critical-changes) | [Device recipes](#device-recipes) | [Review](#review) | [AI-assisted work](#ai-assisted-work) | [Reporting problems](#reporting-problems)
 
 > [!NOTE]
-> The project is pre-alpha (`v0.0.1`). Default and `Nightly` desktop builds keep device writes **disabled (`real_flash_enabled: false`)**; software Phases A–G are built and merged on `main`, while physical hardware testing (`V1`–`V17`, `2/10` real scans, `0` real phones flashed) and owner key/settings gates (`O1`–`O10`) remain parked. Check [`mind.md`](mind.md) and [`docs/BUILD_README.md`](docs/BUILD_README.md) for the current state.
+> The project is pre-alpha (`v0.0.1`). Default and `Nightly` desktop builds keep device writes **disabled (`real_flash_enabled: false`)**; software Phases A–H are built and merged on `main`, while physical hardware testing (`V1`–`V18`, `2/10` real scans, `0` real phones flashed) and owner key/settings gates (`O1`–`O9`; `O10` complete 2026-12-21) remain parked. Check [`mind.md`](mind.md) and [`docs/BUILD_README.md`](docs/BUILD_README.md) for the current state.
 
 ## Ground rules
 
@@ -30,7 +30,7 @@ Be respectful and specific. Critique the work, not the person. Questions from be
 | Simulator | Add a failure case such as a pulled cable | No |
 | Device recipe | Open a *Device support request* | **Yes** |
 | Testing | Run a scan and report wrong results (from v0.1) | Any phone for scanning |
-| Documentation and Hindi translation | Fix anything that confused you | No |
+| Documentation, Hindi, and Spanish translations | Fix anything that confused you | No |
 
 For anything larger than a small fix, open an issue first and say you are working on it.
 

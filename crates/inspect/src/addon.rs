@@ -62,6 +62,7 @@ pub fn normalize_android_major(raw: &str) -> Option<String> {
         "34" => Some("14"),
         "35" => Some("15"),
         "36" => Some("16"),
+        "37" => Some("17"),
         _ => None,
     };
     if let Some(ver) = sdk_mapped {
@@ -190,5 +191,40 @@ pub fn evaluate_addon_props(
         device_details,
         firmware_details: format!("Add-on metadata: {}", matched.join(", ")),
         warnings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{evaluate_addon_props, normalize_android_major};
+    use probe::{DeviceProfile, TransportMode};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn normalize_android_major_maps_sdk_37_to_android_17() {
+        assert_eq!(normalize_android_major("37").as_deref(), Some("17"));
+        assert_eq!(normalize_android_major("17.0").as_deref(), Some("17"));
+
+        let mut props = BTreeMap::new();
+        props.insert("ro.product.cpu.abi".to_string(), "arm64-v8a".to_string());
+        let profile = DeviceProfile {
+            codename: "bluejay".to_string(),
+            model: "Pixel 6a".to_string(),
+            sku: Some("GX7AS".to_string()),
+            android_version: Some("17".to_string()),
+            security_patch: Some("2026-12-05".to_string()),
+            bootloader_unlocked: Some(true),
+            battery_percent: Some(90),
+            ab_slots: Some(true),
+            anti_rollback_index: Some(4),
+            transport_mode: TransportMode::UsbAdb,
+            properties: props,
+        };
+        let eval = evaluate_addon_props(
+            &profile,
+            "ro.addon.platform=arm64\nro.addon.sdk=37\nro.product.device=bluejay\n",
+            None,
+        );
+        assert!(eval.coherent, "expected coherent SDK 37 addon: {eval:?}");
     }
 }

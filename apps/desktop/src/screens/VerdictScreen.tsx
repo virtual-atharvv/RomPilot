@@ -12,11 +12,12 @@ import {
   hasTauriRuntime,
   shortDigest,
   toErrorMessage,
-  VAULT_BACKUP_LIMITATION_NOTICE,
   verdictBannerClass,
 } from '../preview';
 import type {
   ArtifactVerifyDto,
+  BootloaderUnlockMethod,
+  DeviceFamily,
   FetchedUpdateManifestDto,
   InspectionReport,
   LaunchedUpdateDto,
@@ -43,6 +44,67 @@ export interface VerdictScreenProps {
   onVerifyingKeyChange: (value: string) => void;
   onOracleViewChange: (view: OracleViewState | null) => void;
   onOpenStep5?: () => void;
+}
+
+function extractVerdictEvidence(
+  verdict: Record<string, unknown> | undefined,
+): Array<{ source: string; key: string; value: string }> {
+  if (!verdict || typeof verdict !== 'object') {
+    return [];
+  }
+  const collectFromList = (list: unknown): Array<{ source: string; key: string; value: string }> => {
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    return list
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .map((item) => ({
+        source: String(item.source ?? ''),
+        key: String(item.key ?? ''),
+        value: String(item.value ?? ''),
+      }))
+      .filter((item) => item.source.length > 0 || item.key.length > 0 || item.value.length > 0);
+  };
+
+  if ('evidence' in verdict) {
+    return collectFromList(verdict.evidence);
+  }
+  for (const variantPayload of Object.values(verdict)) {
+    if (variantPayload && typeof variantPayload === 'object' && 'evidence' in variantPayload) {
+      return collectFromList((variantPayload as Record<string, unknown>).evidence);
+    }
+  }
+  return [];
+}
+
+function formatDeviceFamilyLabel(locale: UiLocale, family?: DeviceFamily): string {
+  switch (family) {
+    case 'pixel':
+      return t(locale, 'familyPixelLabel');
+    case 'motorola':
+      return t(locale, 'familyMotorolaLabel');
+    case 'one_plus_global':
+      return t(locale, 'familyOnePlusGlobalLabel');
+    case 'xiaomi':
+      return t(locale, 'familyXiaomiLabel');
+    default:
+      return t(locale, 'unavailableLabel');
+  }
+}
+
+function formatUnlockMethodLabel(locale: UiLocale, method?: BootloaderUnlockMethod): string {
+  switch (method) {
+    case 'fastboot_flashing_unlock':
+      return t(locale, 'step5UnlockMethodStandard');
+    case 'fastboot_oem_unlock':
+      return t(locale, 'step5UnlockMethodOem');
+    case 'motorola_oem_unlock_key':
+      return t(locale, 'step5UnlockMethodMotorola');
+    case 'xiaomi_community_approval':
+      return t(locale, 'step5UnlockMethodXiaomi');
+    default:
+      return t(locale, 'unavailableLabel');
+  }
 }
 
 export function VerdictScreen({
@@ -84,6 +146,7 @@ export function VerdictScreen({
   const [isLaunchingUpdate, setIsLaunchingUpdate] = useState(false);
   const [liveFlashLock, setLiveFlashLock] = useState<boolean | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [oracleCopyStatus, setOracleCopyStatus] = useState<string | null>(null);
   const [publicPage, setPublicPage] = useState<PublicDevicePageDto | null>(null);
   const [publicPageStatus, setPublicPageStatus] = useState<string | null>(null);
   const [isExportingPage, setIsExportingPage] = useState(false);
@@ -92,6 +155,7 @@ export function VerdictScreen({
     setPrevResetCounter(resetCounter);
     setOracleError(null);
     setCopyStatus(null);
+    setOracleCopyStatus(null);
     setPublicPage(null);
     setPublicPageStatus(null);
   }
@@ -189,7 +253,7 @@ export function VerdictScreen({
         actual_sha256: null,
         bytes: null,
         message: 'Local file SHA-256 verification requires the Tauri desktop runtime.',
-        backup_limitation_notice: VAULT_BACKUP_LIMITATION_NOTICE,
+        backup_limitation_notice: t(locale, 'vaultBackupNotice'),
       });
       setIsVaultBusy(false);
       return;
@@ -417,11 +481,7 @@ export function VerdictScreen({
           <ShieldCheckIcon size={17} />
           <span>{t(locale, 'oracleHeading')}</span>
         </h2>
-        <p className="panel-hint">
-          Verifies an offline Ed25519-signed registry bundle exclusively against compiled-in pinned
-          production public keys (invariants S1, S2, S3, S11). Unpinned keys are rejected in
-          production builds; dev-key overrides can never yield <code>Supported</code>.
-        </p>
+        <p className="panel-hint">{t(locale, 'oracleDescription')}</p>
 
         <div className="pairing-panel">
           <h3>{t(locale, 'oracleSectionSubheading')}</h3>
@@ -441,7 +501,7 @@ export function VerdictScreen({
               htmlFor="oracle-verifying-key"
               style={{ marginTop: '0.65rem' }}
             >
-              Dev-Override Verifying Key (yields Unverified, never Supported)
+              {t(locale, 'oracleDevKeyLabel')}
               <input
                 id="oracle-verifying-key"
                 type="text"
@@ -474,119 +534,236 @@ export function VerdictScreen({
             </p>
           )}
 
-          {oracleView && (
-            <>
-              {oracleView.dto.signature_error && (
-                <p className="notice notice-error" role="alert">
-                  Signature check failed closed (no downgrade to unsigned):{' '}
-                  {oracleView.dto.signature_error}
-                </p>
-              )}
-
-              <div className={verdictBannerClass(oracleView.dto.assessment.verdict_kind)}>
-                <div className="pills-row" style={{ marginTop: 0 }}>
-                  <span className="pill">Verdict: {oracleView.dto.assessment.verdict_kind}</span>
-                  <span className={oracleView.dto.assessment.registry_verified ? 'pill pill-safe' : 'pill pill-danger'}>
-                    Registry Signature:{' '}
-                    {oracleView.dto.assessment.registry_verified
-                      ? `Verified${oracleView.dto.assessment.registry_key_id ? ` (${oracleView.dto.assessment.registry_key_id})` : ''}`
-                      : 'Unverified (Fail-Closed)'}
-                  </span>
-                  {oracleView.dto.trust_tier && (
-                    <span className="pill">
-                      Trust Tier:{' '}
-                      {oracleView.dto.trust_tier === 'PinnedProductionKey'
-                        ? 'Pinned Production Key'
-                        : 'Custom Key (Unpinned)'}
-                    </span>
+          {oracleView &&
+            (() => {
+              const assessment = oracleView.dto.assessment;
+              const matchedRecipe = assessment.matched_recipe;
+              const isTierA = Boolean(assessment.hardware_attested) && assessment.experimental === false;
+              const evidenceItems = extractVerdictEvidence(assessment.verdict);
+              const resolvedFamily = assessment.device_family ?? matchedRecipe?.family;
+              const resolvedUnlockMethod = assessment.unlock_method ?? matchedRecipe?.unlock_method;
+              return (
+                <>
+                  {oracleView.dto.signature_error && (
+                    <p className="notice notice-error" role="alert">
+                      {t(locale, 'oracleSignatureErrorPrefix')} {oracleView.dto.signature_error}
+                    </p>
                   )}
-                </div>
-                <h3 className="verdict-headline">{oracleView.dto.assessment.headline}</h3>
-                <p className="verdict-why">
-                  <strong>Why:</strong> {oracleView.dto.assessment.why_summary}
-                </p>
-              </div>
 
-              {oracleView.dto.assessment.prerequisites.length > 0 && (
-                <div className="subblock">
-                  <h3>Prerequisites Required ({oracleView.dto.assessment.prerequisites.length})</h3>
-                  <ul className="evidence-list">
-                    {oracleView.dto.assessment.prerequisites.map((item, idx) => (
-                      <li key={`${idx}-${item}`}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+                  <div className={verdictBannerClass(assessment.verdict_kind)}>
+                    <div className="pills-row" style={{ marginTop: 0 }}>
+                      <span className="pill">
+                        {formatI18n(locale, 'oracleVerdictPill', {
+                          kind: assessment.verdict_kind,
+                        })}
+                      </span>
+                      <span
+                        className={
+                          assessment.registry_verified ? 'pill pill-safe' : 'pill pill-danger'
+                        }
+                      >
+                        {t(locale, 'oracleRegistrySignatureLabel')}{' '}
+                        {assessment.registry_verified
+                          ? `${t(locale, 'oracleRegistryVerifiedLabel')}${assessment.registry_key_id ? ` (${assessment.registry_key_id})` : ''}`
+                          : t(locale, 'oracleRegistryUnverifiedLabel')}
+                      </span>
+                      {oracleView.dto.trust_tier && (
+                        <span className="pill">
+                          {t(locale, 'oracleTrustTierLabel')}{' '}
+                          {oracleView.dto.trust_tier === 'PinnedProductionKey'
+                            ? t(locale, 'oracleTrustTierPinned')
+                            : t(locale, 'oracleTrustTierUnpinned')}
+                        </span>
+                      )}
+                      {matchedRecipe && (
+                        <span className={isTierA ? 'pill pill-safe' : 'pill pill-warn'}>
+                          {isTierA ? t(locale, 'oracleTierABadge') : t(locale, 'oracleTierBBadge')}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="verdict-headline">{assessment.headline}</h3>
+                    <p className="verdict-why">
+                      <strong>{t(locale, 'oracleWhyLabel')}</strong> {assessment.why_summary}
+                    </p>
+                  </div>
 
-              {oracleView.dto.assessment.matched_recipe && (
-                <div className="subblock">
-                  <h3>Matched Verified Recipe</h3>
-                  <dl className="scan-grid">
-                    <div className="scan-field">
-                      <dt>Codename</dt>
-                      <dd>{oracleView.dto.assessment.matched_recipe.codename}</dd>
+                  {assessment.prerequisites.length > 0 && (
+                    <div className="subblock">
+                      <h3>
+                        {formatI18n(locale, 'oraclePrerequisitesHeading', {
+                          count: assessment.prerequisites.length,
+                        })}
+                      </h3>
+                      <ul className="evidence-list">
+                        {assessment.prerequisites.map((item, idx) => (
+                          <li key={`${idx}-${item}`}>{item}</li>
+                        ))}
+                      </ul>
                     </div>
-                    <div className="scan-field">
-                      <dt>Models</dt>
-                      <dd>{oracleView.dto.assessment.matched_recipe.models.join(', ')}</dd>
-                    </div>
-                    <div className="scan-field">
-                      <dt>SKUs</dt>
-                      <dd>
-                        {oracleView.dto.assessment.matched_recipe.skus.length > 0
-                          ? oracleView.dto.assessment.matched_recipe.skus.join(', ')
-                          : 'Any'}
-                      </dd>
-                    </div>
-                    <div className="scan-field">
-                      <dt>Unlock Policy</dt>
-                      <dd>
-                        {formatUnlockPolicy(oracleView.dto.assessment.matched_recipe.unlock_policy)}
-                      </dd>
-                    </div>
-                    <div className="scan-field">
-                      <dt>Typed Actions (S11)</dt>
-                      <dd>{oracleView.dto.assessment.matched_recipe.actions.join(', ')}</dd>
-                    </div>
-                  </dl>
-                </div>
-              )}
+                  )}
 
-              <div className="oracle-grid" style={{ marginTop: '1rem' }}>
-                <div className="pairing-panel">
-                  <h3>Next Steps</h3>
-                  <ul className="evidence-list">
-                    {oracleView.dto.assessment.next_steps.map((step, idx) => (
-                      <li key={`${idx}-${step}`}>{step}</li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="pairing-panel">
-                  <h3>Safety Guarantees</h3>
-                  <ul className="evidence-list">
-                    {oracleView.dto.assessment.safety_notes.map((note, idx) => (
-                      <li key={`${idx}-${note}`}>{note}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-              <div className="actions-row" style={{ marginTop: '0.85rem' }}>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={!scanResult || isExportingPage}
-                  onClick={() => void handleExportPublicDevicePage()}
-                >
-                  {t(locale, 'publicPageExportButton')}
-                </button>
-                {onOpenStep5 && (
-                  <button type="button" className="secondary-button" onClick={onOpenStep5}>
-                    {t(locale, 'step5OpenPreflightCta')}
-                  </button>
-                )}
-              </div>
-            </>
-          )}
+                  {matchedRecipe && (
+                    <div className="subblock">
+                      <h3>{t(locale, 'oracleMatchedRecipeHeading')}</h3>
+                      <dl className="scan-grid">
+                        <div className="scan-field">
+                          <dt>{t(locale, 'oracleCodenameLabel')}</dt>
+                          <dd>{matchedRecipe.codename}</dd>
+                        </div>
+                        <div className="scan-field">
+                          <dt>{t(locale, 'oracleModelsLabel')}</dt>
+                          <dd>{matchedRecipe.models.join(', ')}</dd>
+                        </div>
+                        <div className="scan-field">
+                          <dt>{t(locale, 'oracleSkusLabel')}</dt>
+                          <dd>
+                            {matchedRecipe.skus.length > 0
+                              ? matchedRecipe.skus.join(', ')
+                              : t(locale, 'oracleAnySkuLabel')}
+                          </dd>
+                        </div>
+                        <div className="scan-field">
+                          <dt>{t(locale, 'oracleDeviceFamilyLabel')}</dt>
+                          <dd>{formatDeviceFamilyLabel(locale, resolvedFamily)}</dd>
+                        </div>
+                        <div className="scan-field">
+                          <dt>{t(locale, 'oracleUnlockMethodLabel')}</dt>
+                          <dd>{formatUnlockMethodLabel(locale, resolvedUnlockMethod)}</dd>
+                        </div>
+                        <div className="scan-field">
+                          <dt>{t(locale, 'oracleUnlockPolicyLabel')}</dt>
+                          <dd>{formatUnlockPolicy(matchedRecipe.unlock_policy)}</dd>
+                        </div>
+                        <div className="scan-field">
+                          <dt>{t(locale, 'oracleTypedActionsLabel')}</dt>
+                          <dd>{matchedRecipe.actions.join(', ')}</dd>
+                        </div>
+                      </dl>
+
+                      {matchedRecipe.roms.length > 0 && (
+                        <div style={{ marginTop: '0.75rem' }}>
+                          <h3>
+                            {formatI18n(locale, 'oracleMatchedRomsHeading', {
+                              count: matchedRecipe.roms.length,
+                            })}
+                          </h3>
+                          <ul className="build-card-list">
+                            {matchedRecipe.roms.map((rom, idx) => (
+                              <li
+                                className="build-card"
+                                key={`${rom.project}-${rom.version}-${rom.sha256}-${idx}`}
+                              >
+                                <div className="section-header-row" style={{ marginBottom: 0 }}>
+                                  <strong>
+                                    {rom.project} {rom.version}
+                                  </strong>
+                                  <span className="pill">
+                                    {rom.min_anti_rollback !== null
+                                      ? formatI18n(locale, 'oracleRomMinArbLabel', {
+                                          arb: rom.min_anti_rollback,
+                                        })
+                                      : t(locale, 'oracleRomNoArbLabel')}
+                                  </span>
+                                </div>
+                                <div className="build-sha-row">
+                                  <span>SHA-256:</span>
+                                  <code title={rom.sha256}>{shortDigest(rom.sha256)}</code>
+                                  <button
+                                    type="button"
+                                    className="secondary-button button-sm"
+                                    onClick={() =>
+                                      void copyTextToClipboard(
+                                        rom.sha256,
+                                        `${rom.project} ${rom.version} SHA-256`,
+                                        setOracleCopyStatus,
+                                      )
+                                    }
+                                  >
+                                    <CopyIcon size={12} />
+                                    <span>{t(locale, 'copyLabel')}</span>
+                                  </button>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                          {oracleCopyStatus && (
+                            <p className="panel-hint" style={{ marginBottom: 0 }}>
+                              {oracleCopyStatus}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {evidenceItems.length > 0 && (
+                    <div className="subblock">
+                      <h3>
+                        {formatI18n(locale, 'oracleEvidenceHeading', {
+                          count: evidenceItems.length,
+                        })}
+                      </h3>
+                      <ul className="evidence-list">
+                        {evidenceItems.map((item, idx) => (
+                          <li key={`${item.source}-${item.key}-${idx}`}>
+                            <code>
+                              {item.source}.{item.key}
+                            </code>{' '}
+                            = <span>{item.value}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="oracle-grid" style={{ marginTop: '1rem' }}>
+                    <div className="pairing-panel">
+                      <h3>{t(locale, 'oracleNextStepsHeading')}</h3>
+                      <ul className="evidence-list">
+                        {assessment.next_steps.map((step, idx) => (
+                          <li key={`${idx}-${step}`}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="pairing-panel">
+                      <h3>{t(locale, 'oracleSafetyNotesHeading')}</h3>
+                      <ul className="evidence-list">
+                        {assessment.safety_notes.map((note, idx) => (
+                          <li key={`${idx}-${note}`}>{note}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {onOpenStep5 && (
+                    <p
+                      className={isTierA ? 'notice notice-live' : 'notice notice-preview'}
+                      style={{ marginTop: '0.85rem' }}
+                    >
+                      {isTierA
+                        ? t(locale, 'oracleStep5R4TierANotice')
+                        : t(locale, 'oracleStep5R4TierBNotice')}
+                    </p>
+                  )}
+
+                  <div className="actions-row" style={{ marginTop: '0.85rem' }}>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={!scanResult || isExportingPage}
+                      onClick={() => void handleExportPublicDevicePage()}
+                    >
+                      {t(locale, 'publicPageExportButton')}
+                    </button>
+                    {onOpenStep5 && (
+                      <button type="button" className="secondary-button" onClick={onOpenStep5}>
+                        {t(locale, 'step5OpenPreflightCta')}
+                      </button>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
         </div>
 
         <div className="subblock panel-block">
@@ -601,10 +778,7 @@ export function VerdictScreen({
               {t(locale, 'publicPageExportButton')}
             </button>
           </div>
-          <p className="panel-hint">
-            Builds a redacted per-codename Markdown summary page (`06_STARTUP_PLAN.md`) showing
-            identity, brand unlock posture, and trust disclaimers without leaking identifiers.
-          </p>
+          <p className="panel-hint">{t(locale, 'publicPageDescription')}</p>
           {publicPageStatus && <p className="panel-hint">{publicPageStatus}</p>}
           {publicPage && (
             <div style={{ marginTop: '0.65rem' }}>
@@ -649,15 +823,12 @@ export function VerdictScreen({
           <CheckCircleIcon size={17} />
           <span>{t(locale, 'vaultHeading')}</span>
         </h2>
-        <p className="notice notice-preview">{VAULT_BACKUP_LIMITATION_NOTICE}</p>
+        <p className="notice notice-preview">{t(locale, 'vaultBackupNotice')}</p>
 
         <div className="oracle-grid" style={{ marginTop: '0.85rem' }}>
           <div className="pairing-panel">
             <h3>{t(locale, 'vaultVerifySectionHeading')}</h3>
-            <p className="panel-hint">
-              Streams and hashes an explicit non-symlink file handle on disk (audited <code>sha2</code>
-              ).
-            </p>
+            <p className="panel-hint">{t(locale, 'vaultVerifyDescription')}</p>
             <form className="pairing-form" onSubmit={(e) => void handleVerifyLocalArtifact(e)}>
               <label className="field-label" htmlFor="vault-file-path">
                 {t(locale, 'vaultFilePathLabel')}

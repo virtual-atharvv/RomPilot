@@ -334,19 +334,23 @@ export function DiagnosticsIncidentScreen({
               <span className="pill">
                 {formatI18n(locale, 'diagOfflineOnlyPill', {
                   value: diagBundleDto.bundle.offline_only
-                    ? locale === 'hi'
-                      ? 'हाँ'
-                      : 'Yes'
-                    : locale === 'hi'
-                      ? 'नहीं'
-                      : 'No',
+                    ? t(locale, 'yesLabel')
+                    : t(locale, 'noLabel'),
                 })}
               </span>
               <span className="pill">
-                auto_upload: {diagBundleDto.bundle.auto_upload ? 'Yes' : 'No'}
+                {formatI18n(locale, 'diagAutoUploadPill', {
+                  value: diagBundleDto.bundle.auto_upload
+                    ? t(locale, 'yesLabel')
+                    : t(locale, 'noLabel'),
+                })}
               </span>
               <span className="pill">
-                scrubbed: {diagBundleDto.bundle.scrubbed ? 'Yes' : 'Clean'}
+                {formatI18n(locale, 'diagScrubbedPill', {
+                  value: diagBundleDto.bundle.scrubbed
+                    ? t(locale, 'yesLabel')
+                    : t(locale, 'cleanLabel'),
+                })}
               </span>
             </div>
 
@@ -460,9 +464,9 @@ export function DiagnosticsIncidentScreen({
               value={incidentSeverity}
               onChange={(e) => setIncidentSeverity(e.target.value as IncidentSeverity)}
             >
-              <option value="P0">P0 — Critical / Boot Fail / Stock Recovery</option>
-              <option value="P1">P1 — Blocked Action / Integrity Abort</option>
-              <option value="P2">P2 — Non-destructive UX / Docs Clarification</option>
+              <option value="P0">{t(locale, 'incidentSeverityP0Option')}</option>
+              <option value="P1">{t(locale, 'incidentSeverityP1Option')}</option>
+              <option value="P2">{t(locale, 'incidentSeverityP2Option')}</option>
             </select>
           </label>
 
@@ -474,10 +478,10 @@ export function DiagnosticsIncidentScreen({
               value={incidentFamily}
               onChange={(e) => setIncidentFamily(e.target.value as DeviceFamily)}
             >
-              <option value="pixel">Google Pixel</option>
-              <option value="motorola">Motorola</option>
-              <option value="one_plus_global">OnePlus Global</option>
-              <option value="xiaomi">Xiaomi (Global)</option>
+              <option value="pixel">{t(locale, 'familyPixelLabel')}</option>
+              <option value="motorola">{t(locale, 'familyMotorolaLabel')}</option>
+              <option value="one_plus_global">{t(locale, 'familyOnePlusGlobalLabel')}</option>
+              <option value="xiaomi">{t(locale, 'familyXiaomiLabel')}</option>
             </select>
           </label>
 
@@ -523,13 +527,13 @@ export function DiagnosticsIncidentScreen({
               value={incidentDeviceState}
               onChange={(e) => setIncidentDeviceState(e.target.value)}
             >
-              <option value="">Unknown / Not Connected</option>
-              <option value="Fastboot / bootloader">Fastboot / bootloader</option>
-              <option value="Recovery">Recovery</option>
-              <option value="Boot loop">Boot loop</option>
-              <option value="Black screen">Black screen</option>
-              <option value="Boots with problems">Boots with problems</option>
-              <option value="UsbAdb">ADB online (USB)</option>
+              <option value="">{t(locale, 'incidentStateUnknownOption')}</option>
+              <option value="Fastboot / bootloader">{t(locale, 'incidentStateFastbootOption')}</option>
+              <option value="Recovery">{t(locale, 'incidentStateRecoveryOption')}</option>
+              <option value="Boot loop">{t(locale, 'incidentStateBootLoopOption')}</option>
+              <option value="Black screen">{t(locale, 'incidentStateBlackScreenOption')}</option>
+              <option value="Boots with problems">{t(locale, 'incidentStateBootsProblemsOption')}</option>
+              <option value="UsbAdb">{t(locale, 'incidentStateUsbAdbOption')}</option>
             </select>
           </label>
         </div>
@@ -545,7 +549,7 @@ export function DiagnosticsIncidentScreen({
             type="text"
             className="text-input"
             value={incidentSymptom}
-            placeholder="e.g. Device stopped during verify_boot step"
+            placeholder={t(locale, 'incidentSymptomPlaceholder')}
             onChange={(e) => setIncidentSymptom(e.target.value)}
           />
         </label>
@@ -621,13 +625,22 @@ export function DiagnosticsIncidentScreen({
           <div style={{ marginTop: '0.75rem' }}>
             <p className="notice notice-tauri">{incidentReport.summary}</p>
             <div className="pills-row" style={{ marginTop: '0.5rem' }}>
-              <span className="pill">Severity: {incidentReport.severity}</span>
               <span className="pill">
-                Freeze Recipe Recommended:{' '}
-                {incidentReport.freeze_recipe_recommended ? 'Yes (P0)' : 'No'}
+                {t(locale, 'incidentSeverityLabel')}: {incidentReport.severity}
               </span>
               <span className="pill">
-                offline_only: {incidentReport.offline_only ? 'Yes' : 'No'}
+                {formatI18n(locale, 'incidentFreezeRecommendedLabel', {
+                  value: incidentReport.freeze_recipe_recommended
+                    ? t(locale, 'incidentFreezeYesP0')
+                    : t(locale, 'noLabel'),
+                })}
+              </span>
+              <span className="pill">
+                {formatI18n(locale, 'incidentOfflineOnlyLabel', {
+                  value: incidentReport.offline_only
+                    ? t(locale, 'yesLabel')
+                    : t(locale, 'noLabel'),
+                })}
               </span>
             </div>
             <ul className="evidence-list" style={{ marginTop: '0.6rem' }}>
@@ -694,28 +707,35 @@ export function DiagnosticsIncidentScreen({
         <p className="panel-hint">{localMetrics.summary}</p>
         <dl className="scan-grid" style={{ marginTop: '0.55rem' }}>
           <div className="scan-field">
-            <dt>Files Checked (North Star)</dt>
+            <dt>{t(locale, 'localMetricsFilesCheckedLabel')}</dt>
             <dd>{localMetrics.files_checked_total}</dd>
           </div>
           <div className="scan-field">
-            <dt>Trust Breakdown</dt>
+            <dt>{t(locale, 'localMetricsTrustBreakdownLabel')}</dt>
             <dd>
               L3: {localMetrics.l3_count} · L2: {localMetrics.l2_count} · L1: {localMetrics.l1_count}{' '}
               · L0: {localMetrics.l0_refused_count}
             </dd>
           </div>
           <div className="scan-field">
-            <dt>Scans &amp; Codenames</dt>
+            <dt>{t(locale, 'localMetricsScansCodenamesLabel')}</dt>
             <dd>
-              {localMetrics.scans_completed_total} scan(s) across{' '}
-              {localMetrics.distinct_codenames.length} codename(s)
+              {formatI18n(locale, 'localMetricsScansSummary', {
+                scans: localMetrics.scans_completed_total,
+                codenames: localMetrics.distinct_codenames.length,
+              })}
             </dd>
           </div>
           <div className="scan-field">
-            <dt>Privacy Posture</dt>
+            <dt>{t(locale, 'localMetricsPrivacyPostureLabel')}</dt>
             <dd>
-              offline_only: {localMetrics.offline_only ? 'Yes' : 'No'} · auto_upload:{' '}
-              {localMetrics.auto_upload ? 'Yes' : 'No'}
+              {formatI18n(locale, 'incidentOfflineOnlyLabel', {
+                value: localMetrics.offline_only ? t(locale, 'yesLabel') : t(locale, 'noLabel'),
+              })}{' '}
+              ·{' '}
+              {formatI18n(locale, 'diagAutoUploadPill', {
+                value: localMetrics.auto_upload ? t(locale, 'yesLabel') : t(locale, 'noLabel'),
+              })}
             </dd>
           </div>
         </dl>

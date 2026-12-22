@@ -10,7 +10,7 @@ import {
   UploadDropIcon,
   UsbCableIcon,
 } from './components/Icons';
-import { t, type UiLocale } from './i18n';
+import { formatI18n, t, type UiLocale } from './i18n';
 import { defaultPreviewPlatformToolsStatus, defaultPreviewRuntimeMode, hasTauriRuntime } from './preview';
 import { ConnectScanScreen } from './screens/ConnectScanScreen';
 import { DeveloperSimScreen } from './screens/DeveloperSimScreen';
@@ -148,8 +148,9 @@ export default function App() {
       label: t(locale, 'navDropCheckTab'),
       icon: <UploadDropIcon size={15} />,
       dotClass: latestInspection
-        ? latestInspection.report.may_flash_guided ||
-          latestInspection.report.may_flash_expert_only
+        ? latestInspection.report.artifact_kind !== 'GsiZip' &&
+          (latestInspection.report.may_flash_guided ||
+            latestInspection.report.may_flash_expert_only)
           ? 'tab-dot tab-dot-ready'
           : 'tab-dot tab-dot-danger'
         : 'tab-dot',
@@ -172,6 +173,7 @@ export default function App() {
       dotClass:
         runtimeInfo.real_flash_enabled &&
         latestInspection &&
+        latestInspection.report.artifact_kind !== 'GsiZip' &&
         (latestInspection.report.may_flash_guided ||
           latestInspection.report.may_flash_expert_only)
           ? 'tab-dot tab-dot-ready'
@@ -219,7 +221,9 @@ export default function App() {
             </span>
             <div>
               <h1>RomPilot</h1>
-              <p className="subtitle">{t(locale, 'appSubtitle')}</p>
+              <p className="subtitle">
+                {formatI18n(locale, 'appSubtitle', { version: runtimeInfo.app_version })}
+              </p>
             </div>
           </div>
 
@@ -264,9 +268,11 @@ export default function App() {
         </div>
 
         <div className="topbar-telemetry">
-          <span className="badge">{t(locale, 'topbarPreAlphaBadge')}</span>
+          <span className="badge">
+            {formatI18n(locale, 'topbarPreAlphaBadge', { version: runtimeInfo.app_version })}
+          </span>
           <span className="badge">{t(locale, 'topbarProbeBadge')}</span>
-          <span className={runtimeInfo.real_flash_enabled ? 'badge badge-warn' : 'badge badge-warn'}>
+          <span className={!runtimeInfo.real_flash_enabled ? 'badge badge-safe' : 'badge badge-warn'}>
             {runtimeInfo.real_flash_enabled
               ? t(locale, 'topbarFlashTestBadge')
               : t(locale, 'topbarFlashDisabledBadge')}

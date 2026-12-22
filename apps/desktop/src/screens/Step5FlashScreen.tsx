@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { AlertTriangleIcon, CheckCircleIcon, CopyIcon, ShieldCheckIcon, TerminalIcon } from '../components/Icons';
-import { t, type UiLocale } from '../i18n';
+import { formatI18n, t, type UiLocale } from '../i18n';
 import {
   copyTextToClipboard,
   defaultPreviewStep5Progress,
@@ -47,11 +47,13 @@ function buildSecondPersonRecoveryGuideMarkdown(
   const heading =
     locale === 'hi'
       ? `# RomPilot आपातकालीन स्टॉक रिकवरी गाइड (${cleanModel} / \`${cleanCodename}\`)`
-      : `# RomPilot Emergency Stock Recovery Guide (${cleanModel} / \`${cleanCodename}\`)`;
+      : locale === 'es'
+        ? `# Guía de emergencia de recuperación de stock de RomPilot (${cleanModel} / \`${cleanCodename}\`)`
+        : `# RomPilot Emergency Stock Recovery Guide (${cleanModel} / \`${cleanCodename}\`)`;
   return [
     heading,
     '',
-    'This plain-language guide is written so a second person can recover an attached phone to verified stock firmware safely (`docs/next/05_REAL_FLASH.md`, `S4`, `S7`, `S9`).',
+    'This plain-language guide is written so a second person can recover an attached phone to verified stock firmware safely (`docs/archive/next/05_REAL_FLASH.md`, `S4`, `S7`, `S9`).',
     '',
     '## Hard Safety Rules',
     '- **NEVER relock the bootloader** while custom or broken firmware is present (`S7`). Relocking with modified firmware permanently bricks verified-boot phones.',
@@ -69,6 +71,8 @@ function buildSecondPersonRecoveryGuideMarkdown(
     '',
     '---',
     'हिन्दी संक्षेप: (1) कभी भी बूटलोडर दोबारा लॉक न करें (S7)। (2) सीधे USB डेटा केबल का उपयोग करें और बैटरी >= 60% सुनिश्चित करें। (3) सही कोडनेम व सत्यापित स्टॉक फ़ोल्डर (S4) चुनकर पहले 8-चरणीय ड्राई-रन प्रीफ़्लाइट चलाएँ, फिर स्टॉक रिकवरी (Lifeline) पूरा करें।',
+    '',
+    'Resumen en español: (1) NUNCA vuelvas a bloquear el gestor de arranque (S7). (2) Usa un cable de datos USB directo y asegúrate de tener al menos 60 % de batería (S5). (3) Elige el codename exacto y la carpeta de stock verificada (S4), ejecuta primero la precomprobación de 8 puntos sin escribir y luego completa la recuperación de stock (Lifeline).',
   ].join('\n');
 }
 
@@ -141,13 +145,15 @@ export function Step5FlashScreen({
   const nextInspectionSha = latestInspection?.report.staged_sha256 ?? '';
   if (prevInspectionSha !== nextInspectionSha) {
     setPrevInspectionSha(nextInspectionSha);
-    if (latestInspection?.filePath) {
+    if (latestInspection?.filePath && latestInspection.report.artifact_kind !== 'GsiZip') {
       setRomPath(latestInspection.filePath);
     }
-    if (latestInspection?.report.may_flash_guided) {
-      setOperation('guided_install');
-    } else if (latestInspection?.report.may_flash_expert_only) {
-      setOperation('expert_lane_l1');
+    if (latestInspection?.report.artifact_kind !== 'GsiZip') {
+      if (latestInspection?.report.may_flash_guided) {
+        setOperation('guided_install');
+      } else if (latestInspection?.report.may_flash_expert_only) {
+        setOperation('expert_lane_l1');
+      }
     }
   }
 
@@ -291,36 +297,56 @@ export function Step5FlashScreen({
         <div className="pills-row" style={{ marginTop: 0 }}>
           <span className={runtimeInfo.real_flash_enabled ? 'badge badge-warn' : 'badge badge-safe'}>
             {runtimeInfo.real_flash_enabled
-              ? 'Test Build (test-flash Active)'
-              : 'Writes Disabled (Nightly Safe)'}
+              ? t(locale, 'platformToolsTestFlashBadge')
+              : t(locale, 'topbarFlashDisabledBadge')}
           </span>
           <span className={progress.stock_streak_satisfied ? 'pill pill-safe' : 'pill'}>
-            Stock Restores: {progress.stock_restores_completed}/5
+            {formatI18n(locale, 'step5StockRestoresPill', {
+              done: progress.stock_restores_completed,
+            })}
           </span>
           <span className={progress.guided_installs_completed >= 1 ? 'pill pill-safe' : 'pill'}>
-            Guided Installs: {progress.guided_installs_completed}
+            {formatI18n(locale, 'step5GuidedInstallsPill', {
+              done: progress.guided_installs_completed,
+            })}
           </span>
           <span className={progress.expert_lane_unlocked ? 'pill pill-warn' : 'pill'}>
-            Expert L1: {progress.expert_lane_unlocked ? 'Unlocked' : 'Locked (Needs 5 Stock + 1 Guided)'}
+            {progress.expert_lane_unlocked
+              ? t(locale, 'step5ExpertUnlockedPill')
+              : t(locale, 'step5ExpertLockedPill')}
           </span>
         </div>
       </div>
 
-      <div className="pills-row" aria-label="Step 5 Readiness Progression">
+      <div className="pills-row" aria-label={t(locale, 'step5ReadinessAriaLabel')}>
         <span className={scannedProfile ? 'pill pill-safe' : 'pill'}>
-          1. Scan: {scannedProfile ? scannedProfile.codename : 'Pending'}
+          {formatI18n(locale, 'step5ReadinessScan', {
+            value: scannedProfile ? scannedProfile.codename : t(locale, 'step5StatusPending'),
+          })}
         </span>
         <span className={fastbootProbe ? 'pill pill-safe' : 'pill'}>
-          2. Fastboot: {fastbootProbe ? 'Probed' : 'Pending'}
+          {formatI18n(locale, 'step5ReadinessFastboot', {
+            value: fastbootProbe ? t(locale, 'step5StatusProbed') : t(locale, 'step5StatusPending'),
+          })}
         </span>
         <span className={latestInspection ? 'pill pill-safe' : 'pill'}>
-          3. Drop &amp; Check: {latestInspection ? latestInspection.report.trust_level : 'Pending'}
+          {formatI18n(locale, 'step5ReadinessDropCheck', {
+            value: latestInspection
+              ? latestInspection.report.trust_level
+              : t(locale, 'step5StatusPending'),
+          })}
         </span>
         <span className={activePreflight?.all_passed ? 'pill pill-safe' : 'pill'}>
-          4. 8-Check Preflight: {activePreflight?.all_passed ? 'Passed' : 'Run Dry-Run'}
+          {formatI18n(locale, 'step5ReadinessPreflight', {
+            value: activePreflight?.all_passed
+              ? t(locale, 'step5StatusPassed')
+              : t(locale, 'step5StatusRunDryRun'),
+          })}
         </span>
         <span className={progress.stock_streak_satisfied ? 'pill pill-safe' : 'pill'}>
-          5. Streak Gate: {progress.stock_restores_completed}/5 Stock
+          {formatI18n(locale, 'step5ReadinessStreak', {
+            done: progress.stock_restores_completed,
+          })}
         </span>
       </div>
 
@@ -374,27 +400,27 @@ export function Step5FlashScreen({
 
         <dl className="scan-grid" style={{ marginTop: '0.75rem' }}>
           <div className="scan-field">
-            <dt>Scanned Android Profile</dt>
+            <dt>{t(locale, 'step5ScannedProfileLabel')}</dt>
             <dd>
               {scannedProfile
-                ? `${scannedProfile.model} (${scannedProfile.codename}) · Battery ${scannedProfile.battery_percent ?? 'Unknown'}%`
-                : 'None (run Step 1 USB scan)'}
+                ? `${scannedProfile.model} (${scannedProfile.codename}) · Battery ${scannedProfile.battery_percent ?? t(locale, 'unavailableLabel')}%`
+                : t(locale, 'step5ScannedProfileNone')}
             </dd>
           </div>
           <div className="scan-field">
-            <dt>USB Fastboot Probe</dt>
+            <dt>{t(locale, 'step5FastbootProbeLabel')}</dt>
             <dd>
               {fastbootProbe
-                ? `${fastbootProbe.codename} · Unlocked: ${fastbootProbe.unlocked ? 'Yes' : 'No'} · ARB: ${fastbootProbe.anti_rollback_index ?? 'Unknown'}`
-                : 'Not probed yet'}
+                ? `${fastbootProbe.codename} · Unlocked: ${fastbootProbe.unlocked ? t(locale, 'yesLabel') : t(locale, 'noLabel')} · ARB: ${fastbootProbe.anti_rollback_index ?? t(locale, 'unavailableLabel')}`
+                : t(locale, 'step5FastbootProbeNone')}
             </dd>
           </div>
           <div className="scan-field">
-            <dt>Step 3 Drop &amp; Check Trust</dt>
+            <dt>{t(locale, 'step5DropCheckTrustLabel')}</dt>
             <dd>
               {latestInspection
                 ? `${latestInspection.report.trust_label} (${formatBytesDisplay(latestInspection.report.staged_bytes)})`
-                : 'No inspected ROM in this session'}
+                : t(locale, 'step5DropCheckTrustNone')}
             </dd>
           </div>
         </dl>
@@ -404,7 +430,7 @@ export function Step5FlashScreen({
         <div className="pairing-panel pairing-form">
           <h3>{t(locale, 'step5IdentityConfigHeading')}</h3>
           <label className="field-label">
-            <span>Expected Codename</span>
+            <span>{t(locale, 'step5ExpectedCodenameLabel')}</span>
             <input
               type="text"
               className="text-input"
@@ -414,7 +440,7 @@ export function Step5FlashScreen({
             />
           </label>
           <label className="field-label">
-            <span>Expected Model</span>
+            <span>{t(locale, 'step5ExpectedModelLabel')}</span>
             <input
               type="text"
               className="text-input"
@@ -424,7 +450,7 @@ export function Step5FlashScreen({
             />
           </label>
           <label className="field-label">
-            <span>Expected SKU (optional)</span>
+            <span>{t(locale, 'step5ExpectedSkuLabel')}</span>
             <input
               type="text"
               className="text-input"
@@ -434,7 +460,7 @@ export function Step5FlashScreen({
             />
           </label>
           <label className="field-label">
-            <span>Verified Stock Restore Directory (S4, absolute path)</span>
+            <span>{t(locale, 'step5StockDirLabel')}</span>
             <input
               type="text"
               className="text-input"
@@ -444,7 +470,7 @@ export function Step5FlashScreen({
             />
           </label>
           <label className="field-label">
-            <span>Target USB Device Serial (optional override)</span>
+            <span>{t(locale, 'step5TargetSerialLabel')}</span>
             <input
               type="text"
               className="text-input"
@@ -458,7 +484,7 @@ export function Step5FlashScreen({
         <div className="pairing-panel pairing-form">
           <h3>{t(locale, 'step5TargetConsentHeading')}</h3>
           <label className="field-label">
-            <span>ROM Directory (Guided L2/L3)</span>
+            <span>{t(locale, 'step5RomDirLabel')}</span>
             <input
               type="text"
               className="text-input"
@@ -468,7 +494,7 @@ export function Step5FlashScreen({
             />
           </label>
           <label className="field-label">
-            <span>Local ROM Archive Path (L2/L3 or L1)</span>
+            <span>{t(locale, 'step5RomPathLabel')}</span>
             <input
               type="text"
               className="text-input"
@@ -479,7 +505,7 @@ export function Step5FlashScreen({
           </label>
           <div className="pairing-layout" style={{ gap: '0.55rem' }}>
             <label className="field-label">
-              <span>ROM Project</span>
+              <span>{t(locale, 'step5RomProjectLabel')}</span>
               <input
                 type="text"
                 className="text-input"
@@ -489,7 +515,7 @@ export function Step5FlashScreen({
               />
             </label>
             <label className="field-label">
-              <span>ROM Version</span>
+              <span>{t(locale, 'step5RomVersionLabel')}</span>
               <input
                 type="text"
                 className="text-input"
@@ -522,7 +548,7 @@ export function Step5FlashScreen({
           </label>
           {unlockMethod === 'motorola_oem_unlock_key' && (
             <label className="field-label">
-              <span>Motorola 20-Char Unlock Key (Never logged)</span>
+              <span>{t(locale, 'step5MotorolaKeyLabel')}</span>
               <input
                 type="password"
                 className="text-input"
@@ -546,7 +572,7 @@ export function Step5FlashScreen({
               checked={allowAdbReboot}
               onChange={(e) => setAllowAdbReboot(e.target.checked)}
             />
-            <span>Allow controlled ADB reboot into bootloader / recovery</span>
+            <span>{t(locale, 'step5AllowAdbRebootLabel')}</span>
           </label>
           <label className="dev-toggle-chip">
             <input
@@ -554,7 +580,7 @@ export function Step5FlashScreen({
               checked={unlockConfirmed}
               onChange={(e) => setUnlockConfirmed(e.target.checked)}
             />
-            <span>On-device physical volume/power unlock confirmation acknowledged</span>
+            <span>{t(locale, 'step5UnlockConfirmedLabel')}</span>
           </label>
           {progress.last_interrupted_step && (
             <label className="dev-toggle-chip">
@@ -573,22 +599,17 @@ export function Step5FlashScreen({
       </div>
 
       <details className="disclosure-card subblock" open={operation === 'expert_lane_l1'}>
-        <summary className="disclosure-summary">
-          Expert Lane (L1 Fits, unknown origin) Safety Gate — Locked until 5/5 Stock Restores + 1 Guided Install
-        </summary>
+        <summary className="disclosure-summary">{t(locale, 'step5ExpertSummary')}</summary>
         <div className="disclosure-body pairing-form">
           <p className="notice notice-error" role="alert" style={{ marginTop: 0 }}>
             {t(locale, 'step5ExpertPrivacyWarning')}
           </p>
           <p className="panel-hint" style={{ marginTop: 0 }}>
-            Expert Lane blocks critical partitions (<code>bootloader</code>, <code>radio</code>,{' '}
-            <code>modem</code>, <code>xbl</code>, <code>abl</code>, <code>tz</code>, <code>hyp</code>,{' '}
-            <code>devcfg</code>, <code>persist</code>, <code>efs</code>), requires an already-unlocked
-            bootloader plus verified S4 stock on disk, and falls back to stock via Lifeline on boot failure.
+            {t(locale, 'step5ExpertPartitionRules')}
           </p>
           <label className="field-label">
             <span>
-              Type exact confirmation phrase: <code>{EXPERT_CONFIRM_PHRASE}</code>
+              {t(locale, 'step5ExpertPhraseLabel')} <code>{EXPERT_CONFIRM_PHRASE}</code>
             </span>
             <input
               type="text"
@@ -599,7 +620,7 @@ export function Step5FlashScreen({
             />
           </label>
           <label className="field-label">
-            <span>Optional Non-Critical Partitions (comma-separated, S8 enforced)</span>
+            <span>{t(locale, 'step5ExpertPartitionsLabel')}</span>
             <input
               type="text"
               className="text-input"
@@ -659,7 +680,9 @@ export function Step5FlashScreen({
               <ShieldCheckIcon size={16} /> {t(locale, 'step5PreflightVerdictHeading')}
             </h3>
             <span className={activePreflight.all_passed ? 'pill pill-safe' : 'pill pill-danger'}>
-              {activePreflight.all_passed ? 'All 8 Checks Passed' : 'Preflight Blocked'}
+              {activePreflight.all_passed
+                ? t(locale, 'step5AllChecksPassedPill')
+                : t(locale, 'step5PreflightBlockedPill')}
             </span>
           </div>
           <dl className="scorecard-grid">
@@ -677,10 +700,14 @@ export function Step5FlashScreen({
           </dl>
           <div className="pills-row">
             <span className={activePreflight.host_disk.sufficient ? 'pill pill-safe' : 'pill pill-danger'}>
-              Host Disk Free: {formatBytesDisplay(activePreflight.host_disk.available_bytes)}
+              {formatI18n(locale, 'step5HostDiskFreePill', {
+                size: formatBytesDisplay(activePreflight.host_disk.available_bytes),
+              })}
             </span>
             <span className={activePreflight.host_wake.sleep_guarded ? 'pill pill-safe' : 'pill pill-danger'}>
-              Wake Lock: {activePreflight.host_wake.mechanism}
+              {formatI18n(locale, 'step5WakeLockPill', {
+                mechanism: activePreflight.host_wake.mechanism,
+              })}
             </span>
           </div>
         </div>
@@ -691,14 +718,16 @@ export function Step5FlashScreen({
           <div className="section-header-row">
             <h3>{t(locale, 'step5DryRunPlanHeading')}</h3>
             <span className="pill pill-safe">
-              <CheckCircleIcon size={12} /> Zero Writes Executed:{' '}
-              {dryRunResult.plan.zero_writes_executed ? 'Yes' : 'No'}
+              <CheckCircleIcon size={12} />{' '}
+              {formatI18n(locale, 'step5ZeroWritesPill', {
+                value: dryRunResult.plan.zero_writes_executed
+                  ? t(locale, 'yesLabel')
+                  : t(locale, 'noLabel'),
+              })}
             </span>
           </div>
           {dryRunResult.plan.commands_planned.length === 0 ? (
-            <p className="panel-hint">
-              No write commands planned yet (verify signed bundle + stock/ROM identity match).
-            </p>
+            <p className="panel-hint">{t(locale, 'step5NoPlannedCommandsHint')}</p>
           ) : (
             <ul className="device-list" style={{ marginTop: '0.6rem' }}>
               {dryRunResult.plan.commands_planned.map((cmd, idx) => (
@@ -716,9 +745,13 @@ export function Step5FlashScreen({
                   </div>
                   <div className="pills-row" style={{ marginTop: 0 }}>
                     <span className={cmd.interrupt_safe ? 'pill pill-safe' : 'pill pill-warn'}>
-                      {cmd.interrupt_safe ? 'Interrupt-Safe' : 'Non-Interrupt-Safe'}
+                      {cmd.interrupt_safe
+                        ? t(locale, 'step5InterruptSafePill')
+                        : t(locale, 'step5NonInterruptSafePill')}
                     </span>
-                    {cmd.destructive && <span className="pill pill-warn">Device Write</span>}
+                    {cmd.destructive && (
+                      <span className="pill pill-warn">{t(locale, 'step5DeviceWritePill')}</span>
+                    )}
                   </div>
                 </li>
               ))}
@@ -738,9 +771,9 @@ export function Step5FlashScreen({
           }`}
         >
           <p className="verdict-headline">
-            Outcome: <code>{executionResult.outcome_status}</code>
-            {executionResult.recovered_to_stock ? ' · Stock recovery verified cleanly' : ''}
-            {executionResult.needs_unlock_guidance ? ' · Follow on-device bootloader unlock prompt' : ''}
+            {t(locale, 'step5OutcomeLabel')} <code>{executionResult.outcome_status}</code>
+            {executionResult.recovered_to_stock ? t(locale, 'step5RecoveredToStockNote') : ''}
+            {executionResult.needs_unlock_guidance ? t(locale, 'step5UnlockGuidanceNote') : ''}
           </p>
           <pre className="export-preview">{executionResult.outcome_json}</pre>
         </div>
@@ -784,9 +817,7 @@ export function Step5FlashScreen({
         <summary className="disclosure-summary">{t(locale, 'step5RecoveryGuideTitle')}</summary>
         <div className="disclosure-body">
           <p className="panel-hint" style={{ marginTop: 0 }}>
-            Aligned with <code>docs/guides/v0.5-lifeline-recovery.md</code> &amp;{' '}
-            <code>05_REAL_FLASH.md</code> so a second operator can complete recovery using only this
-            guide.
+            {t(locale, 'step5GuideAlignedNote')}
           </p>
           <div className="actions-row" style={{ marginTop: '0.45rem' }}>
             <button

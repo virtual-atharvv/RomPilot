@@ -28,10 +28,21 @@ jobs:
       - name: Require explicit maintainer confirmation
         env:
           CONFIRM: ${{ inputs.confirm_test_flash }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "::error::test-flash-build.yml is strictly manual workflow_dispatch only."
+            exit 1
+          fi
           if [ "$CONFIRM" != "YES" ]; then
             echo "::error::Confirmation input must equal YES."
             exit 1
+          fi
+          echo "::warning::Manual opt-in --features test-flash build confirmed on ${REF_NAME} (${TARGET_SHA}). Hardware-test units ONLY; standard default/Nightly builds keep real_flash_enabled: false."
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            printf '### ⚠️ Opt-In Test-Flash Build Dispatched\n\n- **Ref:** `%s` (`%s`)\n- **Isolation:** Dedicated hardware-test units ONLY (`--features test-flash`); default & Nightly builds remain `real_flash_enabled: false`.\n' "$REF_NAME" "$TARGET_SHA" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   build:
@@ -134,6 +145,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TARGET_SHA: ${{ github.sha }}
         run: |
+          echo "::warning::Publishing clearly labelled opt-in test-flash prerelease (--prerelease --latest=false); never mark Latest or ship for general users."
           short_sha="${TARGET_SHA::7}"
           tag="test-flash-${short_sha}"
           title="Test-Flash Build (Opt-In Hardware Test ONLY — DO NOT USE FOR PRODUCTION) [${short_sha}]"

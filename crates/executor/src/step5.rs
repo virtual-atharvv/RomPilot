@@ -26,11 +26,11 @@ use transport::{
 };
 use vault::{open_verified_for_flash, stage_verified_file_for_flash};
 
-/// Required consecutive physical restores before Expert Lane unlocks per `docs/next/05_REAL_FLASH.md`.
+/// Required consecutive physical restores before Expert Lane unlocks per `docs/archive/next/05_REAL_FLASH.md`.
 pub const STEP5_REQUIRED_STOCK_RESTORES: u8 = 5;
 const MAX_PROGRESS_LEDGER_BYTES: u64 = 1024 * 1024;
 
-/// Supported Step 5 execution workflows (`docs/next/05_REAL_FLASH.md`).
+/// Supported Step 5 execution workflows (`docs/archive/next/05_REAL_FLASH.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step5Operation {
@@ -48,7 +48,7 @@ pub struct Step5PreflightCheckItem {
     pub detail: String,
 }
 
-/// Complete 8-item preflight verdict matching `docs/next/05_REAL_FLASH.md`.
+/// Complete 8-item preflight verdict matching `docs/archive/next/05_REAL_FLASH.md`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step5PreflightReport {
     pub operation: Step5Operation,
@@ -192,7 +192,7 @@ impl Step5ProgressLedger {
     }
 }
 
-/// Evaluates all 8 Step 5 preflight conditions cleanly (`docs/next/05_REAL_FLASH.md`).
+/// Evaluates all 8 Step 5 preflight conditions cleanly (`docs/archive/next/05_REAL_FLASH.md`).
 pub fn evaluate_step5_preflight(
     registry: &Registry,
     input: &Step5PreflightInput,
@@ -804,7 +804,7 @@ pub fn preview_step5_commands(
                         && input.rom_version.as_deref() == Some(r.version.as_str())
                 }) {
                     for boot in &rom.boot_partitions {
-                        let p = input.stock_dir.join(&boot.image_filename);
+                        let p = preview_rom_boot_path(input, &boot.image_filename);
                         let spec = adapter
                             .build_boot_partition_flash_spec(
                                 target,
@@ -914,6 +914,53 @@ pub fn preview_step5_commands(
             entries: journal_entries,
         },
     })
+}
+
+/// Resolves a ROM auxiliary boot-partition preview path from `input.rom_path` (its directory or
+/// parent directory) rather than `input.stock_dir`, falling back to the relative filename when
+/// `rom_path` is absent (matching `adb sideload` archive preview naming without misleading paths).
+fn preview_rom_boot_path(input: &Step5PreflightInput, image_filename: &str) -> PathBuf {
+    if let Some(rom_path) = input.rom_path.as_deref() {
+        if rom_path.is_dir() {
+            return rom_path.join(image_filename);
+        }
+        if let Some(parent) = rom_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            return parent.join(image_filename);
+        }
+    }
+    PathBuf::from(image_filename)
+}
+
+fn find_usb_fastboot_device(
+    transport: &dyn Transport,
+    requested_target: Option<&str>,
+) -> Result<probe::FastbootDevice, String> {
+    let fb_devs = probe::discover_fastboot_devices(transport)
+        .map_err(|err| format!("USB fastboot scan failed: {err}"))?;
+
+    if let Some(serial) = requested_target {
+        return fb_devs
+            .into_iter()
+            .find(|d| d.target == serial)
+            .ok_or_else(|| {
+                format!(
+                    "Target USB fastboot device '{}' not found for Expert lane.",
+                    redact_target(serial)
+                )
+            });
+    }
+
+    if fb_devs.len() > 1 {
+        return Err(format!(
+            "Multiple USB fastboot devices ({}) attached; connect only the target device.",
+            fb_devs.len()
+        ));
+    }
+
+    fb_devs
+        .into_iter()
+        .next()
+        .ok_or_else(|| "No USB fastboot or sideload device attached for Expert lane.".to_string())
 }
 
 fn push_preview_cmd(
@@ -1118,13 +1165,17 @@ pub fn execute_expert_lane_install(
                     journal_path,
                 );
             }
-            let fb_devs = probe::discover_fastboot_devices(transport)
-                .map_err(|err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()))?;
-            let fb_dev = fb_devs.into_iter().next().ok_or_else(|| {
-                ExecutorError::DestructiveStepRequiresDryRun(
-                    "No USB fastboot or sideload device attached for Expert lane.".to_string(),
-                )
-            })?;
+            let fb_dev = match find_usb_fastboot_device(transport, config.target.as_deref()) {
+                Ok(dev) => dev,
+                Err(reason) => {
+                    return refuse_expert(
+                        &mut journal,
+                        "expert-sideload-ready",
+                        reason,
+                        journal_path,
+                    );
+                }
+            };
             let fb_probe = probe::probe_fastboot_read_only(transport, Some(&fb_dev.target))
                 .map_err(|err| ExecutorError::DestructiveStepRequiresDryRun(err.to_string()))?;
             if fb_probe.codename != profile.codename || !fb_probe.unlocked {
@@ -1991,6 +2042,297 @@ mod tests {
         )
         .expect("rollback runs");
         assert!(matches!(rolled, ExpertLaneOutcome::RecoveredToStock { .. }));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expert_lane_enforces_fastboot_target_selection_and_preview_uses_rom_dir() {
+        use std::cell::RefCell;
+        use transport::TransportAction;
+
+        struct MultiFastbootTransport {
+            mode: RefCell<&'static str>,
+            target_used: RefCell<Option<String>>,
+        }
+
+        impl Transport for MultiFastbootTransport {
+            fn execute(&self, spec: &CommandSpec) -> Result<CommandOutput, TransportError> {
+                let mode = *self.mode.borrow();
+                match spec.action_kind() {
+                    TransportAction::AdbDevices => {
+                        let line = match mode {
+                            "sideload" => "EXP2\tsideload usb:2\n",
+                            "booted" => {
+                                "EXP2\tdevice usb:2 product:bluejay model:Pixel_6a device:bluejay\n"
+                            }
+                            _ => "",
+                        };
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: format!("List of devices attached\n{line}"),
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::FastbootDevices => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: if mode == "fastboot" {
+                            "EXP1\tfastboot\nEXP2\tfastboot\n".to_string()
+                        } else {
+                            String::new()
+                        },
+                        stderr: String::new(),
+                    }),
+                    TransportAction::FastbootGetvar => {
+                        let target = spec
+                            .args()
+                            .windows(2)
+                            .find(|w| w[0] == "-s")
+                            .map(|w| w[1].clone());
+                        *self.target_used.borrow_mut() = target.clone();
+                        let var = spec.fastboot_var_name().unwrap_or("");
+                        let val = match (target.as_deref(), var) {
+                            (Some("EXP1"), "product") => Some("other_device"),
+                            (Some("EXP2"), "product") => Some("bluejay"),
+                            (_, "unlocked") => Some("yes"),
+                            (_, "current-slot") => Some("a"),
+                            (_, "anti") => Some("1"),
+                            (_, "hw-revision") => Some("GX7AS"),
+                            (_, "is-userspace") => Some("no"),
+                            _ => None,
+                        };
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: val.map(|v| format!("{var}: {v}\n")).unwrap_or_default(),
+                        })
+                    }
+                    TransportAction::FastbootRebootRecovery => {
+                        assert_eq!(
+                            spec.args()
+                                .windows(2)
+                                .find(|w| w[0] == "-s")
+                                .map(|w| w[1].as_str()),
+                            Some("EXP2")
+                        );
+                        *self.mode.borrow_mut() = "sideload";
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::AdbReboot => {
+                        *self.mode.borrow_mut() = "booted";
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: String::new(),
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::AdbGetprop => {
+                        let key = spec.args().last().map(String::as_str).unwrap_or("");
+                        let val = match key {
+                            "ro.product.device" => "bluejay",
+                            "ro.product.model" => "Pixel 6a",
+                            "ro.boot.hardware.sku" => "GX7AS",
+                            "ro.boot.flash.locked" => "0",
+                            "sys.boot_completed" => "1",
+                            _ => "",
+                        };
+                        Ok(CommandOutput {
+                            status_code: 0,
+                            stdout: if val.is_empty() {
+                                String::new()
+                            } else {
+                                format!("{val}\n")
+                            },
+                            stderr: String::new(),
+                        })
+                    }
+                    TransportAction::AdbDumpsysBattery => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: "Current Battery Service state:\n  level: 88\n".to_string(),
+                        stderr: String::new(),
+                    }),
+                    _ => Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }),
+                }
+            }
+        }
+
+        let dir = tmp_dir("expert-multi-fb");
+        let (registry, stock, profile, fb, rom_path, rom_sha) = signed_fixture(&dir);
+        let rom_len = fs::metadata(&rom_path).expect("rom meta").len();
+        let report = l1_report(&rom_sha, rom_len);
+
+        // Multiple fastboot devices without config.target MUST refuse cleanly.
+        let ambig_cfg = ExpertLaneConfig {
+            erasure_consent_granted: true,
+            typed_confirmation: EXPERT_LANE_CONFIRMATION_PHRASE.to_string(),
+            target: None,
+            allow_adb_reboot_to_recovery: true,
+            requested_partitions: Vec::new(),
+        };
+        let t_ambig = MultiFastbootTransport {
+            mode: RefCell::new("fastboot"),
+            target_used: RefCell::new(None),
+        };
+        let ambig_res = execute_expert_lane_install(
+            &t_ambig,
+            &registry,
+            &profile,
+            &stock,
+            &dir,
+            &rom_path,
+            &report,
+            &ambig_cfg,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("multiple fastboot devices refuse cleanly");
+        assert!(matches!(
+            ambig_res,
+            ExpertLaneOutcome::Refused { ref reason, .. } if reason.contains("Multiple USB fastboot devices")
+        ));
+        assert!(t_ambig.target_used.borrow().is_none());
+
+        // Missing explicit config.target MUST fail closed without falling back to EXP1.
+        let missing_cfg = ExpertLaneConfig {
+            target: Some("EXP99".to_string()),
+            ..ambig_cfg.clone()
+        };
+        let missing_res = execute_expert_lane_install(
+            &t_ambig,
+            &registry,
+            &profile,
+            &stock,
+            &dir,
+            &rom_path,
+            &report,
+            &missing_cfg,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("missing fastboot target refuses cleanly");
+        assert!(matches!(
+            missing_res,
+            ExpertLaneOutcome::Refused { ref reason, .. } if reason.contains("not found")
+        ));
+        assert!(t_ambig.target_used.borrow().is_none());
+
+        // Explicit config.target = Some("EXP2") selects EXP2 rather than blindly grabbing EXP1.
+        let exp2_cfg = ExpertLaneConfig {
+            target: Some("EXP2".to_string()),
+            ..ambig_cfg
+        };
+        let t_exp2 = MultiFastbootTransport {
+            mode: RefCell::new("fastboot"),
+            target_used: RefCell::new(None),
+        };
+        let ok_res = execute_expert_lane_install(
+            &t_exp2,
+            &registry,
+            &profile,
+            &stock,
+            &dir,
+            &rom_path,
+            &report,
+            &exp2_cfg,
+            ExecutionJournal::default(),
+            None,
+        )
+        .expect("explicit target succeeds");
+        assert!(matches!(ok_res, ExpertLaneOutcome::Installed { .. }));
+        assert_eq!(t_exp2.target_used.borrow().as_deref(), Some("EXP2"));
+
+        // Verify preview_step5_commands resolves rom.boot_partitions using rom_path directory rather
+        // than misleadingly joining onto stock_dir.
+        let stock_only_dir = dir.join("stock_only");
+        let rom_only_dir = dir.join("rom_only");
+        fs::create_dir_all(&stock_only_dir).expect("stock_only dir");
+        fs::create_dir_all(&rom_only_dir).expect("rom_only dir");
+        let rom_zip_in_rom_dir = rom_only_dir.join("custom.zip");
+        fs::write(&rom_zip_in_rom_dir, b"ROM_BYTES").expect("rom zip");
+        let boot_bytes = b"ROM_BOOT_IMG".to_vec();
+        let boot_sha = Sha256::digest_hex(&boot_bytes);
+
+        let mut boot_recipe = registry
+            .find_matching("bluejay", "Pixel 6a", Some("GX7AS"))
+            .expect("recipe")
+            .clone();
+        boot_recipe.roms[0].boot_partitions = vec![StockPartitionImage {
+            partition: "boot".to_string(),
+            image_filename: "rom_boot.img".to_string(),
+            sha256: boot_sha,
+            bytes: boot_bytes.len() as u64,
+            allow_critical_partition: false,
+        }];
+        let key = EphemeralSigningKey::from_seed([8u8; 32]);
+        let bundle = SignedRegistryBundle::sign_with_metadata(
+            "step5-boot-k1",
+            "2026-12-01T00:00:00Z",
+            1,
+            Some("2027-12-01T00:00:00Z".to_string()),
+            &[boot_recipe],
+            &key,
+        )
+        .expect("signed bundle");
+        let boot_reg =
+            Registry::from_signed_bundle(&bundle, &key.verifying_key()).expect("verify bundle");
+        let boot_input = Step5PreflightInput {
+            operation: Step5Operation::GuidedInstall,
+            expected_codename: "bluejay".to_string(),
+            expected_model: "Pixel 6a".to_string(),
+            expected_sku: Some("GX7AS".to_string()),
+            android_profile: Some(profile),
+            fastboot_probe: Some(fb),
+            inspection_report: None,
+            stock_dir: stock_only_dir.clone(),
+            rom_path: Some(rom_zip_in_rom_dir),
+            rom_project: Some("LineageOS".to_string()),
+            rom_version: Some("24.0".to_string()),
+            erasure_consent_granted: true,
+            typed_expert_confirmation: None,
+            requested_expert_partitions: Vec::new(),
+        };
+        assert_eq!(
+            super::preview_rom_boot_path(&boot_input, "rom_boot.img"),
+            rom_only_dir.join("rom_boot.img")
+        );
+        let no_rom_input = Step5PreflightInput {
+            rom_path: None,
+            ..boot_input.clone()
+        };
+        assert_eq!(
+            super::preview_rom_boot_path(&no_rom_input, "rom_boot.img"),
+            PathBuf::from("rom_boot.img")
+        );
+        let good_host = MockHostEnvironment {
+            available_bytes: Ok(STEP5_DISK_HEADROOM_BYTES + 1_000_000),
+            wake_status: HostWakeStatus {
+                sleep_guarded: true,
+                mechanism: "mock-wake".to_string(),
+                on_ac_power: Some(true),
+                detail: "awake".to_string(),
+            },
+        };
+        let preview = preview_step5_commands(
+            &boot_reg,
+            &boot_input,
+            Some("USB99"),
+            BootloaderUnlockMethod::FastbootFlashingUnlock,
+            &good_host,
+        )
+        .expect("boot partition preview succeeds");
+        assert!(preview.commands_planned.iter().any(|c| {
+            c.step_id == "first-flight-flash-boot"
+                && c.redacted_args
+                    .contains(&"<STAGED:rom_boot.img>".to_string())
+        }));
 
         let _ = fs::remove_dir_all(&dir);
     }

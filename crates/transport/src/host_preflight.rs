@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 /// Minimum staging/working headroom required beyond image byte sizes (`512 MiB`).
 pub const STEP5_DISK_HEADROOM_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Disk-space check outcome for Step 5 preflight (`docs/next/05_REAL_FLASH.md`).
+/// Disk-space check outcome for Step 5 preflight (`docs/archive/next/05_REAL_FLASH.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostDiskCheck {
     pub target_label: String,
@@ -14,7 +14,7 @@ pub struct HostDiskCheck {
     pub detail: String,
 }
 
-/// Host sleep-prevention / wake-lock preflight status (`docs/next/05_REAL_FLASH.md`).
+/// Host sleep-prevention / wake-lock preflight status (`docs/archive/next/05_REAL_FLASH.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostWakeStatus {
     pub sleep_guarded: bool,

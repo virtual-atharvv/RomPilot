@@ -99,7 +99,7 @@ Verify your output before posting it to users:
   --kind publisher \
   --input rompilot.json \
   --pubkey-hex "<64-char-public-key-hex>" \
-  --current-utc 2026-12-18T12:01:00Z
+  --now 2026-12-18T12:01:00Z
 ```
 
 Users can either:
@@ -120,7 +120,7 @@ If a publisher key is retired, lost, or suspected compromised:
 ```bash
 # 1. Verify the manifest with the audited signer CLI and save its JSON report:
 rompilot-signer verify --kind publisher --input rompilot.json \
-  --pubkey-hex "<64-char-public-key-hex>" --current-utc 2026-12-18T12:01:00Z > verify-report.json
+  --pubkey-hex "<64-char-public-key-hex>" --now 2026-12-18T12:01:00Z > verify-report.json
 
 # 2. Dry-run first (default; prints the exact message, posts nothing):
 BOT_TOKEN=... CHAT_ID=-1002345678901 python3 scripts/telegram_channel_bot.py \

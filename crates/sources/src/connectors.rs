@@ -38,7 +38,7 @@ const PIXEL_CODENAMES: &[&str] = &[
     "flame",
 ];
 
-const CRDROID_BRANCHES: &[&str] = &["16.0", "15.0", "14.0", "13.0"];
+const CRDROID_BRANCHES: &[&str] = &["17.0", "16.0", "15.0", "14.0", "13.0"];
 
 pub fn sanitize_codename(raw: &str) -> Result<String, SourceError> {
     let trimmed = raw.trim();

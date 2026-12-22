@@ -1223,6 +1223,51 @@ pub fn validate_brand_policies(policies: &[BrandUnlockPolicy]) -> Result<(), Reg
     Ok(())
 }
 
+const BUNDLED_BRAND_POLICY_JSONS: &[(&str, &str)] = &[
+    ("asus", include_str!("../../../registry/brands/asus.json")),
+    (
+        "huawei",
+        include_str!("../../../registry/brands/huawei.json"),
+    ),
+    (
+        "realme",
+        include_str!("../../../registry/brands/realme.json"),
+    ),
+    (
+        "samsung",
+        include_str!("../../../registry/brands/samsung.json"),
+    ),
+    ("vivo", include_str!("../../../registry/brands/vivo.json")),
+    (
+        "xiaomi",
+        include_str!("../../../registry/brands/xiaomi.json"),
+    ),
+];
+
+/// Parses and validates all compiled-in brand unlock policies under `registry/brands/`.
+///
+/// Embedded brand policies are informational provenance/policy baselines (never device recipes)
+/// and never grant `Verdict::Supported`. In test builds, any parse/lint failure panics loudly
+/// rather than returning an incomplete set.
+pub fn bundled_brand_unlock_policies() -> Vec<BrandUnlockPolicy> {
+    let mut policies = Vec::with_capacity(BUNDLED_BRAND_POLICY_JSONS.len());
+    for (name, raw) in BUNDLED_BRAND_POLICY_JSONS {
+        match parse_brand_unlock_policy_json(raw) {
+            Ok(policy) => policies.push(policy),
+            Err(_err) => {
+                #[cfg(test)]
+                panic!("embedded brand unlock policy '{name}' failed validation: {_err}");
+                #[cfg(not(test))]
+                debug_assert!(
+                    false,
+                    "embedded brand unlock policy '{name}' failed validation: {_err}"
+                );
+            }
+        }
+    }
+    policies
+}
+
 /// Lints a raw [`serde_json::Value`] representing a [`BrandUnlockPolicy`].
 pub fn lint_brand_policy_value(value: &serde_json::Value) -> Vec<RecipeLintViolation> {
     let mut violations = Vec::new();
@@ -3086,6 +3131,38 @@ mod tests {
             bad_date.validate(),
             Err(RegistryError::InvalidBrandPolicy(_))
         ));
+    }
+
+    #[test]
+    fn bundled_brand_unlock_policies_parse_validate_and_never_grant_allowed_status() {
+        let policies = super::bundled_brand_unlock_policies();
+        assert_eq!(policies.len(), 6);
+        super::validate_brand_policies(&policies)
+            .expect("all 6 embedded brand policies must pass schema & provenance lint");
+
+        let brands: Vec<&str> = policies.iter().map(|p| p.brand.as_str()).collect();
+        assert_eq!(
+            brands,
+            vec!["asus", "huawei", "realme", "samsung", "vivo", "xiaomi"]
+        );
+
+        for policy in &policies {
+            assert_ne!(
+                policy.status,
+                super::BrandPolicyStatus::Allowed,
+                "embedded brand policy '{}' must never grant Allowed/Supported",
+                policy.brand
+            );
+            assert!(!policy.provenance.is_empty());
+        }
+
+        let realme = policies
+            .iter()
+            .find(|p| p.brand == "realme")
+            .expect("realme bundled policy present");
+        assert_eq!(realme.status, super::BrandPolicyStatus::RestrictedApproval);
+        assert_eq!(realme.unlock_method, "vendor_app_or_odin_restricted");
+        assert!(!realme.prerequisites.is_empty());
     }
 
     #[test]

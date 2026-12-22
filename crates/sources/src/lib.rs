@@ -5,6 +5,9 @@
 //!
 //! Connectors strictly **discover** and fetch builds; Step 3 (`crates/inspect`) decides trust.
 
+#[cfg(all(feature = "dev-key-override", not(debug_assertions)))]
+compile_error!("dev-key-override cannot be enabled in release builds");
+
 pub mod cache;
 pub mod connectors;
 pub mod contract;

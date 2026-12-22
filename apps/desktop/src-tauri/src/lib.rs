@@ -99,7 +99,7 @@ use vault::{
     UpdateTrustPolicy, VerifiedUpdatePlan, BACKUP_LIMITATION_NOTICE, DEFAULT_ALLOWED_UPDATE_HOSTS,
     PLATFORM_TOOLS_ALLOWED_HOSTS,
 };
-use verdict::{assess, OracleAssessment};
+use verdict::{assess_with_brands, OracleAssessment};
 
 /// Process-wide ADR 0013 mutual-exclusion flag guarding active flash / stock recovery vs updater.
 static ACTIVE_FLASH_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
@@ -1137,7 +1137,9 @@ fn build_scout_report(
     pairing_method: Option<String>,
     target: Option<&str>,
 ) -> ScoutReport {
-    let verdict = verdict::evaluate(&probe_report.profile, &Registry::empty());
+    let brand_policies = registry::bundled_brand_unlock_policies();
+    let verdict =
+        verdict::evaluate_with_brands(&probe_report.profile, &Registry::empty(), &brand_policies);
     let evidence: Vec<ScoutEvidenceItem> = verdict
         .evidence()
         .iter()
@@ -1279,6 +1281,7 @@ fn evaluate_oracle_verdict(
     bundle_json: Option<String>,
     verifying_key_hex: Option<String>,
 ) -> Result<OracleEvaluationDto, String> {
+    let brand_policies = registry::bundled_brand_unlock_policies();
     match resolve_signed_registry_bundle(bundle_json.as_deref(), verifying_key_hex.as_deref()) {
         Ok((verified_registry, trust_tier)) => {
             let loaded_recipes_count = if trust_tier.is_some() {
@@ -1286,7 +1289,7 @@ fn evaluate_oracle_verdict(
             } else {
                 0
             };
-            let assessment = assess(&profile, &verified_registry);
+            let assessment = assess_with_brands(&profile, &verified_registry, &brand_policies);
             Ok(OracleEvaluationDto {
                 assessment,
                 signature_error: None,
@@ -1297,7 +1300,7 @@ fn evaluate_oracle_verdict(
         Err(RegistryBundleError::Clock(err)) => Err(err),
         Err(RegistryBundleError::Validation(msg)) => {
             let empty = Registry::empty();
-            let assessment = assess(&profile, &empty);
+            let assessment = assess_with_brands(&profile, &empty, &brand_policies);
             Ok(OracleEvaluationDto {
                 assessment,
                 signature_error: Some(msg),
@@ -4873,7 +4876,14 @@ mod tests {
         assert_eq!(imported.report.profile.codename, "beryllium");
         assert_eq!(imported.report.profile.model, "POCO F1");
         assert!(!imported.report.hardware_verified);
-        assert_eq!(imported.report.verdict_kind, "UnknownDevice");
+        // android-scout.json reports ro.product.manufacturer=Xiaomi, so bundled brand unlock
+        // policies re-evaluate its posture to NeedsPrerequisite (never Supported).
+        assert_eq!(imported.report.verdict_kind, "NeedsPrerequisite");
+        assert!(imported
+            .report
+            .verdict_reason
+            .to_ascii_lowercase()
+            .contains("xiaomi"));
         assert!(imported
             .report
             .generated_by
@@ -4964,7 +4974,7 @@ mod tests {
             .expect("CanIFlash shared prose + ```json fence imports cleanly");
         assert_eq!(from_share.report.profile.codename, "beryllium");
         assert!(!from_share.report.hardware_verified);
-        assert_eq!(from_share.report.verdict_kind, "UnknownDevice");
+        assert_eq!(from_share.report.verdict_kind, "NeedsPrerequisite");
 
         let unterminated = format!("Summary\n```json\n{}", android_scout_fixture.trim());
         assert!(import_scout_report_core(&unterminated).is_err());
@@ -5858,5 +5868,157 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn desktop_scout_and_oracle_wire_bundled_brand_policies_fail_closed() {
+        use super::build_scout_report;
+        use probe::{DeviceProfile, ProbeReport};
+        use registry::{Registry, RegistryTrustPolicy};
+        use std::collections::BTreeMap;
+
+        fn probe_for(
+            codename: &str,
+            model: &str,
+            brand: &str,
+            android_version: Option<&str>,
+        ) -> ProbeReport {
+            let mut properties = BTreeMap::new();
+            properties.insert("ro.product.brand".to_string(), brand.to_string());
+            properties.insert("ro.product.manufacturer".to_string(), brand.to_string());
+            ProbeReport {
+                profile: DeviceProfile {
+                    codename: codename.to_string(),
+                    model: model.to_string(),
+                    sku: None,
+                    android_version: android_version.map(str::to_string),
+                    security_patch: Some("2026-01-05".to_string()),
+                    bootloader_unlocked: Some(false),
+                    battery_percent: Some(85),
+                    ab_slots: Some(true),
+                    anti_rollback_index: None,
+                    transport_mode: TransportMode::UsbAdb,
+                    properties,
+                },
+                warnings: Vec::new(),
+                redacted: true,
+            }
+        }
+
+        // 1. Samsung Android 16 -> UnlockBlocked (One UI 8+)
+        let samsung_a16 = probe_for("a55x", "SM-A556E", "samsung", Some("16"));
+        let scout_a16 = build_scout_report(samsung_a16.clone(), true, 12, true, None, None);
+        assert_eq!(scout_a16.verdict_kind, "UnlockBlocked");
+        assert!(scout_a16.verdict_reason.contains("One UI 8+"));
+        let oracle_a16 = evaluate_oracle_verdict(samsung_a16.profile.clone(), None, None)
+            .expect("oracle returns dto");
+        assert_eq!(oracle_a16.assessment.verdict_kind, "UnlockBlocked");
+        assert!(oracle_a16.assessment.why_summary.contains("One UI 8+"));
+        assert!(!oracle_a16.assessment.hardware_attested);
+        assert!(!oracle_a16.assessment.is_guided_flash_eligible());
+
+        // Validation error fallback path also preserves bundled brand policies (and never Supported).
+        let oracle_a16_fallback = evaluate_oracle_verdict(
+            samsung_a16.profile,
+            Some("{\"bad\":true}".to_string()),
+            None,
+        )
+        .expect("invalid bundle falls back cleanly");
+        assert_eq!(oracle_a16_fallback.assessment.verdict_kind, "UnlockBlocked");
+        assert!(oracle_a16_fallback.signature_error.is_some());
+
+        // 2. Samsung gta7lite / SM-T225 Android 14 -> UnknownDevice (no false One UI 8+ block)
+        let gta7lite = probe_for("gta7lite", "SM-T225", "samsung", Some("14"));
+        let scout_gta7 = build_scout_report(gta7lite.clone(), true, 12, true, None, None);
+        assert_eq!(scout_gta7.verdict_kind, "UnknownDevice");
+        assert!(!scout_gta7.verdict_reason.contains("One UI 8+"));
+        let oracle_gta7 =
+            evaluate_oracle_verdict(gta7lite.profile, None, None).expect("oracle returns dto");
+        assert_eq!(oracle_gta7.assessment.verdict_kind, "UnknownDevice");
+        assert!(oracle_gta7
+            .assessment
+            .verdict
+            .evidence()
+            .iter()
+            .any(|item| item.source == "brand_policy" && item.key == "os_scope_note"));
+
+        // 3. realme RMX5030 Android 16 -> NeedsPrerequisite
+        let realme = probe_for("RMX5030", "realme NARZO 70 Turbo", "realme", Some("16"));
+        let scout_realme = build_scout_report(realme.clone(), true, 12, true, None, None);
+        assert_eq!(scout_realme.verdict_kind, "NeedsPrerequisite");
+        let oracle_realme =
+            evaluate_oracle_verdict(realme.profile, None, None).expect("oracle returns dto");
+        assert_eq!(oracle_realme.assessment.verdict_kind, "NeedsPrerequisite");
+        assert!(oracle_realme
+            .assessment
+            .prerequisites
+            .iter()
+            .any(|p| p.contains("In-Depth Test")));
+
+        // 4. Xiaomi -> NeedsPrerequisite
+        let xiaomi = probe_for("mondrian", "POCO F5 Pro", "Xiaomi", Some("15"));
+        let scout_xiaomi = build_scout_report(xiaomi.clone(), true, 12, true, None, None);
+        assert_eq!(scout_xiaomi.verdict_kind, "NeedsPrerequisite");
+        let oracle_xiaomi =
+            evaluate_oracle_verdict(xiaomi.profile, None, None).expect("oracle returns dto");
+        assert_eq!(oracle_xiaomi.assessment.verdict_kind, "NeedsPrerequisite");
+        assert_ne!(oracle_xiaomi.assessment.verdict_kind, "Supported");
+
+        // 5. Huawei / vivo / ASUS -> UnlockBlocked
+        for (codename, model, brand) in [
+            ("vog-l29", "HUAWEI P30 Pro", "HUAWEI"),
+            ("pd2227", "vivo X90", "vivo"),
+            ("AI2401", "ASUS ROG Phone 8", "asus"),
+        ] {
+            let probe = probe_for(codename, model, brand, Some("15"));
+            let scout = build_scout_report(probe.clone(), true, 12, true, None, None);
+            assert_eq!(
+                scout.verdict_kind, "UnlockBlocked",
+                "expected UnlockBlocked for {brand}"
+            );
+            let oracle =
+                evaluate_oracle_verdict(probe.profile, None, None).expect("oracle returns dto");
+            assert_eq!(
+                oracle.assessment.verdict_kind, "UnlockBlocked",
+                "expected UnlockBlocked oracle verdict for {brand}"
+            );
+            assert_ne!(oracle.assessment.verdict_kind, "Supported");
+            assert!(!oracle.assessment.is_guided_flash_eligible());
+        }
+
+        // 6. Verified registry path (assess_with_brands against a verified non-matching bundle)
+        let sim_outcome = run_sim_oracle_scenario(SimOracleScenario::Supported)
+            .expect("sim scenario builds valid signed bundle");
+        let parsed_bundle: registry::SignedRegistryBundle =
+            serde_json::from_str(&sim_outcome.bundle_json).expect("valid sim bundle json");
+        let (verified_reg, _) = Registry::from_signed_bundle_with_policy(
+            &sim_outcome.bundle_json,
+            None,
+            &RegistryTrustPolicy {
+                pinned_keys: vec![registry::PinnedVerifyingKey {
+                    key_id: parsed_bundle.key_id,
+                    verifying_key_hex: sim_outcome.verifying_key_hex,
+                }],
+                ..RegistryTrustPolicy::default()
+            },
+        )
+        .expect("verified test registry");
+        let bundled = registry::bundled_brand_unlock_policies();
+        let verified_path_xiaomi = super::assess_with_brands(
+            &probe_for("mondrian", "POCO F5 Pro", "Xiaomi", Some("15")).profile,
+            &verified_reg,
+            &bundled,
+        );
+        assert_eq!(verified_path_xiaomi.verdict_kind, "NeedsPrerequisite");
+        assert_ne!(verified_path_xiaomi.verdict_kind, "Supported");
+        assert!(!verified_path_xiaomi.is_guided_flash_eligible());
+        let verified_path_samsung_a16 = super::assess_with_brands(
+            &probe_for("a55x", "SM-A556E", "samsung", Some("16")).profile,
+            &verified_reg,
+            &bundled,
+        );
+        assert_eq!(verified_path_samsung_a16.verdict_kind, "UnlockBlocked");
+        assert_ne!(verified_path_samsung_a16.verdict_kind, "Supported");
+        assert!(!verified_path_samsung_a16.is_guided_flash_eligible());
     }
 }

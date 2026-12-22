@@ -1,11 +1,9 @@
 {
   "identifier": "default",
-  "description": "Minimal capability for RomPilot desktop shell (invoke + webview drag-drop only; no shell, filesystem, or network plugins)",
+  "description": "Strictly minimal capability for RomPilot desktop shell (event listen/unlisten for webview drag-drop and app IPC commands only; no core:app/window/webview defaults, shell, filesystem, or network plugins)",
   "windows": ["main"],
   "permissions": [
-    "core:app:default",
-    "core:event:default",
-    "core:window:default",
-    "core:webview:default"
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
   ]
 }

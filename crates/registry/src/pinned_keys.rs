@@ -12,7 +12,7 @@ pub const PRODUCTION_REGISTRY_REVOKED_KEY_IDS: &[&str] = &[];
 
 /// Compiled-in production Ed25519 public keys for signed desktop update manifests (`rompilot.update.v1`).
 ///
-/// MUST remain a distinct keypair from `PRODUCTION_REGISTRY_PINNED_KEYS` (`docs/next/01_STABILIZE.md`).
+/// MUST remain a distinct keypair from `PRODUCTION_REGISTRY_PINNED_KEYS` (`docs/archive/next/01_STABILIZE.md`).
 pub const PRODUCTION_UPDATE_PINNED_KEYS: &[(&str, &str)] = &[];
 
 /// Revoked auto-update signing `key_id` entries compiled into the application.
@@ -21,7 +21,7 @@ pub const PRODUCTION_UPDATE_REVOKED_KEY_IDS: &[&str] = &[];
 /// Compiled-in production Ed25519 public keys for Telegram Path B maintainer manifests (`rompilot.publisher.v1`).
 ///
 /// UNPROVISIONED: must remain empty unless a consenting maintainer public key is added through
-/// a reviewed registry change (`docs/next/04_ROM_SOURCES.md`). While empty, untrusted manifests fail closed.
+/// a reviewed registry change (`docs/archive/next/04_ROM_SOURCES.md`). While empty, untrusted manifests fail closed.
 pub const PRODUCTION_PUBLISHER_PINNED_KEYS: &[(&str, &str)] = &[];
 
 /// Revoked maintainer publisher `key_id` entries compiled into the application.

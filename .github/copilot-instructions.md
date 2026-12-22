@@ -1,6 +1,6 @@
 # RomPilot — repository instructions
 
-RomPilot scans an Android phone (wireless ADB, read-only), returns an evidence-backed custom ROM verdict, and installs a verified ROM over USB. A wrong write can permanently brick a phone or erase someone's data.
+RomPilot scans an Android phone over wired USB or wireless ADB (read-only, ADR 0010), returns an evidence-backed custom ROM verdict, and installs a verified ROM over USB. A wrong write can permanently brick a phone or erase someone's data.
 
 - Stack: Tauri 2 + React/TypeScript (`apps/desktop`), Rust workspace (`crates/*`), recipes in `registry/`.
 - Sources of truth: `roadmap.md` (scope, safety invariants S1–S12) and `mind.md` (state).
