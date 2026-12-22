@@ -122,9 +122,11 @@ no secrets were used beyond the throwaway repo's own environment.
 gh workflow run release-please.yml --ref main   # manual dispatch (main only, by design)
 ```
 
+`.github/workflows/release-please.yml` automatically refreshes `Cargo.lock` (`cargo update --workspace --offline`) and `apps/desktop/package-lock.json` root version entries on the Release PR branch and verifies `python3 -B scripts/check_version_alignment.py` so `--locked` CI checks pass.
+
 Then follow [`release-checklist-and-rollback.md`](./release-checklist-and-rollback.md):
 review/merge the Release PR, tag through the draft + `release-approval` environment in
-`release.yml`, verify `SHA256SUMS`/provenance from a clean machine, never move/delete a
+`release.yml` (which verifies `scripts/check_version_alignment.py --tag "$TAG_NAME"`), verify `SHA256SUMS`/provenance from a clean machine, never move/delete a
 published tag (fix forward).
 
 ## M1 exit mapping
