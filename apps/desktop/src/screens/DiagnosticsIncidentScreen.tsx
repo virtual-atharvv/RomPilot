@@ -555,7 +555,7 @@ export function DiagnosticsIncidentScreen({
         </label>
 
         <div className="subblock" style={{ marginTop: '0.65rem' }}>
-          <p style={{ margin: '0 0 0.35rem', fontWeight: 600, fontSize: '0.86rem' }}>
+          <p style={{ margin: '0 0 0.35rem', fontWeight: 600, fontSize: 'var(--text-body)' }}>
             {formatI18n(locale, 'incidentJournalPreviewHeading', {
               count: incidentJournalEntries.length,
             })}

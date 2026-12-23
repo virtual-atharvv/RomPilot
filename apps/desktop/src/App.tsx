@@ -4,14 +4,24 @@ import { FirstRunWizard } from './components/FirstRunWizard';
 import {
   ActivityIcon,
   CheckCircleIcon,
+  ChevronDownIcon,
+  InfoCircleIcon,
   SearchIcon,
+  SettingsIcon,
   ShieldCheckIcon,
   TerminalIcon,
   UploadDropIcon,
   UsbCableIcon,
+  WrenchIcon,
 } from './components/Icons';
+import { RomPilotLogo } from './components/RomPilotLogo';
+import { Banner, Dialog, Disclosure, StatusChip } from './components/ui';
 import { formatI18n, t, type UiLocale } from './i18n';
-import { defaultPreviewPlatformToolsStatus, defaultPreviewRuntimeMode, hasTauriRuntime } from './preview';
+import {
+  defaultPreviewPlatformToolsStatus,
+  defaultPreviewRuntimeMode,
+  hasTauriRuntime,
+} from './preview';
 import { ConnectScanScreen } from './screens/ConnectScanScreen';
 import { DeveloperSimScreen } from './screens/DeveloperSimScreen';
 import { DiagnosticsIncidentScreen } from './screens/DiagnosticsIncidentScreen';
@@ -32,14 +42,22 @@ import type {
 
 export * from './types';
 
-export type WorkspaceTab =
-  | 'connect'
-  | 'sources'
-  | 'drop-check'
-  | 'verdict'
-  | 'diagnostics'
-  | 'step5'
-  | 'simulator';
+export type WorkspaceTab = 'phone' | 'verdict' | 'files' | 'roms' | 'help' | 'advanced';
+export type ThemePreference = 'system' | 'dark' | 'light';
+
+const THEME_STORAGE_KEY = 'rompilot.theme';
+
+function readStoredTheme(): ThemePreference {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw === 'dark' || raw === 'light' || raw === 'system') {
+      return raw;
+    }
+  } catch {
+    // Ignore restricted storage contexts.
+  }
+  return 'system';
+}
 
 export default function App() {
   const [locale, setLocale] = useState<UiLocale>('en');
@@ -47,11 +65,26 @@ export default function App() {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('connect');
+  const [theme, setTheme] = useState<ThemePreference>(readStoredTheme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore restricted storage contexts.
+    }
+  }, [theme]);
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('phone');
   const [developerMode, setDeveloperMode] = useState(false);
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>('live');
   const [resetCounter, setResetCounter] = useState(0);
   const useSimulator = developerMode && runtimeMode === 'simulator';
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toolsDialogOpen, setToolsDialogOpen] = useState(false);
+  const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
+  const settingsAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeModeDto>(defaultPreviewRuntimeMode);
   const [toolsStatus, setToolsStatus] = useState<PlatformToolsStatus>(
@@ -82,10 +115,43 @@ export default function App() {
         }
       })
       .catch(() => {});
+    void invoke<PlatformToolsStatus>('get_platform_tools_status')
+      .then((status) => {
+        if (active && status && typeof status.revision === 'string') {
+          setToolsStatus(status);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!settingsOpen) {
+      return;
+    }
+    function handleOutside(event: MouseEvent) {
+      if (
+        settingsAnchorRef.current &&
+        event.target instanceof Node &&
+        !settingsAnchorRef.current.contains(event.target)
+      ) {
+        setSettingsOpen(false);
+      }
+    }
+    function handleEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setSettingsOpen(false);
+      }
+    }
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [settingsOpen]);
 
   function handleScanResultChange(next: ScoutScanViewState | null) {
     setScanResult(next);
@@ -108,7 +174,6 @@ export default function App() {
     setDeveloperMode(enabled);
     if (!enabled) {
       setRuntimeMode('live');
-      setActiveTab((prev) => (prev === 'simulator' ? 'connect' : prev));
       clearTransientState();
     }
   }
@@ -129,22 +194,21 @@ export default function App() {
     label: string;
     icon: ReactNode;
     dotClass?: 'tab-dot' | 'tab-dot tab-dot-ready' | 'tab-dot tab-dot-danger';
-    isDev?: boolean;
   }> = [
     {
-      id: 'connect',
+      id: 'phone',
       label: t(locale, 'navConnectTab'),
       icon: <UsbCableIcon size={15} />,
-      dotClass: scannedProfile ? 'tab-dot tab-dot-ready' : 'tab-dot',
+      dotClass: scannedProfile ? 'tab-dot tab-dot-ready' : undefined,
     },
     {
-      id: 'sources',
-      label: t(locale, 'navSourcesTab'),
-      icon: <SearchIcon size={15} />,
-      dotClass: bundleJsonInput.trim() ? 'tab-dot tab-dot-ready' : 'tab-dot',
+      id: 'verdict',
+      label: t(locale, 'navVerifyTab'),
+      icon: <CheckCircleIcon size={15} />,
+      dotClass: oracleView ? 'tab-dot tab-dot-ready' : undefined,
     },
     {
-      id: 'drop-check',
+      id: 'files',
       label: t(locale, 'navDropCheckTab'),
       icon: <UploadDropIcon size={15} />,
       dotClass: latestInspection
@@ -153,42 +217,23 @@ export default function App() {
             latestInspection.report.may_flash_expert_only)
           ? 'tab-dot tab-dot-ready'
           : 'tab-dot tab-dot-danger'
-        : 'tab-dot',
+        : undefined,
     },
     {
-      id: 'verdict',
-      label: t(locale, 'navVerifyTab'),
-      icon: <CheckCircleIcon size={15} />,
-      dotClass: oracleView ? 'tab-dot tab-dot-ready' : 'tab-dot',
+      id: 'roms',
+      label: t(locale, 'navSourcesTab'),
+      icon: <SearchIcon size={15} />,
     },
     {
-      id: 'diagnostics',
+      id: 'help',
       label: t(locale, 'navDiagnosticsTab'),
       icon: <ActivityIcon size={15} />,
     },
     {
-      id: 'step5',
-      label: t(locale, 'navFlashTab'),
+      id: 'advanced',
+      label: t(locale, 'navAdvancedTab'),
       icon: <TerminalIcon size={15} />,
-      dotClass:
-        runtimeInfo.real_flash_enabled &&
-        latestInspection &&
-        latestInspection.report.artifact_kind !== 'GsiZip' &&
-        (latestInspection.report.may_flash_guided ||
-          latestInspection.report.may_flash_expert_only)
-          ? 'tab-dot tab-dot-ready'
-          : 'tab-dot',
     },
-    ...(developerMode
-      ? [
-          {
-            id: 'simulator' as const,
-            label: t(locale, 'navSimulatorTab'),
-            icon: <TerminalIcon size={15} />,
-            isDev: true,
-          },
-        ]
-      : []),
   ];
 
   function handleTabListKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -214,25 +259,49 @@ export default function App() {
   return (
     <main className="app-shell">
       <header className="app-topbar">
-        <div className="app-header">
+        <div className="topbar-row">
           <div className="brand-block">
-            <span className="brand-icon">
-              <ShieldCheckIcon size={20} />
-            </span>
-            <div>
-              <h1>RomPilot</h1>
-              <p className="subtitle">
-                {formatI18n(locale, 'appSubtitle', { version: runtimeInfo.app_version })}
-              </p>
-            </div>
+            <RomPilotLogo size={36} className="brand-logo" />
+            <h1 className="brand-wordmark">RomPilot</h1>
+            <StatusChip
+              tone={runtimeInfo.real_flash_enabled ? 'brass' : 'verdigris'}
+              icon={<ShieldCheckIcon size={13} />}
+            >
+              {runtimeInfo.real_flash_enabled
+                ? t(locale, 'previewTestBuildLabel')
+                : t(locale, 'previewHonestyLabel')}
+            </StatusChip>
           </div>
 
-          <div className="topbar-controls">
-            <div className="mode-bar" role="group" aria-label={t(locale, 'languageLabel')}>
-              <span className="mode-label">{t(locale, 'languageLabel')}</span>
+          <div className="topbar-actions">
+            <StatusChip
+              tone={scannedProfile ? 'verdigris' : 'neutral'}
+              icon={<span className={scannedProfile ? 'live-dot live-dot-active' : 'live-dot'} />}
+            >
+              {scannedProfile
+                ? formatI18n(locale, 'deviceChipReady', { model: scannedProfile.model })
+                : t(locale, 'deviceChipNone')}
+            </StatusChip>
+
+            <button
+              type="button"
+              className={
+                toolsStatus.installed
+                  ? 'topbar-status-chip-btn chip-ready'
+                  : 'topbar-status-chip-btn chip-warn'
+              }
+              onClick={() => setToolsDialogOpen(true)}
+            >
+              <WrenchIcon size={13} />
+              <span>
+                {toolsStatus.installed ? t(locale, 'toolsChipReady') : t(locale, 'toolsChipSetup')}
+              </span>
+            </button>
+
+            <div className="locale-switcher" role="group" aria-label={t(locale, 'languageLabel')}>
               <button
                 type="button"
-                className={locale === 'en' ? 'mode-button mode-button-active' : 'mode-button'}
+                className={locale === 'en' ? 'locale-button locale-button-active' : 'locale-button'}
                 aria-pressed={locale === 'en'}
                 onClick={() => setLocale('en')}
               >
@@ -240,7 +309,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={locale === 'hi' ? 'mode-button mode-button-active' : 'mode-button'}
+                className={locale === 'hi' ? 'locale-button locale-button-active' : 'locale-button'}
                 aria-pressed={locale === 'hi'}
                 onClick={() => setLocale('hi')}
               >
@@ -248,7 +317,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={locale === 'es' ? 'mode-button mode-button-active' : 'mode-button'}
+                className={locale === 'es' ? 'locale-button locale-button-active' : 'locale-button'}
                 aria-pressed={locale === 'es'}
                 onClick={() => setLocale('es')}
               >
@@ -256,36 +325,77 @@ export default function App() {
               </button>
             </div>
 
-            <label className="dev-toggle-chip" title={t(locale, 'developerModeOffNotice')}>
-              <input
-                type="checkbox"
-                checked={developerMode}
-                onChange={(e) => handleDeveloperModeToggle(e.target.checked)}
-              />
-              <span>{t(locale, 'developerModeToggleLabel')}</span>
-            </label>
-          </div>
-        </div>
+            <div className="settings-anchor" ref={settingsAnchorRef}>
+              <button
+                type="button"
+                className="settings-trigger"
+                aria-expanded={settingsOpen}
+                aria-haspopup="dialog"
+                onClick={() => setSettingsOpen((prev) => !prev)}
+              >
+                <SettingsIcon size={15} />
+                <span>{t(locale, 'settingsButtonLabel')}</span>
+                <ChevronDownIcon size={13} />
+              </button>
 
-        <div className="topbar-telemetry">
-          <span className="badge">
-            {formatI18n(locale, 'topbarPreAlphaBadge', { version: runtimeInfo.app_version })}
-          </span>
-          <span className="badge">{t(locale, 'topbarProbeBadge')}</span>
-          <span className={!runtimeInfo.real_flash_enabled ? 'badge badge-safe' : 'badge badge-warn'}>
-            {runtimeInfo.real_flash_enabled
-              ? t(locale, 'topbarFlashTestBadge')
-              : t(locale, 'topbarFlashDisabledBadge')}
-          </span>
-          <span className={scannedProfile ? 'pill pill-safe' : 'pill'}>
-            <span className={scannedProfile ? 'live-dot live-dot-active' : 'live-dot'} />
-            {scannedProfile
-              ? `${scannedProfile.model} (${scannedProfile.codename})`
-              : t(locale, 'devicePillNone')}
-          </span>
-          <span className={toolsStatus.installed ? 'pill pill-safe' : 'pill pill-warn'}>
-            {toolsStatus.installed ? t(locale, 'toolsPillReady') : t(locale, 'toolsPillSetup')}
-          </span>
+              {settingsOpen && (
+                <div
+                  className="settings-popover"
+                  role="dialog"
+                  aria-label={t(locale, 'settingsMenuLabel')}
+                >
+                  <div className="settings-section">
+                    <p className="settings-section-title">{t(locale, 'themeGroupLabel')}</p>
+                    <div className="mode-bar" role="group" aria-label={t(locale, 'themeGroupLabel')}>
+                      {(['system', 'dark', 'light'] as const).map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          className={theme === option ? 'mode-button mode-button-active' : 'mode-button'}
+                          aria-pressed={theme === option}
+                          onClick={() => setTheme(option)}
+                        >
+                          {option === 'system'
+                            ? t(locale, 'themeSystem')
+                            : option === 'dark'
+                              ? t(locale, 'themeDark')
+                              : t(locale, 'themeLight')}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="settings-section">
+                    <label className="settings-check-row" title={t(locale, 'developerModeOffNotice')}>
+                      <input
+                        type="checkbox"
+                        checked={developerMode}
+                        onChange={(e) => handleDeveloperModeToggle(e.target.checked)}
+                      />
+                      <span>
+                        {t(locale, 'developerModeShortLabel')}
+                        <span className="settings-check-hint">{t(locale, 'developerModeMenuHint')}</span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="settings-section">
+                    <button
+                      type="button"
+                      className="secondary-button button-sm"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        setAboutDialogOpen(true);
+                      }}
+                    >
+                      <InfoCircleIcon size={14} />
+                      <span>{t(locale, 'aboutButtonLabel')}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         <nav
@@ -298,7 +408,6 @@ export default function App() {
             const isActive = activeTab === tab.id;
             const classes = [
               'workspace-tab',
-              tab.isDev ? 'workspace-tab-dev' : '',
               isActive ? 'workspace-tab-active' : '',
             ]
               .filter(Boolean)
@@ -327,30 +436,32 @@ export default function App() {
         </nav>
       </header>
 
-      <FirstRunWizard
-        locale={locale}
-        toolsInstalled={toolsStatus.installed}
-        phoneConnected={phoneConnected}
-        scanCompleted={Boolean(scanResult)}
-        verdictCompleted={Boolean(oracleView || latestInspection)}
-        isCollapsed={wizardCollapsed}
-        onToggleCollapse={setWizardCollapsed}
-        onNavigateTab={setActiveTab}
-      />
-
-      <PlatformToolsBanner
-        locale={locale}
-        runtimeInfo={runtimeInfo}
-        onStatusChange={setToolsStatus}
-      />
-
       <div
-        id="panel-connect"
+        id="panel-phone"
         role="tabpanel"
-        aria-labelledby="tab-connect"
+        aria-labelledby="tab-phone"
         className="workspace-panel"
-        hidden={activeTab !== 'connect'}
+        hidden={activeTab !== 'phone'}
       >
+        <FirstRunWizard
+          locale={locale}
+          toolsInstalled={toolsStatus.installed}
+          phoneConnected={phoneConnected}
+          scanCompleted={Boolean(scanResult)}
+          verdictCompleted={Boolean(oracleView || latestInspection)}
+          isCollapsed={wizardCollapsed}
+          onToggleCollapse={setWizardCollapsed}
+          onNavigateTab={setActiveTab}
+        />
+
+        {!toolsStatus.installed && (
+          <PlatformToolsBanner
+            locale={locale}
+            status={toolsStatus}
+            onStatusChange={setToolsStatus}
+          />
+        )}
+
         <ConnectScanScreen
           key={resetCounter}
           locale={locale}
@@ -360,53 +471,6 @@ export default function App() {
           onSensitiveTokensChange={setSensitiveTokens}
           onDeviceConnectedChange={setPhoneConnected}
           onNavigateTab={setActiveTab}
-        />
-      </div>
-
-      <div
-        id="panel-sources"
-        role="tabpanel"
-        aria-labelledby="tab-sources"
-        className="workspace-panel"
-        hidden={activeTab !== 'sources'}
-      >
-        <SourcesScreen
-          locale={locale}
-          runtimeInfo={runtimeInfo}
-          scanResult={scanResult}
-          resetCounter={resetCounter}
-          onPrefillDropCheck={(args) => {
-            setDropCheckPrefill((prev) => ({
-              seq: (prev?.seq ?? 0) + 1,
-              filePath: args.filePath,
-              sourceUrl: args.sourceUrl,
-              expectedSha256: args.expectedSha256,
-              companionPath: args.companionPath,
-              companionSourceUrl: args.companionSourceUrl,
-              companionExpectedSha256: args.companionExpectedSha256,
-            }));
-            setActiveTab('drop-check');
-          }}
-        />
-      </div>
-
-      <div
-        id="panel-drop-check"
-        role="tabpanel"
-        aria-labelledby="tab-drop-check"
-        className="workspace-panel"
-        hidden={activeTab !== 'drop-check'}
-      >
-        <DropCheckScreen
-          locale={locale}
-          scanResult={scanResult}
-          resetCounter={resetCounter}
-          bundleJson={bundleJsonInput}
-          prefill={dropCheckPrefill}
-          onInspectionComplete={(report, filePath) =>
-            setLatestInspection(report ? { report, filePath } : null)
-          }
-          onOpenStep5={() => setActiveTab('step5')}
         />
       </div>
 
@@ -429,16 +493,63 @@ export default function App() {
           onBundleJsonChange={setBundleJsonInput}
           onVerifyingKeyChange={setVerifyingKeyInput}
           onOracleViewChange={setOracleView}
-          onOpenStep5={() => setActiveTab('step5')}
+          onOpenStep5={() => setActiveTab('advanced')}
         />
       </div>
 
       <div
-        id="panel-diagnostics"
+        id="panel-files"
         role="tabpanel"
-        aria-labelledby="tab-diagnostics"
+        aria-labelledby="tab-files"
         className="workspace-panel"
-        hidden={activeTab !== 'diagnostics'}
+        hidden={activeTab !== 'files'}
+      >
+        <DropCheckScreen
+          locale={locale}
+          scanResult={scanResult}
+          resetCounter={resetCounter}
+          bundleJson={bundleJsonInput}
+          prefill={dropCheckPrefill}
+          onInspectionComplete={(report, filePath) =>
+            setLatestInspection(report ? { report, filePath } : null)
+          }
+          onOpenStep5={() => setActiveTab('advanced')}
+        />
+      </div>
+
+      <div
+        id="panel-roms"
+        role="tabpanel"
+        aria-labelledby="tab-roms"
+        className="workspace-panel"
+        hidden={activeTab !== 'roms'}
+      >
+        <SourcesScreen
+          locale={locale}
+          runtimeInfo={runtimeInfo}
+          scanResult={scanResult}
+          resetCounter={resetCounter}
+          onPrefillDropCheck={(args) => {
+            setDropCheckPrefill((prev) => ({
+              seq: (prev?.seq ?? 0) + 1,
+              filePath: args.filePath,
+              sourceUrl: args.sourceUrl,
+              expectedSha256: args.expectedSha256,
+              companionPath: args.companionPath,
+              companionSourceUrl: args.companionSourceUrl,
+              companionExpectedSha256: args.companionExpectedSha256,
+            }));
+            setActiveTab('files');
+          }}
+        />
+      </div>
+
+      <div
+        id="panel-help"
+        role="tabpanel"
+        aria-labelledby="tab-help"
+        className="workspace-panel"
+        hidden={activeTab !== 'help'}
       >
         <DiagnosticsIncidentScreen
           locale={locale}
@@ -450,12 +561,18 @@ export default function App() {
       </div>
 
       <div
-        id="panel-step5"
+        id="panel-advanced"
         role="tabpanel"
-        aria-labelledby="tab-step5"
+        aria-labelledby="tab-advanced"
         className="workspace-panel"
-        hidden={activeTab !== 'step5'}
+        hidden={activeTab !== 'advanced'}
       >
+        {!runtimeInfo.real_flash_enabled && (
+          <Banner tone="neutral" title={t(locale, 'advancedFlashHeading')}>
+            {t(locale, 'advancedFlashUnavailableNotice')}
+          </Banner>
+        )}
+
         <Step5FlashScreen
           locale={locale}
           runtimeInfo={runtimeInfo}
@@ -465,30 +582,96 @@ export default function App() {
           latestInspection={latestInspection}
           resetCounter={resetCounter}
         />
+
+        {developerMode && (
+          <section className="workspace-panel" aria-label={t(locale, 'advancedSimHeading')}>
+            <DeveloperSimScreen
+              locale={locale}
+              runtimeInfo={runtimeInfo}
+              runtimeMode={runtimeMode}
+              onSwitchRuntimeMode={switchRuntimeMode}
+              onApplySimOracleOutcome={(_scenario, view, bundleJson, keyHex) => {
+                setOracleView(view);
+                if (bundleJson !== undefined) setBundleJsonInput(bundleJson);
+                if (keyHex !== undefined) setVerifyingKeyInput(keyHex);
+              }}
+              onOpenVerdictTab={() => setActiveTab('verdict')}
+            />
+          </section>
+        )}
       </div>
 
-      {developerMode && (
-        <div
-          id="panel-simulator"
-          role="tabpanel"
-          aria-labelledby="tab-simulator"
-          className="workspace-panel"
-          hidden={activeTab !== 'simulator'}
-        >
-          <DeveloperSimScreen
-            locale={locale}
-            runtimeInfo={runtimeInfo}
-            runtimeMode={runtimeMode}
-            onSwitchRuntimeMode={switchRuntimeMode}
-            onApplySimOracleOutcome={(_scenario, view, bundleJson, keyHex) => {
-              setOracleView(view);
-              if (bundleJson !== undefined) setBundleJsonInput(bundleJson);
-              if (keyHex !== undefined) setVerifyingKeyInput(keyHex);
-            }}
-            onOpenVerdictTab={() => setActiveTab('verdict')}
-          />
-        </div>
-      )}
+      <Dialog
+        isOpen={toolsDialogOpen}
+        onClose={() => setToolsDialogOpen(false)}
+        title={t(locale, 'toolsDialogTitle')}
+        titleId="tools-dialog-title"
+        closeLabel={t(locale, 'closeButtonLabel')}
+      >
+        <PlatformToolsBanner
+          locale={locale}
+          status={toolsStatus}
+          onStatusChange={setToolsStatus}
+          embeddedInDialog
+        />
+      </Dialog>
+
+      <Dialog
+        isOpen={aboutDialogOpen}
+        onClose={() => setAboutDialogOpen(false)}
+        title={t(locale, 'aboutDialogTitle')}
+        titleId="about-dialog-title"
+        closeLabel={t(locale, 'closeButtonLabel')}
+      >
+        <p className="panel-hint" style={{ margin: 0 }}>
+          {formatI18n(locale, 'appSubtitle', { version: runtimeInfo.app_version })}
+        </p>
+
+        <dl className="scan-grid about-meta-grid" style={{ marginTop: 0 }}>
+          <div className="scan-field">
+            <dt>{t(locale, 'aboutVersionLabel')}</dt>
+            <dd>
+              <code>{formatI18n(locale, 'topbarPreAlphaBadge', { version: runtimeInfo.app_version })}</code>
+            </dd>
+          </div>
+          <div className="scan-field">
+            <dt>{t(locale, 'aboutBuildModeLabel')}</dt>
+            <dd>
+              {runtimeInfo.real_flash_enabled
+                ? t(locale, 'topbarFlashTestBadge')
+                : t(locale, 'topbarFlashDisabledBadge')}
+            </dd>
+          </div>
+          <div className="scan-field">
+            <dt>{t(locale, 'aboutKeyStatusLabel')}</dt>
+            <dd>
+              {runtimeInfo.release_keys_provisioned
+                ? t(locale, 'platformToolsKeysPinned')
+                : t(locale, 'platformToolsKeysUnprovisioned')}
+            </dd>
+          </div>
+          <div className="scan-field">
+            <dt>{t(locale, 'aboutSimulatorStatusLabel')}</dt>
+            <dd>
+              {runtimeInfo.dev_sim_enabled
+                ? t(locale, 'platformToolsSimulatorEnabled')
+                : t(locale, 'platformToolsSimulatorDisabled')}
+            </dd>
+          </div>
+        </dl>
+
+        {!runtimeInfo.real_flash_enabled && (
+          <Banner tone="verdigris">{t(locale, 'advancedFlashUnavailableNotice')}</Banner>
+        )}
+
+        {!runtimeInfo.release_keys_provisioned && (
+          <Disclosure summary={t(locale, 'platformToolsUnprovisionedSummary')}>
+            <p className="panel-hint" style={{ margin: 0 }}>
+              {t(locale, 'platformToolsUnprovisionedDetail')}
+            </p>
+          </Disclosure>
+        )}
+      </Dialog>
     </main>
   );
 }
