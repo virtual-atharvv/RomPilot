@@ -125,6 +125,16 @@ function enableMockTauriRuntime(
   });
 }
 
+function getDeveloperModeCheckbox(labelPattern: RegExp = /Developer mode/i): HTMLInputElement {
+  const existing = screen.queryByRole('checkbox', { name: labelPattern });
+  if (existing) {
+    return existing as HTMLInputElement;
+  }
+  const settingsBtn = screen.getByRole('button', { name: /Settings|सेटिंग्स|Ajustes/i });
+  fireEvent.click(settingsBtn);
+  return screen.getByRole('checkbox', { name: labelPattern }) as HTMLInputElement;
+}
+
 describe('App (Step 1 Stabilize UI)', () => {
   beforeEach(() => {
     mockInvoke.mockReset();
@@ -150,8 +160,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: 'RomPilot' })).toBeInTheDocument();
-    expect(screen.getByText('v0.0.1 Preview')).toBeInTheDocument();
-    expect(screen.getAllByText('Writes Disabled (Nightly Safe)').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Preview, read-only')).toBeInTheDocument();
     expect(
       screen.getByText(/Read-only USB cable & Wi-Fi discovery work today; flashing does not/i),
     ).toBeInTheDocument();
@@ -160,10 +169,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Discover Devices' })).not.toBeInTheDocument();
     expect(
-      screen.getByText(/Android app data, system settings, accounts, and keystore secrets are NOT backed up/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('tab', { name: /Simulator \(Dev\)/i }),
+      screen.queryByRole('tab', { name: /Simulator/i }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: /Developer Mode — Simulator Only/i }),
@@ -171,6 +177,13 @@ describe('App (Step 1 Stabilize UI)', () => {
     expect(
       screen.queryByRole('button', { name: 'Run Simulator Scout Scan' }),
     ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
+    expect(
+      screen.getByText(/Android app data, system settings, accounts, and keystore secrets are NOT backed up/i),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
+    expect(screen.getByText('Installing is not available in this preview.')).toBeInTheDocument();
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 
@@ -194,7 +207,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     render(<App />);
 
     const installBtn = await screen.findByRole('button', {
-      name: /Download & Verify Google Platform-Tools/i,
+      name: /Install Android tools/i,
     });
     expect(installBtn).toBeDisabled();
     expect(
@@ -215,7 +228,10 @@ describe('App (Step 1 Stabilize UI)', () => {
       });
     });
 
-    expect(await screen.findByText('Platform-Tools (37.0.3): Installed & Verified')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tools ready' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tools ready' }));
+    expect(await screen.findByText('Android tools (37.0.3): ready')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Paths & hash/i }));
     expect(screen.getByText(installedStatus.adb_path!)).toBeInTheDocument();
     expect(screen.getByText(installedStatus.fastboot_path!)).toBeInTheDocument();
   });
@@ -504,7 +520,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Scan Selected Device' }));
     await screen.findByText('Commands Executed: 5');
 
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
     fireEvent.change(screen.getByLabelText('Signed Registry Bundle JSON'), {
       target: { value: '{"schema_version":"rompilot.registry.v1"}' },
     });
@@ -594,7 +610,7 @@ describe('App (Step 1 Stabilize UI)', () => {
       screen.getByRole('heading', { name: /रीड-ऑनली क्षमताएँ और स्पष्ट सीमाएँ/i }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /5\. सहायता व लॉग/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'सहायता' }));
     fireEvent.click(screen.getByRole('button', { name: 'ऑप्ट-इन डायग्नोस्टिक्स बंडल देखें' }));
     expect(
       await screen.findByText(/ऑप्ट-इन सहमति डिफ़ॉल्ट रूप से बंद है/i),
@@ -631,16 +647,13 @@ describe('App (Step 1 Stabilize UI)', () => {
   it('exposes Simulator harnesses ONLY when Developer Mode toggle is explicitly turned ON and hides/resets on OFF', async () => {
     render(<App />);
 
-    const devToggle = screen.getByRole('checkbox', {
-      name: /Developer Mode \(Simulator Only/i,
-    });
+    const devToggle = getDeveloperModeCheckbox();
     expect(devToggle).not.toBeChecked();
     expect(screen.queryByRole('heading', { name: /Developer Mode — Simulator Only/i })).not.toBeInTheDocument();
 
     fireEvent.click(devToggle);
     expect(devToggle).toBeChecked();
-    const simTab = screen.getByRole('tab', { name: /Simulator \(Dev\)/i });
-    fireEvent.click(simTab);
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
     expect(
       await screen.findByRole('heading', { name: /Developer Mode — Simulator Only/i }),
     ).toBeInTheDocument();
@@ -648,21 +661,17 @@ describe('App (Step 1 Stabilize UI)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run Oracle Scenario' }));
     expect(await screen.findByText('Simulated Verdict: Supported')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open in Trust & Verify' }));
-    expect(screen.getByRole('tab', { name: /4\. Trust & Verify/i })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: 'Verdict' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
     expect(screen.getByText('Verdict: Supported')).toBeInTheDocument();
-    fireEvent.click(simTab);
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Run Full Fault Matrix' }));
     expect(await screen.findByText('Matrix: 20/20 passed')).toBeInTheDocument();
 
-    fireEvent.click(devToggle);
-    expect(devToggle).not.toBeChecked();
-    expect(
-      screen.queryByRole('tab', { name: /Simulator \(Dev\)/i }),
-    ).not.toBeInTheDocument();
+    fireEvent.click(getDeveloperModeCheckbox());
     expect(
       screen.queryByRole('heading', { name: /Developer Mode — Simulator Only/i }),
     ).not.toBeInTheDocument();
@@ -908,16 +917,16 @@ describe('App (Step 1 Stabilize UI)', () => {
     render(<App />);
 
     // Wait for USB device discovery first on Connect & Scan, verify Drop & Check starts disabled until scanned.
-    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     const inspectBtn = screen.getByRole('button', { name: 'Stage & Inspect Local File (Read-Only)' });
     expect(inspectBtn).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('tab', { name: /1\. Connect & Scan/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Phone' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Scan Selected Device' })).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Scan Selected Device' }));
-    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     await waitFor(() => expect(inspectBtn).toBeEnabled());
 
     fireEvent.change(screen.getByLabelText('Local ROM / .img / Add-on File Path'), {
@@ -1053,7 +1062,7 @@ describe('App (Step 1 Stabilize UI)', () => {
 
     render(<App />);
 
-    fireEvent.click(screen.getByRole('tab', { name: /2\. ROM Sources/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'ROMs' }));
     fireEvent.change(screen.getByLabelText('Source Lookup Codename'), {
       target: { value: 'bluejay' },
     });
@@ -1068,7 +1077,7 @@ describe('App (Step 1 Stabilize UI)', () => {
 
     // Clicking "Use Hash in Drop & Check" populates Step 3 & switches automatically to Drop & Check tab.
     fireEvent.click(screen.getByRole('button', { name: /Use Hash in Drop & Check/i }));
-    expect(screen.getByRole('tab', { name: /3\. Drop & Check/i })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -1080,7 +1089,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     ).toBe(sampleSha);
 
     // Returning to ROM Sources preserves state; Telegram Path B signed manifest shows maintainer badge.
-    fireEvent.click(screen.getByRole('tab', { name: /2\. ROM Sources/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'ROMs' }));
     fireEvent.change(
       screen.getByLabelText(/Signed Maintainer Manifest JSON/i),
       { target: { value: '{"schema_version":"rompilot.publisher.v1"}' } },
@@ -1129,7 +1138,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     });
 
     render(<App />);
-    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     fireEvent.click(screen.getByRole('button', { name: /Offline Target \(No Phone Attached\)/i }));
     const inspectBtn = screen.getByRole('button', { name: 'Stage & Inspect Local File (Read-Only)' });
     expect(inspectBtn).toBeDisabled();
@@ -1241,16 +1250,16 @@ describe('App (Step 1 Stabilize UI)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Import Scout Report' }));
 
     expect(await screen.findByText(/Imported On-Device Report \(rompilot\.scout\.v1\)/i)).toBeInTheDocument();
-    expect(screen.getByText('POCO F1 (beryllium)')).toBeInTheDocument();
+    expect(screen.getByText('POCO F1, ready')).toBeInTheDocument();
     expect(screen.getByText('Hardware Verified: No')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /2\. ROM Sources/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'ROMs' }));
     fireEvent.click(screen.getByRole('button', { name: 'Search Official ROM Sources' }));
 
     expect(await screen.findByText(/Companion Recovery \/ Boot Images \(1\)/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Use Aux Hash (recovery.img)' }));
 
-    expect(screen.getByRole('tab', { name: /3\. Drop & Check/i })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -1269,8 +1278,8 @@ describe('App (Step 1 Stabilize UI)', () => {
 
     const { unmount } = render(<App />);
 
-    expect((await screen.findAllByText(/Writes Disabled \(Nightly Safe\)/i)).length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getByRole('tab', { name: /6\. Device Flash/i }));
+    expect(await screen.findByText('Preview, read-only')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
 
     expect(
       screen.getByRole('button', { name: /Run 8-Check Dry-Run Preflight \(Zero Writes\)/i }),
@@ -1389,8 +1398,8 @@ describe('App (Step 1 Stabilize UI)', () => {
     });
 
     render(<App />);
-    expect((await screen.findAllByText(/Test Build \(test-flash Active\)/i)).length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getByRole('tab', { name: /6\. Device Flash/i }));
+    expect((await screen.findAllByText('Test build active')).length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
 
     fireEvent.click(screen.getByRole('button', { name: /Probe Attached USB Fastboot State/i }));
     expect(await screen.findByText(/bluejay · Unlocked: Yes · ARB: 1/i)).toBeInTheDocument();
@@ -1556,21 +1565,21 @@ describe('App (Step 1 Stabilize UI)', () => {
     render(<App />);
 
     // 1. Check Diagnostics screen local metrics & reset cleanly.
-    fireEvent.click(screen.getByRole('tab', { name: /5\. Support & Logs/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Help' }));
     expect(await screen.findByText(/L3: 1 · L2: 2 · L1: 0 · L0: 1/i)).toBeInTheDocument();
     expect(screen.getByText(/Wrong device codename/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Reset Local Counters/i }));
     expect((await screen.findAllByText(/Local offline counters cleared\./i)).length).toBeGreaterThanOrEqual(1);
 
     // 2. Import scanned phone JSON in Connect screen, verify Public Device Page in Verdict screen.
-    fireEvent.click(screen.getByRole('tab', { name: /1\. Connect & Scan/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Phone' }));
     fireEvent.change(screen.getByLabelText(/Android Scout Report JSON/i), {
       target: { value: '{"schema_version":"rompilot.scout.v1"}' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Import Scout Report' }));
     expect(await screen.findByText(/Imported On-Device Report \(rompilot\.scout\.v1\)/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
     fireEvent.click(
       screen.getAllByRole('button', { name: /Generate Public Device Page/i })[0],
     );
@@ -1578,7 +1587,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     expect(screen.getByRole('button', { name: /Download Device Page/i })).toBeInTheDocument();
 
     // 3. Check Drop & Check blocks Step 5 CTA on L0Refused and allows it on L2SourceMatched.
-    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     fireEvent.change(screen.getByLabelText(/Local ROM \/ \.img \/ Add-on File Path/i), {
       target: { value: '/tmp/wrong.zip' },
     });
@@ -1594,8 +1603,8 @@ describe('App (Step 1 Stabilize UI)', () => {
     expect(enabledCta).not.toBeDisabled();
     fireEvent.click(enabledCta);
 
-    // 4. Verify navigation into Step 5 & Second-Person Stock Recovery Field Guide.
-    expect(screen.getByRole('tab', { name: /6\. Device Flash/i })).toHaveAttribute(
+    // 4. Verify navigation into Advanced & Second-Person Stock Recovery Field Guide.
+    expect(screen.getByRole('tab', { name: 'Advanced' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -1740,10 +1749,10 @@ describe('App (Step 1 Stabilize UI)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Scrub & Import getprop Dump/i }));
     expect((await screen.findAllByText(/SM-T225 \(gta7lite\)/i)).length).toBeGreaterThanOrEqual(1);
     expect(getpropPayloads).toHaveLength(1);
-    expect(screen.getByRole('tab', { name: /1\. Connect & Scan/i }).querySelector('.tab-dot-ready')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: 'Phone' }).querySelector('.tab-dot-ready')).not.toBeNull();
 
     // 2. Navigate to Drop & Check and verify mismatched companion blocks Step 5 CTA even if primary ROM is L2.
-    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     fireEvent.change(screen.getByLabelText(/Local ROM \/ \.img \/ Add-on File Path/i), {
       target: { value: '/tmp/lineage-gta7lite.zip' },
     });
@@ -1774,7 +1783,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open Step 5 Flash Preflight/i })).not.toBeDisabled();
     expect(
-      screen.getByRole('tab', { name: /3\. Drop & Check/i }).querySelector('.tab-dot-ready'),
+      screen.getByRole('tab', { name: 'Files' }).querySelector('.tab-dot-ready'),
     ).not.toBeNull();
     expect(inspectPayloads.some((p) => p.pairedRom?.android_version === '15' && p.pairedRom?.arch === 'arm64-v8a')).toBe(
       true,
@@ -1863,42 +1872,45 @@ describe('App (Step 1 Stabilize UI)', () => {
 
     render(<App />);
 
-    // 1. PlatformToolsBanner defaults binary paths collapsed when pre-installed, and expands cleanly on toggle.
-    expect(await screen.findByText('Platform-Tools (37.0.3): Installed & Verified')).toBeInTheDocument();
+    // 1. Installed Platform-Tools open from the TopBar Tools chip with Paths & hash collapsed by default.
+    const toolsChip = await screen.findByRole('button', { name: 'Tools ready' });
+    fireEvent.click(toolsChip);
+    expect(await screen.findByText('Android tools (37.0.3): ready')).toBeInTheDocument();
     expect(screen.queryByText('/usr/bin/adb')).not.toBeInTheDocument();
-    const togglePathsBtn = screen.getByRole('button', { name: /Show Paths & SHA-256/i });
+    const togglePathsBtn = screen.getByRole('button', { name: /Paths & hash/i });
     expect(togglePathsBtn).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(togglePathsBtn);
     expect(screen.getByText('/usr/bin/adb')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Hide Paths/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Hide paths/i }));
     expect(screen.queryByText('/usr/bin/adb')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     // 2. WAI-ARIA keyboard navigation across workspace tabs (ArrowRight, End, Home).
     const tabList = screen.getByRole('tablist', { name: 'RomPilot Workspace Navigation' });
-    const connectTab = screen.getByRole('tab', { name: /1\. Connect & Scan/i });
-    connectTab.focus();
+    const phoneTab = screen.getByRole('tab', { name: 'Phone' });
+    phoneTab.focus();
     fireEvent.keyDown(tabList, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: /2\. ROM Sources/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Verdict' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tabList, { key: 'End' });
-    expect(screen.getByRole('tab', { name: /6\. Device Flash/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Advanced' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tabList, { key: 'Home' });
-    expect(connectTab).toHaveAttribute('aria-selected', 'true');
+    expect(phoneTab).toHaveAttribute('aria-selected', 'true');
 
-    // 3. SourcesScreen Telegram Path A CTA + auxiliary Companion Hash handoff into Step 3.
-    fireEvent.click(screen.getByRole('tab', { name: /2\. ROM Sources/i }));
+    // 3. SourcesScreen Telegram Path A CTA + auxiliary Companion Hash handoff into Files.
+    fireEvent.click(screen.getByRole('tab', { name: 'ROMs' }));
     expect(screen.getByText(/Path A: Drop Local Telegram File/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Drop Local Telegram File in Step 3/i }));
-    expect(screen.getByRole('tab', { name: /3\. Drop & Check/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
 
-    fireEvent.click(screen.getByRole('tab', { name: /2\. ROM Sources/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'ROMs' }));
     fireEvent.change(screen.getByLabelText(/Source Lookup Codename/i), { target: { value: 'gta7lite' } });
     fireEvent.click(screen.getByRole('button', { name: /Search Official ROM Sources/i }));
     const companionHashBtn = await screen.findByRole('button', { name: /Set as Companion Hash \(recovery\.img\)/i });
     fireEvent.click(companionHashBtn);
-    expect(screen.getByRole('tab', { name: /3\. Drop & Check/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByLabelText(/Companion Official SHA-256/i)).toHaveValue('a'.repeat(64));
 
-    // 4. Inspecting an L1 ROM auto-selects Expert Lane in Step 5 and displays plain full-access privacy warning.
+    // 4. Inspecting an L1 ROM auto-selects Expert Lane in Advanced and displays plain full-access privacy warning.
     fireEvent.click(screen.getByRole('button', { name: /Offline Target \(No Phone Attached\)/i }));
     fireEvent.change(screen.getByLabelText(/Target Codename \(required for offline check\)/i), {
       target: { value: 'gta7lite' },
@@ -1911,7 +1923,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     expect(step5Cta).not.toBeDisabled();
     fireEvent.click(step5Cta);
 
-    expect(screen.getByRole('tab', { name: /6\. Device Flash/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Advanced' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: /Expert Lane \(L1 Fits Only\)/i })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -2005,17 +2017,17 @@ describe('App (Step 1 Stabilize UI)', () => {
 
     render(<App />);
 
-    // Platform tools installed + USB phone discovered => 2 of 4 completed
-    expect(await screen.findByText('Step 2 of 4 completed')).toBeInTheDocument();
+    // Platform tools installed + USB phone discovered => Step 3 (Scan your phone) is active next
+    expect(await screen.findByText('Step 3 of 4')).toBeInTheDocument();
 
-    // Scan selected device completes Step 3 => 3 of 4 completed
+    // Scan selected device advances sequentially to Step 4 (Check your verdict)
     await screen.findByRole('button', { name: 'Selected' });
     fireEvent.click(screen.getByRole('button', { name: 'Scan Selected Device' }));
-    expect(await screen.findByText('Step 3 of 4 completed')).toBeInTheDocument();
+    expect(await screen.findByText('Step 4 of 4')).toBeInTheDocument();
 
-    // "Jump to Next Step" navigates cleanly to Step 4 (Verdict)
-    fireEvent.click(screen.getByRole('button', { name: /Jump to Next Step/i }));
-    expect(screen.getByRole('tab', { name: /4\. Trust & Verify/i })).toHaveAttribute(
+    // "Open Verdict" navigates cleanly to Verdict tab
+    fireEvent.click(screen.getByRole('button', { name: /Open Verdict/i }));
+    expect(screen.getByRole('tab', { name: 'Verdict' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -2024,23 +2036,24 @@ describe('App (Step 1 Stabilize UI)', () => {
       target: { value: '{"schema_version":"rompilot.registry.v1"}' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Evaluate Scanned Device' }));
-    expect(await screen.findByText('Step 4 of 4 completed')).toBeInTheDocument();
-    expect(screen.getByText(/All 4 first-run readiness checks passed/i)).toBeInTheDocument();
+    expect(await screen.findByText('Setup complete')).toBeInTheDocument();
+    expect(screen.getByText(/Phone scanned and verdict ready/i)).toBeInTheDocument();
 
-    // Collapse & restore guided strip without hiding workspace tabs
-    fireEvent.click(screen.getByRole('button', { name: /Hide Guided Strip/i }));
-    expect(screen.queryByRole('heading', { name: /First-Run Guided Check/i })).not.toBeInTheDocument();
-    const showBtn = screen.getByRole('button', { name: /Show Guided Setup \(4\/4\)/i });
+    // Collapse & restore guided strip inside Phone without hiding workspace tabs
+    fireEvent.click(screen.getByRole('tab', { name: 'Phone' }));
+    expect(screen.getByText('Setup complete')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Hide guide/i }));
+    expect(screen.queryByText('Setup complete')).not.toBeInTheDocument();
+    const showBtn = screen.getByRole('button', { name: /Show guide \(4\/4\)/i });
     fireEvent.click(showBtn);
-    expect(screen.getByRole('heading', { name: /First-Run Guided Check/i })).toBeInTheDocument();
+    expect(screen.getByText('Setup complete')).toBeInTheDocument();
 
-    // Verify Xiaomi unlock methods on Step 5 and 4-Family Fleet button in Developer Mode
-    fireEvent.click(screen.getByRole('tab', { name: /6\. Device Flash/i }));
+    // Verify Xiaomi unlock methods on Advanced and 4-Family Fleet button in Developer Mode
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
     expect(screen.getByRole('option', { name: /Legacy \/ Global OEM/i })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Xiaomi Community Approval/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /Developer Mode \(Simulator Only/i }));
-    fireEvent.click(screen.getByRole('tab', { name: /Simulator \(Dev\)/i }));
+    fireEvent.click(getDeveloperModeCheckbox());
     expect(screen.getByRole('option', { name: 'Xiaomi (Global)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Run Full 4-Family Fleet Suite/i })).toBeInTheDocument();
   });
@@ -2147,7 +2160,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     render(<App />);
 
     // 1. Phase F: Report a problem prefill + Xiaomi family + journal checkpoints + Markdown bundle
-    fireEvent.click(screen.getByRole('tab', { name: /5\. Support & Logs/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Help' }));
     fireEvent.click(
       screen.getByRole('button', { name: /Report a problem \(Flash Failure Bundle\)/i }),
     );
@@ -2175,7 +2188,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     ).toBeInTheDocument();
 
     // 2. Phase G: Guarded Auto-Updater URL fetch -> download consent -> stage -> launch consent -> handoff
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
     fireEvent.change(screen.getByLabelText(/Allowlisted HTTPS Update Manifest URL/i), {
       target: {
         value: 'https://github.com/virtual-atharvv/RomPilot/releases/download/v1.2.0/manifest.json',
@@ -2247,7 +2260,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     });
 
     render(<App />);
-    fireEvent.click(screen.getByRole('tab', { name: /3\. Drop & Check/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     fireEvent.click(screen.getByRole('button', { name: /Offline Target \(No Phone Attached\)/i }));
     fireEvent.change(screen.getByLabelText(/Target Codename/i), { target: { value: 'bluejay' } });
     fireEvent.change(screen.getByLabelText(/Local ROM \/ \.img \/ Add-on File Path/i), {
@@ -2265,7 +2278,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     ).toBeGreaterThanOrEqual(1);
     const step5Cta = screen.getByRole('button', { name: /Open Step 5 Flash Preflight/i });
     expect(step5Cta).toBeDisabled();
-    expect(screen.getByRole('tab', { name: /6\. Device Flash/i }).querySelector('.tab-dot-ready')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Advanced' }).querySelector('.tab-dot-ready')).toBeNull();
   });
 
   it('displays R4 Tier A/B clarity, matched ROM digests, family/unlock metadata, and verdict evidence in VerdictScreen', async () => {
@@ -2370,7 +2383,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Scan Selected Device' }));
     await screen.findByText('Commands Executed: 8');
 
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
     fireEvent.change(screen.getByLabelText('Signed Registry Bundle JSON'), {
       target: { value: '{"schema_version":"rompilot.registry.v1"}' },
     });
@@ -2408,12 +2421,15 @@ describe('App (Step 1 Stabilize UI)', () => {
     });
 
     render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'About & technical status' }));
     expect(await screen.findByText('v0.2.0 Preview')).toBeInTheDocument();
     expect(screen.getByText(/v0\.2\.0 Preview — Read-Only Phone Scout/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     // Verify Spanish recovery guide includes complete Spanish summary alongside EN/HI
     fireEvent.click(screen.getByRole('button', { name: 'Español' }));
-    fireEvent.click(screen.getByRole('tab', { name: /6\. Flasheo del dispositivo/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Avanzado' }));
     expect(screen.getByText(/Resumen en español:/i)).toBeInTheDocument();
 
     // Verify Xiaomi 4-family offline public beta preview totals
@@ -2615,7 +2631,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Scan Selected Device' }));
     await screen.findByText('Commands Executed: 8');
 
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
     const verdictPanel = document.getElementById('panel-verdict')!;
 
     fireEvent.change(within(verdictPanel).getByLabelText('Signed Registry Bundle JSON'), {
@@ -2755,7 +2771,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     // Part A: real_flash_enabled === false (default/Nightly build)
     installHandlers();
     const { unmount } = render(<App />);
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
     const verdictPanel = document.getElementById('panel-verdict')!;
 
     expect(within(verdictPanel).getByText(backupNotice)).toBeInTheDocument();
@@ -2809,7 +2825,7 @@ describe('App (Step 1 Stabilize UI)', () => {
     realFlash = true;
     installHandlers();
     render(<App />);
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
     const flashPanel = document.getElementById('panel-verdict')!;
 
     await waitFor(() => {
@@ -2843,14 +2859,14 @@ describe('App (Step 1 Stabilize UI)', () => {
 
   it('supports deterministic browser-preview fallback for v0.4 plan rehearsal and Vault media backup/verify without Tauri runtime', async () => {
     render(<App />);
-    fireEvent.click(screen.getByLabelText(/Developer Mode/i));
-    fireEvent.click(screen.getByRole('tab', { name: /Simulator \(Dev\)/i }));
+    fireEvent.click(getDeveloperModeCheckbox());
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
     fireEvent.click(screen.getByRole('button', { name: 'Simulator (crates/sim)' }));
-    fireEvent.click(screen.getByRole('tab', { name: /1\. Connect & Scan/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Phone' }));
     fireEvent.click(screen.getByRole('button', { name: 'Run Simulator Scout Scan' }));
     await screen.findAllByText(/RomPilot Sim Phone.*sim-device/i);
 
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Trust & Verify/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Verdict' }));
     const verdictPanel = document.getElementById('panel-verdict')!;
 
     fireEvent.change(within(verdictPanel).getByLabelText('Stock Restore SHA-256 (64-char hex, S4)'), {
@@ -2883,5 +2899,61 @@ describe('App (Step 1 Stabilize UI)', () => {
     expect(
       await within(verdictPanel).findByText(/Browser Preview: sample Vault manifest/i),
     ).toBeInTheDocument();
+  });
+
+  it('enforces U1 6-tab outcome IA, theme persistence, Escape dismissal, and sequential wizard ordering', () => {
+    window.localStorage.removeItem('rompilot.theme');
+    render(<App />);
+
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent?.trim());
+    expect(tabs).toEqual(['Phone', 'Verdict', 'Files', 'ROMs', 'Help', 'Advanced']);
+
+    const topbarText = document.querySelector('header.app-topbar')?.textContent ?? '';
+    for (const forbidden of ['ADR', 'S12', 'R2', 'mDNS', 'TlsPairing', 'Ed25519', 'fail-closed']) {
+      expect(topbarText).not.toContain(forbidden);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Light' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('rompilot.theme')).toBe('light');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
+    expect(document.documentElement.dataset.theme).toBe('system');
+
+    fireEvent.click(screen.getByRole('button', { name: 'About & technical status' }));
+    expect(screen.getByRole('dialog', { name: /About RomPilot/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /About RomPilot/i })).not.toBeInTheDocument();
+  });
+
+  it('never marks Step 2 done in sequential FirstRunWizard while Android tools remain uninstalled', async () => {
+    enableMockTauriRuntime({
+      get_platform_tools_status: () => unprovisionedToolsStatus(),
+      discover_scout_devices: () => ({
+        devices: [
+          {
+            target: 'USB1',
+            display_target: '[REDACTED]',
+            state: 'Device',
+            product: 'bluejay',
+            model: 'Pixel 6a',
+            device: 'bluejay',
+            transport_mode: 'UsbAdb',
+            is_wireless: false,
+          },
+        ],
+        mdns_services: [],
+        m_dns_error_or_note: null,
+      }),
+    });
+
+    render(<App />);
+    expect(await screen.findByText('Step 1 of 4')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Install Android tools' })).toBeInTheDocument();
+    expect(screen.queryByText('Step 2 of 4')).not.toBeInTheDocument();
   });
 });

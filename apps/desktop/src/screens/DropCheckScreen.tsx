@@ -419,7 +419,7 @@ export function DropCheckScreen({
             <UploadDropIcon size={22} />
           </span>
           <div>
-            <p className="panel-hint" style={{ margin: 0, color: '#e2e8f0', fontWeight: 500 }}>
+            <p className="panel-hint" style={{ margin: 0, color: 'var(--text-primary)', fontWeight: 500 }}>
               {t(locale, 'dropCheckZonePrompt')}
             </p>
             <div className="pills-row" style={{ marginTop: '0.4rem' }}>
@@ -721,7 +721,7 @@ export function DropCheckScreen({
                           ? t(locale, 'dropCheckSetIncoherent')
                           : t(locale, 'dropCheckSetCoherent')}
                     </p>
-                    <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem' }}>
+                    <p style={{ margin: '0.25rem 0 0', fontSize: 'var(--text-body)' }}>
                       {companionResult.report.headline}
                     </p>
                     <p className="panel-hint" style={{ margin: '0.25rem 0 0' }}>

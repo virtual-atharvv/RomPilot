@@ -951,7 +951,7 @@ export function ConnectScanScreen({
 
               {onNavigateTab && (
                 <div className="cta-strip">
-                  <span className="panel-hint" style={{ margin: 0, color: '#e2e8f0' }}>
+                  <span className="panel-hint" style={{ margin: 0, color: 'var(--text-primary)' }}>
                     {t(locale, 'connectNextCtaPrefix')}{' '}
                     <code>{scanResult.data.report.profile.codename}</code>{' '}
                     {t(locale, 'connectNextCtaSuffix')}
@@ -960,7 +960,7 @@ export function ConnectScanScreen({
                     <button
                       type="button"
                       className="secondary-button button-sm"
-                      onClick={() => onNavigateTab('sources')}
+                      onClick={() => onNavigateTab('roms')}
                     >
                       <SearchIcon size={13} />
                       <span>{t(locale, 'openSourcesCta')}</span>
@@ -968,7 +968,7 @@ export function ConnectScanScreen({
                     <button
                       type="button"
                       className="primary-button button-sm"
-                      onClick={() => onNavigateTab('drop-check')}
+                      onClick={() => onNavigateTab('files')}
                     >
                       <UploadDropIcon size={13} />
                       <span>{t(locale, 'openDropCheckCta')}</span>

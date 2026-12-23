@@ -21,6 +21,7 @@ interface WizardStepItem {
   targetTab: WorkspaceTab;
 }
 
+/** Sequential one-step-at-a-time onboarding bar rendered strictly inside Phone. */
 export function FirstRunWizard({
   locale,
   toolsInstalled,
@@ -32,43 +33,43 @@ export function FirstRunWizard({
   onNavigateTab,
 }: FirstRunWizardProps) {
   const step1Done = toolsInstalled;
-  const step2Done = phoneConnected || scanCompleted;
-  const step3Done = scanCompleted;
-  const step4Done = verdictCompleted;
+  const step2Done = step1Done && (phoneConnected || scanCompleted);
+  const step3Done = step2Done && scanCompleted;
+  const step4Done = step3Done && verdictCompleted;
 
   const steps: WizardStepItem[] = [
     {
       number: 1,
-      title: t(locale, 'wizardStep1Title'),
-      hint: t(locale, 'wizardStep1Hint'),
+      title: t(locale, 'wizardInlineStep1'),
+      hint: t(locale, 'wizardInlineStep1Hint'),
       done: step1Done,
-      targetTab: 'connect',
+      targetTab: 'phone',
     },
     {
       number: 2,
-      title: t(locale, 'wizardStep2Title'),
-      hint: t(locale, 'wizardStep2Hint'),
+      title: t(locale, 'wizardInlineStep2'),
+      hint: t(locale, 'wizardInlineStep2Hint'),
       done: step2Done,
-      targetTab: 'connect',
+      targetTab: 'phone',
     },
     {
       number: 3,
-      title: t(locale, 'wizardStep3Title'),
-      hint: t(locale, 'wizardStep3Hint'),
+      title: t(locale, 'wizardInlineStep3'),
+      hint: t(locale, 'wizardInlineStep3Hint'),
       done: step3Done,
-      targetTab: 'connect',
+      targetTab: 'phone',
     },
     {
       number: 4,
-      title: t(locale, 'wizardStep4Title'),
-      hint: t(locale, 'wizardStep4Hint'),
+      title: t(locale, 'wizardInlineStep4'),
+      hint: t(locale, 'wizardInlineStep4Hint'),
       done: step4Done,
       targetTab: 'verdict',
     },
   ];
 
-  const completedCount = steps.filter((s) => s.done).length;
-  const nextPendingStep = steps.find((s) => !s.done) ?? steps[steps.length - 1];
+  const completedCount = steps.filter((step) => step.done).length;
+  const nextPendingStep = steps.find((step) => !step.done) ?? null;
 
   if (isCollapsed) {
     return (
@@ -92,38 +93,39 @@ export function FirstRunWizard({
 
   return (
     <section className="card wizard-card" aria-labelledby="first-run-wizard-heading">
-      <div className="section-header-row">
-        <div>
-          <h2 id="first-run-wizard-heading" style={{ marginBottom: '0.2rem' }}>
-            <ShieldCheckIcon size={17} />
-            <span>{t(locale, 'wizardTitle')}</span>
-          </h2>
+      <div className="wizard-inline-row">
+        <div className="wizard-inline-summary">
+          <div className="actions-row" style={{ marginTop: 0 }}>
+            <span className={nextPendingStep ? 'status-chip status-chip-brass' : 'status-chip status-chip-verdigris'}>
+              {nextPendingStep ? <ShieldCheckIcon size={13} /> : <CheckCircleIcon size={13} />}
+              <span>
+                {nextPendingStep
+                  ? formatI18n(locale, 'wizardInlineStepCounter', {
+                      current: nextPendingStep.number,
+                      total: steps.length,
+                    })
+                  : t(locale, 'wizardInlineReadyTitle')}
+              </span>
+            </span>
+            <h2 id="first-run-wizard-heading" className="wizard-step-label" style={{ margin: 0 }}>
+              {nextPendingStep ? nextPendingStep.title : t(locale, 'wizardTitle')}
+            </h2>
+          </div>
           <p className="panel-hint" style={{ margin: 0 }}>
-            {t(locale, 'wizardSubtitle')}
+            {nextPendingStep ? nextPendingStep.hint : t(locale, 'wizardAllDoneNotice')}
           </p>
         </div>
 
         <div className="actions-row" style={{ marginTop: 0 }}>
-          <span
-            className={
-              completedCount === steps.length ? 'pill pill-safe' : 'pill pill-warn'
-            }
-          >
-            {completedCount === steps.length && <CheckCircleIcon size={12} />}
-            <span>
-              {formatI18n(locale, 'wizardProgressCount', {
-                done: completedCount,
-                total: steps.length,
-              })}
-            </span>
-          </span>
-          <button
-            type="button"
-            className="primary-button button-sm"
-            onClick={() => onNavigateTab(nextPendingStep.targetTab)}
-          >
-            {t(locale, 'wizardJumpNextButton')}
-          </button>
+          {nextPendingStep?.number === 4 && (
+            <button
+              type="button"
+              className="primary-button button-sm"
+              onClick={() => onNavigateTab('verdict')}
+            >
+              {t(locale, 'wizardJumpNextButton')}
+            </button>
+          )}
           <button
             type="button"
             className="secondary-button button-sm"
@@ -134,49 +136,17 @@ export function FirstRunWizard({
         </div>
       </div>
 
-      <ol className="wizard-grid">
+      <div className="wizard-progress-track" aria-hidden="true">
         {steps.map((step) => {
-          const isCurrentNext = !step.done && nextPendingStep.number === step.number;
-          return (
-            <li
-              key={step.number}
-              className={
-                step.done
-                  ? 'wizard-step wizard-step-done'
-                  : isCurrentNext
-                    ? 'wizard-step wizard-step-active'
-                    : 'wizard-step'
-              }
-            >
-              <div className="wizard-step-header">
-                <strong>{step.title}</strong>
-                <span className={step.done ? 'pill pill-safe' : 'pill'}>
-                  {step.done && <CheckCircleIcon size={12} />}
-                  <span>
-                    {step.done ? t(locale, 'wizardStatusDone') : t(locale, 'wizardStatusPending')}
-                  </span>
-                </span>
-              </div>
-              <p className="panel-hint" style={{ margin: '0.35rem 0 0.55rem' }}>
-                {step.hint}
-              </p>
-              <button
-                type="button"
-                className="secondary-button button-sm"
-                onClick={() => onNavigateTab(step.targetTab)}
-              >
-                {formatI18n(locale, 'wizardOpenStepButton', { step: step.number })}
-              </button>
-            </li>
-          );
+          const isCurrent = nextPendingStep?.number === step.number;
+          const segClass = step.done
+            ? 'wizard-progress-segment wizard-progress-segment-done'
+            : isCurrent
+              ? 'wizard-progress-segment wizard-progress-segment-active'
+              : 'wizard-progress-segment';
+          return <div key={step.number} className={segClass} />;
         })}
-      </ol>
-
-      {completedCount === steps.length && (
-        <p className="notice notice-live" style={{ marginTop: '0.7rem', marginBottom: 0 }}>
-          {t(locale, 'wizardAllDoneNotice')}
-        </p>
-      )}
+      </div>
     </section>
   );
 }
