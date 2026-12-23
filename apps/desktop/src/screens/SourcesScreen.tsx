@@ -286,7 +286,7 @@ export function SourcesScreen({
             <span>{t(locale, 'sourcesTelegramHeading')}</span>
           </h3>
           <div className="subblock" style={{ marginBottom: '0.75rem' }}>
-            <p style={{ margin: 0, fontWeight: 600, fontSize: '0.88rem' }}>
+            <p style={{ margin: 0, fontWeight: 600, fontSize: 'var(--text-body)' }}>
               {t(locale, 'sourcesTelegramPathAHeading')}
             </p>
             <p className="panel-hint" style={{ marginTop: '0.25rem', marginBottom: '0.5rem' }}>

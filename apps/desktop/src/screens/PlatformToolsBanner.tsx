@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { CheckCircleIcon, CopyIcon, ExternalLinkIcon, ShieldCheckIcon } from '../components/Icons';
+import { CheckCircleIcon, CopyIcon, ExternalLinkIcon, WrenchIcon } from '../components/Icons';
+import { Banner } from '../components/ui';
 import { formatI18n, t, type UiLocale } from '../i18n';
 import {
   copyTextToClipboard,
@@ -8,62 +9,69 @@ import {
   hasTauriRuntime,
   toErrorMessage,
 } from '../preview';
-import type { PlatformToolsStatus, RuntimeModeDto } from '../types';
+import type { PlatformToolsStatus } from '../types';
 
 export interface PlatformToolsBannerProps {
   locale: UiLocale;
-  runtimeInfo: RuntimeModeDto;
+  status?: PlatformToolsStatus;
   onStatusChange?: (status: PlatformToolsStatus) => void;
+  embeddedInDialog?: boolean;
 }
 
+/** Focused Android SDK Platform-Tools installer and verifier card. */
 export function PlatformToolsBanner({
   locale,
-  runtimeInfo,
+  status: controlledStatus,
   onStatusChange,
+  embeddedInDialog = false,
 }: PlatformToolsBannerProps) {
-  const [status, setStatus] = useState<PlatformToolsStatus>(defaultPreviewPlatformToolsStatus);
-  const [licenseAccepted, setLicenseAccepted] = useState(false);
+  const [internalStatus, setInternalStatus] = useState<PlatformToolsStatus>(
+    () => controlledStatus ?? defaultPreviewPlatformToolsStatus(),
+  );
+  const status = controlledStatus ?? internalStatus;
+
+  const [licenseAcceptedInput, setLicenseAcceptedInput] = useState(false);
+  const licenseAccepted = status.license_accepted || licenseAcceptedInput;
   const [isInstalling, setIsInstalling] = useState(false);
   const [showToolDetails, setShowToolDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!hasTauriRuntime()) {
+    if (controlledStatus || !hasTauriRuntime()) {
       return;
     }
     let active = true;
     void invoke<PlatformToolsStatus>('get_platform_tools_status')
       .then((nextStatus) => {
         if (active && nextStatus && typeof nextStatus.revision === 'string') {
-          setStatus(nextStatus);
+          setInternalStatus(nextStatus);
           onStatusChange?.(nextStatus);
-          if (nextStatus.license_accepted) {
-            setLicenseAccepted(true);
-          }
         }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [onStatusChange]);
+  }, [controlledStatus, onStatusChange]);
+
+  function applyStatus(nextStatus: PlatformToolsStatus) {
+    setInternalStatus(nextStatus);
+    onStatusChange?.(nextStatus);
+  }
 
   async function handleRefreshStatus() {
     setError(null);
     setCopyStatus(null);
     if (!hasTauriRuntime()) {
-      const next = defaultPreviewPlatformToolsStatus();
-      setStatus(next);
-      onStatusChange?.(next);
+      applyStatus(defaultPreviewPlatformToolsStatus());
       return;
     }
     try {
       const nextStatus = await invoke<PlatformToolsStatus>('get_platform_tools_status');
-      setStatus(nextStatus);
-      onStatusChange?.(nextStatus);
+      applyStatus(nextStatus);
       if (nextStatus.license_accepted) {
-        setLicenseAccepted(true);
+        setLicenseAcceptedInput(true);
       }
     } catch (err: unknown) {
       setError(`Platform-tools check failed: ${toErrorMessage(err)}`);
@@ -85,9 +93,8 @@ export function PlatformToolsBanner({
       const nextStatus = await invoke<PlatformToolsStatus>('install_platform_tools', {
         licenseAccepted: true,
       });
-      setStatus(nextStatus);
+      applyStatus(nextStatus);
       setShowToolDetails(true);
-      onStatusChange?.(nextStatus);
     } catch (err: unknown) {
       setError(`Platform-tools install failed: ${toErrorMessage(err)}`);
     } finally {
@@ -96,17 +103,18 @@ export function PlatformToolsBanner({
   }
 
   return (
-    <section className="card" aria-labelledby="platform-tools-heading">
-      <div className="section-header-row">
-        <h2 id="platform-tools-heading">
-          <ShieldCheckIcon size={17} />
-          <span>{t(locale, 'platformToolsHeading')}</span>
-        </h2>
-
-        <div className="pills-row" style={{ marginTop: 0 }}>
-          <span className="pill">v{runtimeInfo.app_version}</span>
-          <span className={status.installed ? 'pill pill-safe' : 'pill pill-warn'}>
-            {status.installed && <CheckCircleIcon size={12} />}
+    <section
+      className={embeddedInDialog ? '' : 'card'}
+      aria-labelledby={embeddedInDialog ? undefined : 'platform-tools-heading'}
+    >
+      {!embeddedInDialog && (
+        <div className="section-header-row">
+          <h2 id="platform-tools-heading">
+            <WrenchIcon size={17} />
+            <span>{t(locale, 'platformToolsHeading')}</span>
+          </h2>
+          <span className={status.installed ? 'status-chip status-chip-verdigris' : 'status-chip status-chip-brass'}>
+            {status.installed ? <CheckCircleIcon size={13} /> : <WrenchIcon size={13} />}
             <span>
               {formatI18n(
                 locale,
@@ -115,68 +123,41 @@ export function PlatformToolsBanner({
               )}
             </span>
           </span>
-          <span className={runtimeInfo.release_keys_provisioned ? 'pill pill-safe' : 'pill'}>
-            {t(locale, 'platformToolsReleaseKeysLabel')}{' '}
-            {runtimeInfo.release_keys_provisioned
-              ? t(locale, 'platformToolsKeysPinned')
-              : t(locale, 'platformToolsKeysUnprovisioned')}
-          </span>
-          <span className={runtimeInfo.dev_sim_enabled ? 'pill pill-warn' : 'pill pill-safe'}>
-            {t(locale, 'platformToolsSimulatorLabel')}{' '}
-            {runtimeInfo.dev_sim_enabled
-              ? t(locale, 'platformToolsSimulatorEnabled')
-              : t(locale, 'platformToolsSimulatorDisabled')}
-          </span>
-          <span className={runtimeInfo.real_flash_enabled ? 'pill pill-warn' : 'pill pill-safe'}>
-            {t(locale, 'platformToolsWritesLabel')}{' '}
-            {runtimeInfo.real_flash_enabled
-              ? t(locale, 'platformToolsTestFlashBadge')
-              : t(locale, 'topbarFlashDisabledBadge')}
-          </span>
         </div>
-      </div>
-
-      {!runtimeInfo.release_keys_provisioned && (
-        <details className="disclosure-card" style={{ marginTop: '0.65rem' }}>
-          <summary className="disclosure-summary">
-            {t(locale, 'platformToolsUnprovisionedSummary')}
-          </summary>
-          <p className="panel-hint" style={{ marginBottom: 0, marginTop: '0.45rem' }}>
-            {t(locale, 'platformToolsUnprovisionedDetail')}
-          </p>
-        </details>
       )}
 
       {status.installed ? (
-        <div className="subblock" style={{ marginTop: '0.7rem' }}>
-          <div className="actions-row" style={{ justifyContent: 'space-between', marginTop: 0 }}>
-            <span className="pill pill-safe">
-              <CheckCircleIcon size={13} />
-              <span>{t(locale, 'platformToolsLicenseVerifiedLabel')}</span>
-            </span>
-            <div className="actions-row" style={{ marginTop: 0 }}>
-              <button
-                type="button"
-                className="secondary-button button-sm"
-                aria-expanded={showToolDetails}
-                onClick={() => setShowToolDetails((prev) => !prev)}
-              >
-                {showToolDetails
-                  ? t(locale, 'platformToolsHideDetailsButton')
-                  : t(locale, 'platformToolsShowDetailsButton')}
-              </button>
-              <button
-                type="button"
-                className="secondary-button button-sm"
-                onClick={() => void handleRefreshStatus()}
-                disabled={isInstalling}
-              >
-                {t(locale, 'platformToolsRecheckButton')}
-              </button>
+        <div className="subblock" style={{ marginTop: embeddedInDialog ? 0 : undefined }}>
+          <Banner tone="verdigris" icon={<CheckCircleIcon size={16} />}>
+            <div className="section-header-row" style={{ marginBottom: 0 }}>
+              <span>
+                {formatI18n(locale, 'platformToolsInstalledBadge', { revision: status.revision })}
+              </span>
+              <div className="actions-row" style={{ marginTop: 0 }}>
+                <button
+                  type="button"
+                  className="secondary-button button-sm"
+                  aria-expanded={showToolDetails}
+                  onClick={() => setShowToolDetails((prev) => !prev)}
+                >
+                  {showToolDetails
+                    ? t(locale, 'platformToolsHideDetailsButton')
+                    : t(locale, 'platformToolsShowDetailsButton')}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button button-sm"
+                  onClick={() => void handleRefreshStatus()}
+                  disabled={isInstalling}
+                >
+                  {t(locale, 'platformToolsRecheckButton')}
+                </button>
+              </div>
             </div>
-          </div>
+          </Banner>
+
           {showToolDetails && (
-            <dl className="scan-grid" style={{ marginTop: '0.65rem' }}>
+            <dl className="scan-grid">
               <div className="scan-field">
                 <dt>{t(locale, 'platformToolsAdbBinaryLabel')}</dt>
                 <dd>
@@ -220,7 +201,7 @@ export function PlatformToolsBanner({
           {copyStatus && <p className="panel-hint" style={{ marginBottom: 0 }}>{copyStatus}</p>}
         </div>
       ) : (
-        <div className="subblock" style={{ marginTop: '0.7rem' }}>
+        <div className="subblock" style={{ marginTop: embeddedInDialog ? 0 : undefined }}>
           <p className="panel-hint" style={{ marginTop: 0 }}>
             {status.license_notice}{' '}
             <a href={status.license_terms_url} target="_blank" rel="noreferrer noopener">
@@ -229,24 +210,17 @@ export function PlatformToolsBanner({
             </a>
             .
           </p>
-          <label
-            className="notice notice-preview"
-            style={{
-              display: 'flex',
-              gap: '0.6rem',
-              alignItems: 'flex-start',
-              cursor: 'pointer',
-              marginTop: '0.55rem',
-            }}
-          >
+
+          <label className="settings-check-row" style={{ marginTop: 'var(--space-2)' }}>
             <input
               type="checkbox"
               checked={licenseAccepted}
-              onChange={(e) => setLicenseAccepted(e.target.checked)}
+              onChange={(e) => setLicenseAcceptedInput(e.target.checked)}
             />
             <span>{t(locale, 'platformToolsLicenseLabel')}</span>
           </label>
-          <div className="actions-row" style={{ marginTop: '0.7rem' }}>
+
+          <div className="actions-row">
             <button
               type="button"
               className="primary-button"
@@ -270,9 +244,9 @@ export function PlatformToolsBanner({
       )}
 
       {error && (
-        <p className="notice notice-error" role="alert" style={{ marginTop: '0.65rem' }}>
+        <Banner tone="oxblood" role="alert" className="subblock">
           {error}
-        </p>
+        </Banner>
       )}
     </section>
   );
